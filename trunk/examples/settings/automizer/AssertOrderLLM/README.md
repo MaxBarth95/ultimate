@@ -20,7 +20,13 @@ To ask an LLM (and record its answers), switch the oracle to the external proces
 
 ```
 --traceabstraction.assertion.order.oracle EXTERNAL_PROCESS
---traceabstraction.assertion.order.oracle.command "python3 /path/to/oracle_client.py"
+--traceabstraction.assertion.order.oracle.command "/path/to/oracle_client.py --usage-log usage.jsonl"
 ```
+
+The Claude client `oracle_client.py` lives with the paper (`implementation/scripts/`). It is a uv script that
+installs the Anthropic SDK itself, reads its credentials from the environment (`ANTHROPIC_API_KEY` or an Anthropic
+CLI sign-in) and answers `{"error": ...}` on any failure, so Ultimate falls back. Keep its `--timeout` (default 50 s)
+below `Assertion order oracle timeout (s)` (default 60 s). With an answer file set, Ultimate records every usable
+answer there; later runs with `REPLAY_FILE` (or the same process oracle) reuse them without calling the LLM.
 
 The request/answer protocol is documented in `TraceAbstraction/.../tracehandling/assertorder/OracleJson.java`.
