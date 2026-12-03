@@ -30,6 +30,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -152,8 +153,36 @@ public class PathProgramDumper {
 		PATH_PROGRAM, ORIGINAL_PROGRAM
 	}
 
+	private final Unit mUnit;
+
 	public PathProgramDumper(final IIcfg<?> icfg, final IUltimateServiceProvider services,
 			final IRun<? extends IAction, ?> run, final String filename, final InputMode inputMode) {
+		this(icfg, services, run.getWord(), inputMode);
+		final File file = new File(filename);
+		mLogger.warn("Writing path program to file " + file.getAbsolutePath());
+
+		try (final BoogieOutput output = new BoogieOutput(new PrintWriter(new FileWriter(file)))) {
+			output.printBoogieProgram(mUnit);
+		} catch (final IOException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	/**
+	 * Construct the path program of the given trace and return it as Boogie text instead of writing it to a file.
+	 */
+	public static String toBoogieString(final IIcfg<?> icfg, final IUltimateServiceProvider services,
+			final Word<? extends IAction> word, final InputMode inputMode) {
+		final PathProgramDumper dumper = new PathProgramDumper(icfg, services, word, inputMode);
+		final StringWriter stringWriter = new StringWriter();
+		try (final BoogieOutput output = new BoogieOutput(new PrintWriter(stringWriter))) {
+			output.printBoogieProgram(dumper.mUnit);
+		}
+		return stringWriter.toString();
+	}
+
+	private PathProgramDumper(final IIcfg<?> icfg, final IUltimateServiceProvider services,
+			final Word<? extends IAction> word, final InputMode inputMode) {
 		mServices = services;
 		mLogger = mServices.getLoggingService().getLogger(Activator.PLUGIN_ID);
 		mOriginalIcfg = icfg;
@@ -178,7 +207,7 @@ public class PathProgramDumper {
 					new TypeSortTranslator(icfg.getCfgSmtToolkit().getManagedScript().getScript(), services);
 		}
 
-		final Set<? extends IcfgEdge> allowedTransitions = extractTransitionsFromRun(run.getWord());
+		final Set<? extends IcfgEdge> allowedTransitions = extractTransitionsFromRun(word);
 		final PathProgram.PathProgramConstructionResult ppResult = PathProgram.constructPathProgram(
 				"PathInvariantsPathProgram", icfg, allowedTransitions, Collections.emptySet(), x -> true);
 		mPathProgram = ppResult.getPathProgram();
@@ -235,17 +264,7 @@ public class PathProgramDumper {
 			newDeclarations.addAll(0, Arrays.asList(constructDeclarations(globalVars)));
 		}
 
-		final Unit unit =
-				new Unit(constructNewLocation(), newDeclarations.toArray(new Declaration[newDeclarations.size()]));
-
-		final File file = new File(filename);
-		mLogger.warn("Writing path program to file " + file.getAbsolutePath());
-
-		try (final BoogieOutput output = new BoogieOutput(new PrintWriter(new FileWriter(file)))) {
-			output.printBoogieProgram(unit);
-		} catch (final IOException e) {
-			throw new AssertionError(e);
-		}
+		mUnit = new Unit(constructNewLocation(), newDeclarations.toArray(new Declaration[newDeclarations.size()]));
 	}
 
 	private TypeSortTranslator constructFakeTypeSortTranslator(final ManagedScript managedScript) {

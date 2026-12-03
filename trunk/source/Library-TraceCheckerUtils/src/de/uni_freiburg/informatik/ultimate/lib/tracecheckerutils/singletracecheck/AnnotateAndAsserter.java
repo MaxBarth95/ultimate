@@ -44,6 +44,7 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.As
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderNotIncrementally;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderOutsideLoopFirst1;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderOutsideLoopFirst2;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderReport;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderShuffledSingletons;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderSmallConstantsFirst;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderSmtFeatureHeuristic;
@@ -77,6 +78,7 @@ public class AnnotateAndAsserter<L extends IAction> {
 	private final AssertCodeBlockOrder mAssertCodeBlocksOrder;
 	private int mCheckSat;
 	private int mAssertedStatements;
+	private AssertOrderReport mAssertOrderReport;
 
 	public AnnotateAndAsserter(final ManagedScript mgdScriptTc, final NestedFormulas<L, Term, Term> nestedSSA,
 			final AnnotateAndAssertCodeBlocks<L> aaacb, final TraceCheckStatisticsGenerator tcbg,
@@ -111,6 +113,9 @@ public class AnnotateAndAsserter<L extends IAction> {
 		mLogger.info(String.format("Assert order %s issued %s check-sat command(s) and asserted %s of %s statements.",
 				mAssertCodeBlocksOrder, mCheckSat, mAssertedStatements, mSSA.getCounterexample().length()));
 		mLogger.info("Conjunction of SSA is " + mSatisfiable);
+		mAssertOrderReport = new AssertOrderReport(mAssertCodeBlocksOrder.toString(),
+				mAssertCodeBlocksOrder.toString(), partitions, mCheckSat, mAssertedStatements,
+				mSSA.getCounterexample().length(), mSatisfiable, null);
 	}
 
 	private IAssertOrder<L> getAssertOrder(final AssertCodeBlockOrder order) {
@@ -196,6 +201,13 @@ public class AnnotateAndAsserter<L extends IAction> {
 
 	public LBool isInputSatisfiable() {
 		return mSatisfiable;
+	}
+
+	/**
+	 * @return which order was used, which batches were built and how many of them were asserted
+	 */
+	public AssertOrderReport getAssertOrderReport() {
+		return mAssertOrderReport;
 	}
 
 	public NestedFormulas<L, Term, Term> getAnnotatedSsa() {

@@ -29,10 +29,17 @@ package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.t
 
 import de.uni_freiburg.informatik.ultimate.automata.Word;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
+import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfg;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfgTransition;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheck;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrder;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrderType;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.taskidentifier.TaskIdentifier;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.PathProgramCache;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.assertorder.AssertOrderSupport;
 
 /**
  * Changes the assertion order based on the path program cache to detect and reduce loop unwindings.
@@ -59,6 +66,12 @@ public class AssertionOrderModulation<LETTER> {
 	private final AssertCodeBlockOrder[] mOrder;
 	private final ILogger mLogger;
 	private final PathProgramCache<LETTER> mPathProgramCache;
+	private final AssertOrderSupport<?> mSupport;
+
+	// What the last call of get(...) decided; used for the assertion order log.
+	private int mLastSighting = -1;
+	private InterpolationTechnique mLastTechnique;
+	private AssertCodeBlockOrder mLastOrder;
 
 	public AssertionOrderModulation(final PathProgramCache<LETTER> pathProgramCache, final ILogger logger) {
 		this(pathProgramCache, logger, DEFAULT_ORDER);
@@ -66,8 +79,14 @@ public class AssertionOrderModulation<LETTER> {
 
 	public AssertionOrderModulation(final PathProgramCache<LETTER> pathProgramCache, final ILogger logger,
 			final AssertCodeBlockOrder... order) {
+		this(pathProgramCache, logger, null, order);
+	}
+
+	public AssertionOrderModulation(final PathProgramCache<LETTER> pathProgramCache, final ILogger logger,
+			final AssertOrderSupport<?> support, final AssertCodeBlockOrder... order) {
 		mPathProgramCache = pathProgramCache;
 		mLogger = logger;
+		mSupport = support;
 		mOrder = order == null || order.length == 0 ? DEFAULT_ORDER : order;
 	}
 
@@ -96,7 +115,25 @@ public class AssertionOrderModulation<LETTER> {
 		} else {
 			mLogger.info("Keeping assertion order " + newOrder);
 		}
+		mLastSighting = count;
+		mLastTechnique = interpolationTechnique;
+		mLastOrder = newOrder;
 		return newOrder;
+	}
+
+	/**
+	 * Report the trace check of a strategy module that used the order returned by the last call of
+	 * {@link #get(Word, InterpolationTechnique)}, e.g. to the assertion order log.
+	 */
+	@SuppressWarnings("unchecked")
+	public <L extends IIcfgTransition<?>> void reportTraceCheck(final IUltimateServiceProvider services,
+			final IIcfg<?> icfg, final TaskIdentifier task, final Counterexample<L> counterexample, final String module,
+			final ITraceCheck<?> traceCheck) {
+		if (mSupport == null || mLastSighting < 0 || !mSupport.isLogEnabled()) {
+			return;
+		}
+		((AssertOrderSupport<L>) mSupport).logTraceCheck(services, icfg, task, counterexample, module, mLastTechnique,
+				mLastSighting, mLastOrder, traceCheck);
 	}
 
 	private int toIndex(final int count) {

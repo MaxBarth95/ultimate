@@ -57,6 +57,10 @@ public class TraceCheckStatisticsGenerator extends StatisticsGeneratorWithStopwa
 	private int mInterpolantComputations = 0;
 	private int mPerfectInterpolantSequences = 0;
 	private BackwardCoveringInformation mInterpolantCoveringCapability = new BackwardCoveringInformation(0, 0);
+	private int mAssertOrderOracleCalls = 0;
+	private int mAssertOrderOracleRepairs = 0;
+	private int mAssertOrderOracleCompletedPositions = 0;
+	private int mAssertOrderOracleFallbacks = 0;
 
 	private final boolean mCollectInterpolatSequenceStatistics;
 
@@ -138,11 +142,38 @@ public class TraceCheckStatisticsGenerator extends StatisticsGeneratorWithStopwa
 		mInterpolantCoveringCapability = new BackwardCoveringInformation(mInterpolantCoveringCapability, bci);
 	}
 
+	/**
+	 * Tell the statistics that the assertion order oracle was asked once.
+	 */
+	public void reportAssertOrderOracleCall() {
+		mAssertOrderOracleCalls++;
+	}
+
+	/**
+	 * Tell the statistics how an oracle answer had to be corrected.
+	 *
+	 * @param repairs
+	 *            number of corrections (dropped indices, duplicates, empty batches, unknown choices)
+	 * @param completedPositions
+	 *            number of positions (or conjuncts) that were appended as the last batch
+	 */
+	public void reportAssertOrderOracleRepairs(final int repairs, final int completedPositions) {
+		mAssertOrderOracleRepairs += repairs;
+		mAssertOrderOracleCompletedPositions += completedPositions;
+	}
+
+	/**
+	 * Tell the statistics that the oracle gave no usable answer and the fallback order was used.
+	 */
+	public void reportAssertOrderOracleFallback() {
+		mAssertOrderOracleFallbacks++;
+	}
+
 	@Override
 	public Object getValue(final String key) {
 		final TraceCheckStatisticsDefinitions keyEnum = TraceCheckStatisticsDefinitions.valueOf(key);
 		return switch (keyEnum) {
-		case SsaConstructionTime, SatisfiabilityAnalysisTime, InterpolantComputationTime -> {
+		case SsaConstructionTime, SatisfiabilityAnalysisTime, InterpolantComputationTime, AssertOrderOracleTime -> {
 			try {
 				yield getElapsedTime(key);
 			} catch (final StopwatchStillRunningException e) {
@@ -161,6 +192,10 @@ public class TraceCheckStatisticsGenerator extends StatisticsGeneratorWithStopwa
 		case InterpolantComputations -> mInterpolantComputations;
 		case PerfectInterpolantSequences -> mPerfectInterpolantSequences;
 		case InterpolantCoveringCapability -> mInterpolantCoveringCapability;
+		case AssertOrderOracleCalls -> mAssertOrderOracleCalls;
+		case AssertOrderOracleRepairs -> mAssertOrderOracleRepairs;
+		case AssertOrderOracleCompletedPositions -> mAssertOrderOracleCompletedPositions;
+		case AssertOrderOracleFallbacks -> mAssertOrderOracleFallbacks;
 		};
 	}
 
@@ -168,7 +203,8 @@ public class TraceCheckStatisticsGenerator extends StatisticsGeneratorWithStopwa
 	public String[] getStopwatches() {
 		return new String[] { TraceCheckStatisticsDefinitions.SsaConstructionTime.toString(),
 				TraceCheckStatisticsDefinitions.SatisfiabilityAnalysisTime.toString(),
-				TraceCheckStatisticsDefinitions.InterpolantComputationTime.toString() };
+				TraceCheckStatisticsDefinitions.InterpolantComputationTime.toString(),
+				TraceCheckStatisticsDefinitions.AssertOrderOracleTime.toString() };
 	}
 
 	@Override

@@ -64,7 +64,34 @@ public enum TraceCheckStatisticsDefinitions implements IStatisticsElement {
 	PerfectInterpolantSequences(Integer.class, StatisticsType.INTEGER_ADDITION, StatisticsType.DATA_BEFORE_KEY),
 
 	InterpolantCoveringCapability(BackwardCoveringInformation.class, CoverageAnalysis.DEFAULT_AGGREGATION,
-			StatisticsType.DATA_BEFORE_KEY),;
+			StatisticsType.DATA_BEFORE_KEY),
+
+	/**
+	 * Number of times an assertion order oracle (e.g. an LLM) was asked for an assertion order.
+	 */
+	AssertOrderOracleCalls(Integer.class, StatisticsType.INTEGER_ADDITION, StatisticsType.DATA_BEFORE_KEY),
+
+	/**
+	 * Wall-clock time spent waiting for the assertion order oracle.
+	 */
+	AssertOrderOracleTime(Long.class, StatisticsType.LONG_ADDITION, StatisticsType.NANOS_BEFORE_KEY),
+
+	/**
+	 * Number of corrections applied to oracle answers (indices out of range, duplicates, empty batches, unknown
+	 * choices).
+	 */
+	AssertOrderOracleRepairs(Integer.class, StatisticsType.INTEGER_ADDITION, StatisticsType.DATA_BEFORE_KEY),
+
+	/**
+	 * Number of positions (or conjuncts) the oracle did not name and that were appended as the last batch.
+	 */
+	AssertOrderOracleCompletedPositions(Integer.class, StatisticsType.INTEGER_ADDITION,
+			StatisticsType.DATA_BEFORE_KEY),
+
+	/**
+	 * Number of times the oracle gave no usable answer and the fallback order was used.
+	 */
+	AssertOrderOracleFallbacks(Integer.class, StatisticsType.INTEGER_ADDITION, StatisticsType.DATA_BEFORE_KEY),;
 
 	private final Class<?> mClazz;
 	private final Function<Object, Function<Object, Object>> mAggr;

@@ -568,6 +568,22 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 	private static final String DESC_ASSERT_CODEBLOCKS_HEURISTIC_SCORE_THRESHOLD =
 			"If Assert CodeBlocks is set to SMT_FEATURE_HEURISTIC and partitioning strategy is THRESHOLD, two partitions are created, one partition contains all terms >= threshold  and one all terms < threshold";
 
+	// Assertion orders (LLM-guided assertion order modulation)
+	// ========================================================================
+	public static final String LABEL_ASSERT_ORDER_LOG_FILE = "Assertion order log file";
+	private static final String DEF_ASSERT_ORDER_LOG_FILE = "";
+	private static final String DESC_ASSERT_ORDER_LOG_FILE =
+			"If not empty, append one JSON line per trace check to this file: path-program key, how often the path "
+					+ "program was seen, module, assertion order, batches, check-sat commands, result and whether the "
+					+ "interpolant sequence was perfect. From the second sighting of a path program on, the indexed "
+					+ "trace is logged as well.";
+
+	public static final String LABEL_ASSERT_ORDER_LOG_PATH_PROGRAMS = "Assertion order log includes path programs";
+	private static final boolean DEF_ASSERT_ORDER_LOG_PATH_PROGRAMS = false;
+	private static final String DESC_ASSERT_ORDER_LOG_PATH_PROGRAMS =
+			"If the assertion order log is on, also log the Boogie path program of every path program that is seen a "
+					+ "second time (once per path program).";
+
 	// Parallel Trace Abstraction
 	// ========================================================================
 	public static final String LABEL_PARALLEL_CEGAR_LOOP = "Use CEGAR loop for Parallel Trace Abstraction";
@@ -932,7 +948,8 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 				new UltimatePreferenceItem<>(LABEL_DUMP_PATH_PROGRAM_IF_ANALYZED_TOO_OFTEN, 0, PreferenceType.Integer),
 				new UltimatePreferenceItem<>(LABEL_DUMP_PATH_PROGRAM_STOP_MODE, PathProgramDumpStop.AFTER_FIRST_DUMP,
 						PreferenceType.Combo, PathProgramDumpStop.values()),
-				getConcurrencySettings(), getParallelCegarSettings(), getSequentialKInductionSettings() };
+				getConcurrencySettings(), getParallelCegarSettings(), getSequentialKInductionSettings(),
+				getAssertionOrderSettings() };
 	}
 
 	private static UltimatePreferenceItemContainer getConcurrencySettings() {
@@ -1031,6 +1048,14 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						IndependenceSettings.DEFAULT_SOLVER, PreferenceType.Combo, ExternalSolver.values()),
 				new UltimatePreferenceItem<>(getSuffixedLabel(LABEL_INDEPENDENCE_SOLVER_TIMEOUT_POR, index),
 						(int) IndependenceSettings.DEFAULT_SOLVER_TIMEOUT, PreferenceType.Integer));
+	}
+
+	private static UltimatePreferenceItemContainer getAssertionOrderSettings() {
+		return new UltimatePreferenceItemContainer("Assertion Orders",
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_LOG_FILE, DEF_ASSERT_ORDER_LOG_FILE,
+						DESC_ASSERT_ORDER_LOG_FILE, PreferenceType.String),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_LOG_PATH_PROGRAMS, DEF_ASSERT_ORDER_LOG_PATH_PROGRAMS,
+						DESC_ASSERT_ORDER_LOG_PATH_PROGRAMS, PreferenceType.Boolean));
 	}
 
 	public static UltimatePreferenceItemContainer getParallelCegarSettings() {

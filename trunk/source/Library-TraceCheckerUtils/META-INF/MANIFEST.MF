@@ -7,6 +7,8 @@ Bundle-Version: 0.3.2
 Bundle-RequiredExecutionEnvironment: JavaSE-21
 Export-Package: 
  de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils,
+ de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders,
+ de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle,
  de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.cfg2automaton,
  de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.initialabstraction,
  de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.partialorder,

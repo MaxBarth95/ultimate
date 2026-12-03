@@ -62,6 +62,7 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.TraceCheckerUtils;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderReport;
 import de.uni_freiburg.informatik.ultimate.logic.QuotedObject;
 import de.uni_freiburg.informatik.ultimate.logic.SMTLIBException;
 import de.uni_freiburg.informatik.ultimate.logic.Script.LBool;
@@ -491,6 +492,14 @@ public class TraceCheck<L extends IAction> implements ITraceCheck<L> {
 			throw new AssertionError("program execution has not yet been computed");
 		}
 		return mRcfgProgramExecution;
+	}
+
+	/**
+	 * @return what the assertion of the trace formula did (order, batches, check-sat commands), or null if the trace
+	 *         formula was not asserted (e.g. because the trace check crashed before)
+	 */
+	public AssertOrderReport getAssertOrderReport() {
+		return mAAA == null ? null : mAAA.getAssertOrderReport();
 	}
 
 	@Override

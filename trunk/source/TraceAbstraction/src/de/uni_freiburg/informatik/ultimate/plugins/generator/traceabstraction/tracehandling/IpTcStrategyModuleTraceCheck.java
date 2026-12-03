@@ -60,6 +60,7 @@ public abstract class IpTcStrategyModuleTraceCheck<T extends IInterpolatingTrace
 	protected final IPredicate mPrecondition;
 	protected final IPredicate mPostcondition;
 	protected final PredicateFactory mPredicateFactory;
+	private boolean mTraceCheckReported = false;
 
 	public IpTcStrategyModuleTraceCheck(final TaskIdentifier taskIdentifier, final IUltimateServiceProvider services,
 			final TaCheckAndRefinementPreferences<LETTER> prefs, final Counterexample<LETTER> counterexample,
@@ -80,6 +81,12 @@ public abstract class IpTcStrategyModuleTraceCheck<T extends IInterpolatingTrace
 	@Override
 	public void aggregateStatistics(final RefinementEngineStatisticsGenerator stats) {
 		stats.addStatistics(RefinementEngineStatisticsDefinitions.TRACE_CHECK, getOrConstruct().getStatistics());
+		// A module can be used for the feasibility check and for interpolation; report its trace check only once.
+		if (!mTraceCheckReported && mAssertionOrderModulation != null) {
+			mTraceCheckReported = true;
+			mAssertionOrderModulation.reportTraceCheck(mServices, mPrefs.getIcfgContainer(), mTaskIdentifier,
+					mCounterexample, getClass().getSimpleName(), getOrConstruct());
+		}
 	}
 
 	protected ManagedScript createExternalManagedScript(final SolverSettings solverSettings) {

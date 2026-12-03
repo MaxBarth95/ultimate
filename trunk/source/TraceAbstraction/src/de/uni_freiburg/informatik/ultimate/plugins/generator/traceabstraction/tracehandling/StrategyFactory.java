@@ -87,6 +87,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tr
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.TaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.ToothlessSifaTaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.ToothlessTaipanRefinementStrategy;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.assertorder.AssertOrderSupport;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WalrusRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WarthogNoAmRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WarthogRefinementStrategy;
@@ -105,6 +106,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 	private final PredicateFactory mPredicateFactory;
 	private final PredicateFactoryForInterpolantAutomata mPredicateFactoryInterpolAut;
 	private final PathProgramCache<L> mPathProgramCache;
+	private final AssertOrderSupport<L> mAssertOrderSupport;
 	private final CfgSmtToolkit mCfgSmtToolkit;
 	private final Class<L> mTransitionClazz;
 
@@ -129,6 +131,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 		mPredicateFactoryInterpolAut = predicateFactoryInterpolAut;
 		mPathProgramCache = programCache;
 		mTransitionClazz = transitionClazz;
+		mAssertOrderSupport = new AssertOrderSupport<>(logger, prefs);
 	}
 
 	public PathProgramCache<L> getPathProgramCache() {
@@ -364,7 +367,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 				final InterpolationTechnique technique, final AssertCodeBlockOrder... order) {
 			return createModuleWrapperIfNecessary(new IpTcStrategyModuleSmtInterpolCraig<>(mTaskIdentifier, mServices,
 					mPrefs, mCounterexample, mPrecondition, mPostcondition,
-					new AssertionOrderModulation<>(mPathProgramCache, mLogger, order), mPredicateUnifier,
+					createAssertionOrderModulation(order), mPredicateUnifier,
 					mPredicateFactory, timeoutInMillis, technique));
 		}
 
@@ -377,7 +380,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 				final InterpolationTechnique technique, final AssertCodeBlockOrder... order) {
 			return createModuleWrapperIfNecessary(new IpTcStrategyModuleSmtInterpolSpWp<>(mTaskIdentifier, mServices,
 					mPrefs, mCounterexample, mPrecondition, mPostcondition,
-					new AssertionOrderModulation<>(mPathProgramCache, mLogger, order), mPredicateUnifier,
+					createAssertionOrderModulation(order), mPredicateUnifier,
 					mPredicateFactory, timeoutInMillis, technique));
 		}
 
@@ -390,7 +393,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 				final InterpolationTechnique technique, final AssertCodeBlockOrder... order) {
 			return createModuleWrapperIfNecessary(
 					new IpTcStrategyModuleZ3<>(mTaskIdentifier, mServices, mPrefs, mCounterexample, mPrecondition,
-							mPostcondition, new AssertionOrderModulation<>(mPathProgramCache, mLogger, order),
+							mPostcondition, createAssertionOrderModulation(order),
 							mPredicateUnifier, mPredicateFactory, timeoutInMillis, technique));
 		}
 
@@ -398,7 +401,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 				final AssertCodeBlockOrder... order) {
 			return createModuleWrapperIfNecessary(
 					new IpTcStrategyModuleMathsat<>(mTaskIdentifier, mServices, mPrefs, mCounterexample, mPrecondition,
-							mPostcondition, new AssertionOrderModulation<>(mPathProgramCache, mLogger, order),
+							mPostcondition, createAssertionOrderModulation(order),
 							mPredicateUnifier, mPredicateFactory, technique));
 		}
 
@@ -411,7 +414,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 				final InterpolationTechnique technique, final AssertCodeBlockOrder... order) {
 			return createModuleWrapperIfNecessary(
 					new IpTcStrategyModuleCvc5<>(mTaskIdentifier, mServices, mPrefs, mCounterexample, mPrecondition,
-							mPostcondition, new AssertionOrderModulation<>(mPathProgramCache, mLogger, order),
+							mPostcondition, createAssertionOrderModulation(order),
 							mPredicateUnifier, mPredicateFactory, timeoutInMillis, technique));
 		}
 
@@ -419,7 +422,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 				final AssertCodeBlockOrder... order) {
 			return createModuleWrapperIfNecessary(
 					new IpTcStrategyModuleBitwuzla<>(mTaskIdentifier, mServices, mPrefs, mCounterexample, mPrecondition,
-							mPostcondition, new AssertionOrderModulation<>(mPathProgramCache, mLogger, order),
+							mPostcondition, createAssertionOrderModulation(order),
 							mPredicateUnifier, mPredicateFactory, technique));
 		}
 
@@ -444,8 +447,12 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 		public IIpTcStrategyModule<?, L> createIpTcStrategyModulePreferences() {
 			return createModuleWrapperIfNecessary(new IpTcStrategyModulePreferences<>(mTaskIdentifier, mServices,
 					mPrefs, mCounterexample, mPrecondition, mPostcondition,
-					new AssertionOrderModulation<>(mPathProgramCache, mLogger, mPrefs.getAssertCodeBlockOrder()),
+					createAssertionOrderModulation(mPrefs.getAssertCodeBlockOrder()),
 					mPredicateUnifier, mPredicateFactory, mTransitionClazz));
+		}
+
+		private AssertionOrderModulation<L> createAssertionOrderModulation(final AssertCodeBlockOrder... order) {
+			return new AssertionOrderModulation<>(mPathProgramCache, mLogger, mAssertOrderSupport, order);
 		}
 
 		private IIpTcStrategyModule<?, L>

@@ -78,6 +78,8 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 
 	// fields that can be read from the IUltimateServiceProvider
 	private final AssertCodeBlockOrder mAssertCodeBlockOrder;
+	private final String mAssertOrderLogFile;
+	private final boolean mAssertOrderLogPathPrograms;
 	private final UnsatCores mUnsatCores;
 	private final boolean mUseLiveVariables;
 	private final boolean mUseInterpolantConsolidation;
@@ -152,6 +154,9 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 
 		final IPreferenceProvider ultimatePrefs = services.getPreferenceProvider(Activator.PLUGIN_ID);
 		mAssertCodeBlockOrder = new TaAssertCodeBlockOrder(ultimatePrefs);
+		mAssertOrderLogFile = ultimatePrefs.getString(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_LOG_FILE);
+		mAssertOrderLogPathPrograms =
+				ultimatePrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_LOG_PATH_PROGRAMS);
 
 		mUnsatCores = ultimatePrefs.getEnum(TraceAbstractionPreferenceInitializer.LABEL_UNSAT_CORES, UnsatCores.class);
 		mUseLiveVariables = ultimatePrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_LIVE_VARIABLES);
@@ -255,6 +260,17 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 	@Override
 	public AssertCodeBlockOrder getAssertCodeBlockOrder() {
 		return mAssertCodeBlockOrder;
+	}
+
+	/**
+	 * @return the file the assertion order log is appended to, or null if the log is off
+	 */
+	public String getAssertOrderLogFile() {
+		return mAssertOrderLogFile == null || mAssertOrderLogFile.isBlank() ? null : mAssertOrderLogFile;
+	}
+
+	public boolean isAssertOrderLogPathPrograms() {
+		return mAssertOrderLogPathPrograms;
 	}
 
 	@Override
