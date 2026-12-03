@@ -33,6 +33,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.function.Supplier;
 
 import com.google.gson.JsonObject;
@@ -42,6 +43,7 @@ import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfg;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfgTransition;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.IPredicate;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheck;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrder;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrderType;
@@ -53,9 +55,13 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.or
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleContext;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleHistoryEntry;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.TraceDescriptions;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.TracePosition;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.interpolant.IInterpolatingTraceCheck;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheck;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheckSpWp;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheckStatisticsDefinitions;
+import de.uni_freiburg.informatik.ultimate.logic.Script.LBool;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.PathProgramDumper;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.PathProgramDumper.InputMode;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.TaCheckAndRefinementPreferences;
@@ -205,7 +211,7 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 			final ITraceCheck<?> traceCheck) {
 		try {
 			final String key = TraceDescriptions.pathProgramKey(counterexample.getWord());
-			recordHistory(key, module, sighting, traceCheck);
+			recordHistory(key, module, sighting, counterexample, traceCheck);
 			if (!isLogEnabled()) {
 				return;
 			}
@@ -234,7 +240,7 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 	}
 
 	private void recordHistory(final String key, final String module, final int sighting,
-			final ITraceCheck<?> traceCheck) {
+			final Counterexample<L> counterexample, final ITraceCheck<?> traceCheck) {
 		final AssertOrderReport report =
 				traceCheck instanceof final TraceCheck<?> tc ? tc.getAssertOrderReport() : null;
 		if (report == null) {
@@ -244,8 +250,94 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 				.getValue(TraceCheckStatisticsDefinitions.PerfectInterpolantSequences.toString());
 		mHistory.computeIfAbsent(key, k -> new ArrayList<>())
 				.add(new OracleHistoryEntry(sighting, module, report.order(), report.tracePositions(),
-						report.assertedPositions(), report.checkSats(),
-						perfect instanceof final Integer i && i > 0));
+						report.assertedPositions(), report.checkSats(), perfect instanceof final Integer i && i > 0,
+						mSettings.oracleExtendedHistory() ? describeInterpolants(counterexample, traceCheck) : null,
+						mSettings.oracleExtendedHistory() ? describeUnsatCore(counterexample, traceCheck) : null));
+	}
+
+	/**
+	 * The interpolants that the trace check computed anyway, as "after position i (location): predicate"; null if
+	 * there are none.
+	 */
+	private List<String> describeInterpolants(final Counterexample<L> counterexample,
+			final ITraceCheck<?> traceCheck) {
+		if (traceCheck instanceof final TraceCheckSpWp<?> spwp) {
+			return describeSpWpSequences(counterexample, spwp);
+		}
+		if (!(traceCheck instanceof final IInterpolatingTraceCheck<?> itc) || itc.isCorrect() != LBool.UNSAT
+				|| itc.getInterpolantComputationStatus() == null
+				|| !itc.getInterpolantComputationStatus().wasComputationSuccessful()) {
+			return null;
+		}
+		final IPredicate[] interpolants;
+		try {
+			interpolants = itc.getInterpolants();
+		} catch (final RuntimeException | AssertionError e) {
+			// some trace checks compute interpolants only on demand; the history must never break the verification
+			return null;
+		}
+		if (interpolants == null) {
+			return null;
+		}
+		final List<TracePosition> trace = TraceDescriptions.describeTrace(counterexample);
+		final List<String> result = new ArrayList<>(interpolants.length);
+		for (int i = 0; i < interpolants.length && i < trace.size(); i++) {
+			result.add("after " + i + " (" + trace.get(i).target() + "): " + interpolants[i].getFormula());
+		}
+		return result;
+	}
+
+	/**
+	 * The forward (SP) and backward (WP) sequences that an SP/WP trace check constructed, labelled "SP"/"WP"; null if
+	 * it constructed none.
+	 */
+	private List<String> describeSpWpSequences(final Counterexample<L> counterexample, final TraceCheckSpWp<?> spwp) {
+		if (spwp.isCorrect() != LBool.UNSAT) {
+			return null;
+		}
+		final List<TracePosition> trace = TraceDescriptions.describeTrace(counterexample);
+		final List<String> result = new ArrayList<>();
+		try {
+			if (spwp.wasForwardPredicateComputationRequested()) {
+				addSequence(result, "SP", spwp.getForwardPredicates(), trace);
+			}
+			if (spwp.wasBackwardSequenceConstructed()) {
+				addSequence(result, "WP", spwp.getBackwardPredicates(), trace);
+			}
+		} catch (final RuntimeException | AssertionError e) {
+			// a sequence was not constructed after all; the history must never break the verification
+		}
+		return result.isEmpty() ? null : result;
+	}
+
+	private static void addSequence(final List<String> result, final String label, final List<IPredicate> predicates,
+			final List<TracePosition> trace) {
+		for (int i = 0; i < predicates.size() && i < trace.size(); i++) {
+			result.add(label + " after " + i + " (" + trace.get(i).target() + "): " + predicates.get(i).getFormula());
+		}
+	}
+
+	/**
+	 * The unsat core, if the trace check obtained one (SP/WP), as "position i (source -> target): conjuncts"; null
+	 * otherwise.
+	 */
+	private List<String> describeUnsatCore(final Counterexample<L> counterexample,
+			final ITraceCheck<?> traceCheck) {
+		if (!(traceCheck instanceof final TraceCheckSpWp<?> spwp)) {
+			return null;
+		}
+		final SortedMap<Integer, List<String>> core = spwp.getUnsatCorePerPosition();
+		if (core == null) {
+			return null;
+		}
+		final List<TracePosition> trace = TraceDescriptions.describeTrace(counterexample);
+		final List<String> result = new ArrayList<>(core.size());
+		for (final Map.Entry<Integer, List<String>> entry : core.entrySet()) {
+			final TracePosition pos = trace.get(entry.getKey());
+			result.add(entry.getKey() + " (" + pos.source() + " -> " + pos.target() + "): "
+					+ String.join("; ", entry.getValue()));
+		}
+		return result;
 	}
 
 	private static <L extends IIcfgTransition<?>> JsonObject constructTraceCheckRecord(final TaskIdentifier task,

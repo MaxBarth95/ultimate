@@ -31,7 +31,9 @@ package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletraceche
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -113,6 +115,11 @@ public class TraceCheckSpWp<L extends IAction> extends InterpolatingTraceCheck<L
 	private int mNonLiveVariablesBp = 0;
 	private boolean mPerfectForwardSequence;
 	private boolean mPerfectBackwardSequence;
+	/**
+	 * The unsat core obtained in {@link #computeInterpolantsUsingUnsatCore()}, kept for
+	 * {@link #getUnsatCorePerPosition()}; null if none was obtained.
+	 */
+	private Set<Term> mUnsatCore;
 	private boolean mAlternatingQuantifierBailout;
 
 	public TraceCheckSpWp(final IPredicate precondition, final IPredicate postcondition,
@@ -234,6 +241,7 @@ public class TraceCheckSpWp<L extends IAction> extends InterpolatingTraceCheck<L
 	 */
 	private void computeInterpolantsUsingUnsatCore() {
 		final Set<Term> unsatCore = new HashSet<>(Arrays.asList(mTcSmtManager.getScript().getUnsatCore()));
+		mUnsatCore = unsatCore;
 		// unsat core obtained. We now pop assertion stack of solver. This
 		// allows us to use solver e.g. for simplifications
 		cleanupAndUnlockSolver();
@@ -590,6 +598,54 @@ public class TraceCheckSpWp<L extends IAction> extends InterpolatingTraceCheck<L
 					ssa, mNestedFormulas, mLogger, mCfgManagedScript);
 		}
 		return mAnnotateAndAsserterConjuncts;
+	}
+
+	/**
+	 * The unsat core that this trace check obtained, per trace position: the conjuncts of the position (as in its
+	 * TransFormula) that are in the core. An equality that was asserted as two inequalities is shown once if both are
+	 * in the core. Positions without conjuncts in the core are omitted.
+	 *
+	 * @return null if no unsat core was obtained (e.g., the trace is feasible)
+	 */
+	public SortedMap<Integer, List<String>> getUnsatCorePerPosition() {
+		if (mUnsatCore == null) {
+			return null;
+		}
+		final Map<Term, Term> annot2Original = mAnnotateAndAsserterConjuncts.getAnnotated2Original();
+		final AnnotateAndAssertConjunctsOfCodeBlocks.SplitEqualityMapping sem =
+				mAnnotateAndAsserterConjuncts.getSplitEqualityMapping();
+		final NestedFormulas<L, Term, Term> annotatedSsa = mAAA.getAnnotatedSsa();
+		final SortedMap<Integer, List<String>> result = new TreeMap<>();
+		for (int i = 0; i < mTrace.length(); i++) {
+			final List<Term> named = new ArrayList<>();
+			if (mTrace.isCallPosition(i)) {
+				named.add(annotatedSsa.getLocalVarAssignment(i));
+				named.add(annotatedSsa.getGlobalVarAssignment(i));
+				named.add(annotatedSsa.getOldVarAssignment(i));
+			} else {
+				named.add(annotatedSsa.getFormulaFromNonCallPos(i));
+			}
+			final Set<String> conjuncts = new LinkedHashSet<>();
+			for (final Term formula : named) {
+				if (formula == null) {
+					continue;
+				}
+				for (final Term conjunct : SmtUtils.getConjuncts(formula)) {
+					if (!mUnsatCore.contains(conjunct)) {
+						continue;
+					}
+					final Term partner = sem.getInequality2CorrespondingInequality().get(conjunct);
+					final Term original = partner != null && mUnsatCore.contains(partner)
+							? sem.getInequality2OriginalEquality().get(conjunct)
+							: annot2Original.get(conjunct);
+					conjuncts.add(String.valueOf(original));
+				}
+			}
+			if (!conjuncts.isEmpty()) {
+				result.put(i, new ArrayList<>(conjuncts));
+			}
+		}
+		return result;
 	}
 
 	public boolean isForwardSequencePerfect() {

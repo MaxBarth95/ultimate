@@ -634,6 +634,12 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 	private static final String DESC_ASSERT_ORDER_ORACLE_PATH_PROGRAM =
 			"Include the path program (as Boogie) in the requests to the oracle.";
 
+	public static final String LABEL_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY = "Assertion order oracle extended history";
+	private static final boolean DEF_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY = true;
+	private static final String DESC_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY =
+			"Add to each history entry of a request the interpolant sequence of that trace check and, if the trace "
+					+ "check obtained one (SP/WP), its unsat core.";
+
 	public static final String LABEL_ASSERT_ORDER_ORACLE_SEED = "Assertion order oracle random seed";
 	private static final int DEF_ASSERT_ORDER_ORACLE_SEED = 0;
 
@@ -1126,6 +1132,9 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						DESC_ASSERT_ORDER_ORACLE_CANDIDATES, PreferenceType.String),
 				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_PATH_PROGRAM,
 						DEF_ASSERT_ORDER_ORACLE_PATH_PROGRAM, DESC_ASSERT_ORDER_ORACLE_PATH_PROGRAM,
+						PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY,
+						DEF_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY, DESC_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY,
 						PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_SEED, DEF_ASSERT_ORDER_ORACLE_SEED,
 						PreferenceType.Integer));

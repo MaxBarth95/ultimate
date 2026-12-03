@@ -95,6 +95,12 @@ public final class OracleJson {
 			jsonEntry.addProperty("asserted", entry.assertedPositions());
 			jsonEntry.addProperty("checkSat", entry.checkSats());
 			jsonEntry.addProperty("perfect", entry.perfect());
+			if (entry.interpolants() != null) {
+				jsonEntry.add("interpolants", AssertOrderLog.stringsToJson(entry.interpolants()));
+			}
+			if (entry.unsatCore() != null) {
+				jsonEntry.add("unsatCore", AssertOrderLog.stringsToJson(entry.unsatCore()));
+			}
 			history.add(jsonEntry);
 		}
 		result.add("history", history);

@@ -22,6 +22,8 @@
 
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle;
 
+import java.util.List;
+
 /**
  * One earlier trace check of the same path program, as shown to the oracle.
  *
@@ -39,7 +41,13 @@ package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.o
  *            number of check-sat commands
  * @param perfect
  *            whether the module found a perfect interpolant sequence
+ * @param interpolants
+ *            the interpolant sequence, one entry per position "after position i (location): predicate"; null if not
+ *            recorded (extended history off, or no interpolants)
+ * @param unsatCore
+ *            the unsat core, one entry per position "position i (source -> target): conjuncts"; null if the trace check
+ *            did not obtain one (only SP/WP trace checks do)
  */
 public record OracleHistoryEntry(int sighting, String module, String order, int tracePositions,
-		int assertedPositions, int checkSats, boolean perfect) {
+		int assertedPositions, int checkSats, boolean perfect, List<String> interpolants, List<String> unsatCore) {
 }

@@ -57,13 +57,15 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pr
  *            orders the oracle may pick from
  * @param oracleIncludesPathProgram
  *            whether requests contain the Boogie path program
+ * @param oracleExtendedHistory
+ *            whether history entries contain interpolants and (if available) unsat cores
  * @param randomSeed
  *            seed for {@link AssertOrderOracleKind#RANDOM}
  */
 public record AssertOrderSettings(String logFile, boolean logPathPrograms, List<AssertCodeBlockOrderType> sequence,
 		boolean sequenceRepeatsLast, AssertOrderOracleKind oracleKind, String oracleCommand, String answerFile, int oracleTimeoutSeconds,
 		AssertCodeBlockOrderType fallback, List<AssertCodeBlockOrderType> candidates,
-		boolean oracleIncludesPathProgram, int randomSeed) {
+		boolean oracleIncludesPathProgram, boolean oracleExtendedHistory, int randomSeed) {
 
 	/** Suffix of the modulation sequence that makes its last entry repeat instead of cycling. */
 	public static final String REPEAT_LAST = "...";
@@ -102,6 +104,7 @@ public record AssertOrderSettings(String logFile, boolean logPathPrograms, List<
 				prefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_ORACLE_TIMEOUT), fallback,
 				candidates,
 				prefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_ORACLE_PATH_PROGRAM),
+				prefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY),
 				prefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_ORACLE_SEED));
 	}
 
