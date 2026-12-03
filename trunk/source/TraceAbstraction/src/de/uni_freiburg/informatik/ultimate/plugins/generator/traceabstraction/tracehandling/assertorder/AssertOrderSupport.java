@@ -26,8 +26,14 @@
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.assertorder;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import com.google.gson.JsonObject;
 
@@ -38,9 +44,14 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.I
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfgTransition;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheck;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrder;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrderType;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.taskidentifier.TaskIdentifier;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderReport;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.IAssertOrderOracle;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAssertCodeBlockOrder;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleContext;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleHistoryEntry;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.TraceDescriptions;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheck;
@@ -48,13 +59,15 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracechec
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.PathProgramDumper;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.PathProgramDumper.InputMode;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.TaCheckAndRefinementPreferences;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.TaCheckAndRefinementPreferences.TaAssertCodeBlockOrder;
 import de.uni_freiburg.informatik.ultimate.util.statistics.IStatisticsDataProvider;
 
 /**
  * State and services for assertion orders that is shared by all
  * {@link de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.AssertionOrderModulation}s
  * of one {@link de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.StrategyFactory},
- * i.e., of one CEGAR loop: the assertion order log (and, later, the assertion order oracle).
+ * i.e., of one CEGAR loop: the configured modulation sequence, the assertion order oracle, the history of trace
+ * checks per path program (for the oracle), and the assertion order log.
  *
  * @param <L>
  *            letter type
@@ -66,8 +79,16 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 	public static final String RECORD_PATH_PROGRAM = "pathprogram";
 
 	private final ILogger mLogger;
+	private final AssertOrderSettings mSettings;
+	private final AssertCodeBlockOrder mBaseOrder;
 	private final String mLogFile;
 	private final boolean mLogPathPrograms;
+	private IAssertOrderOracle mOracle;
+
+	/** trace checks per path-program key, for the oracle's history */
+	private final Map<String, List<OracleHistoryEntry>> mHistory = new HashMap<>();
+	/** Boogie path program per path-program key */
+	private final Map<String, String> mPathPrograms = new HashMap<>();
 
 	/** (path-program key, sighting) pairs whose trace was already logged. */
 	private final Set<String> mLoggedTraces = new HashSet<>();
@@ -76,8 +97,93 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 
 	public AssertOrderSupport(final ILogger logger, final TaCheckAndRefinementPreferences<L> prefs) {
 		mLogger = logger;
-		mLogFile = prefs.getAssertOrderLogFile();
-		mLogPathPrograms = prefs.isAssertOrderLogPathPrograms();
+		mSettings = prefs.getAssertOrderSettings();
+		mBaseOrder = prefs.getAssertCodeBlockOrder();
+		mLogFile = mSettings.logFile();
+		mLogPathPrograms = mSettings.logPathPrograms();
+	}
+
+	/**
+	 * @return the configured modulation sequence, or null if the strategies' default lists are used
+	 */
+	public boolean sequenceRepeatsLast() {
+		return mSettings.sequenceRepeatsLast();
+	}
+
+	public AssertCodeBlockOrder[] getSequence() {
+		if (mSettings.sequence().isEmpty()) {
+			return null;
+		}
+		return mSettings.sequence().stream().map(this::toOrder).toArray(AssertCodeBlockOrder[]::new);
+	}
+
+	/**
+	 * If the given order is an oracle order, attach the oracle and what is known about the path program; otherwise
+	 * return the order unchanged.
+	 *
+	 * @param pathProgramSupplier
+	 *            constructs the Boogie path program of the counterexample (only called if configured)
+	 */
+	public synchronized AssertCodeBlockOrder resolve(final AssertCodeBlockOrder order,
+			final Counterexample<L> counterexample, final int sighting, final Supplier<String> pathProgramSupplier) {
+		final AssertCodeBlockOrderType type = order.getAssertCodeBlockOrderType();
+		if (!type.isOracleOrder() || order instanceof OracleAssertCodeBlockOrder) {
+			return order;
+		}
+		final String key = TraceDescriptions.pathProgramKey(counterexample.getWord());
+		final List<OracleHistoryEntry> history = new ArrayList<>();
+		for (final OracleHistoryEntry entry : mHistory.getOrDefault(key, Collections.emptyList())) {
+			// only earlier sightings, so that all modules of this sighting send the same request
+			if (entry.sighting() < sighting) {
+				history.add(entry);
+			}
+		}
+		String pathProgram = null;
+		if (mSettings.oracleIncludesPathProgram()) {
+			pathProgram = mPathPrograms.computeIfAbsent(key, k -> constructPathProgram(pathProgramSupplier, k));
+		}
+		final List<String> candidates =
+				mSettings.candidates().stream().map(AssertCodeBlockOrderType::toString).toList();
+		final OracleContext context = new OracleContext(key, sighting, candidates, history, pathProgram);
+		return new OracleAssertCodeBlockOrder(type, getOracle(), context, toOrder(mSettings.fallback()));
+	}
+
+	private String constructPathProgram(final Supplier<String> pathProgramSupplier, final String key) {
+		try {
+			return pathProgramSupplier.get();
+		} catch (final ToolchainCanceledException e) {
+			throw e;
+		} catch (final RuntimeException e) {
+			mLogger.warn("Could not construct path program " + key + " for the assertion order oracle: " + e);
+			return null;
+		}
+	}
+
+	private IAssertOrderOracle getOracle() {
+		if (mOracle == null) {
+			final RecordedAnswers recorded =
+					mSettings.answerFile() == null ? null : new RecordedAnswers(mSettings.answerFile(), mLogger);
+			mOracle = switch (mSettings.oracleKind()) {
+			case REPLAY_FILE -> new ReplayFileOracle(recorded, mLogger);
+			case EXTERNAL_PROCESS -> new ExternalProcessOracle(mSettings.oracleCommand(),
+					mSettings.oracleTimeoutSeconds(), recorded, mLogger);
+			case RANDOM -> new RandomOracle(mSettings.randomSeed(), mLogger);
+			};
+		}
+		return mOracle;
+	}
+
+	private AssertCodeBlockOrder toOrder(final AssertCodeBlockOrderType type) {
+		if (type == AssertCodeBlockOrderType.SMT_FEATURE_HEURISTIC) {
+			// use the heuristic's parameters from the settings
+			return new TaAssertCodeBlockOrder(type, mBaseOrder.getSmtFeatureHeuristicPartitioningType(),
+					mBaseOrder.getSmtFeatureHeuristicScoringMethod(), mBaseOrder.getSmtFeatureHeuristicNumPartitions(),
+					mBaseOrder.getSmtFeatureHeuristicThreshold());
+		}
+		if (type == AssertCodeBlockOrderType.NOT_INCREMENTALLY) {
+			return AssertCodeBlockOrder.NOT_INCREMENTALLY;
+		}
+		return new AssertCodeBlockOrder(type);
 	}
 
 	public boolean isLogEnabled() {
@@ -85,23 +191,24 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 	}
 
 	/**
-	 * Log one trace check (if the log is on). Called once per strategy module, after its trace check (and its
-	 * interpolant computation) has finished.
+	 * Record one trace check in the history of its path program and log it (if the log is on). Called once per
+	 * strategy module, after its trace check (and its interpolant computation) has finished.
 	 *
 	 * @param sighting
 	 *            how often the path program of the counterexample has been seen, including this time
 	 * @param requestedOrder
 	 *            the order that the assertion order modulation chose for this module
 	 */
-	public synchronized void logTraceCheck(final IUltimateServiceProvider services, final IIcfg<?> icfg,
+	public synchronized void reportTraceCheck(final IUltimateServiceProvider services, final IIcfg<?> icfg,
 			final TaskIdentifier task, final Counterexample<L> counterexample, final String module,
 			final InterpolationTechnique technique, final int sighting, final AssertCodeBlockOrder requestedOrder,
 			final ITraceCheck<?> traceCheck) {
-		if (!isLogEnabled()) {
-			return;
-		}
 		try {
 			final String key = TraceDescriptions.pathProgramKey(counterexample.getWord());
+			recordHistory(key, module, sighting, traceCheck);
+			if (!isLogEnabled()) {
+				return;
+			}
 			if (sighting >= 2 && mLoggedTraces.add(key + "#" + sighting)) {
 				final JsonObject trace = new JsonObject();
 				trace.addProperty("type", RECORD_TRACE);
@@ -124,6 +231,21 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 			// the log must never break the verification
 			mLogger.warn("Could not log trace check for the assertion order log: " + e);
 		}
+	}
+
+	private void recordHistory(final String key, final String module, final int sighting,
+			final ITraceCheck<?> traceCheck) {
+		final AssertOrderReport report =
+				traceCheck instanceof final TraceCheck<?> tc ? tc.getAssertOrderReport() : null;
+		if (report == null) {
+			return;
+		}
+		final Object perfect = traceCheck.getStatistics()
+				.getValue(TraceCheckStatisticsDefinitions.PerfectInterpolantSequences.toString());
+		mHistory.computeIfAbsent(key, k -> new ArrayList<>())
+				.add(new OracleHistoryEntry(sighting, module, report.order(), report.tracePositions(),
+						report.assertedPositions(), report.checkSats(),
+						perfect instanceof final Integer i && i > 0));
 	}
 
 	private static <L extends IIcfgTransition<?>> JsonObject constructTraceCheckRecord(final TaskIdentifier task,

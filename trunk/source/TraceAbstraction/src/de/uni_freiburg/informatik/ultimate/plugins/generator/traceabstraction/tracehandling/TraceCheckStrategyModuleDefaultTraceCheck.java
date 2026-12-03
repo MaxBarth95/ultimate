@@ -95,7 +95,7 @@ public class TraceCheckStrategyModuleDefaultTraceCheck<L extends IIcfgTransition
 	@Override
 	public TraceCheck<L> getOrConstruct() {
 		if (mTraceCheck == null) {
-			final AssertCodeBlockOrder assertionOrder = mAssertionOrderModulation.get(mCounterexample.getWord(), null);
+			final AssertCodeBlockOrder assertionOrder = mAssertionOrderModulation.get(mCounterexample, null);
 			final IPredicate postcondition = mPredicateUnifier.getFalsePredicate();
 			mTraceCheck = new TraceCheck<>(mPrecondition, postcondition, new TreeMap<>(), mCounterexample, mServices,
 					mPrefs.getCfgSmtToolkit(), assertionOrder, mPrefs.computeCounterexample(),

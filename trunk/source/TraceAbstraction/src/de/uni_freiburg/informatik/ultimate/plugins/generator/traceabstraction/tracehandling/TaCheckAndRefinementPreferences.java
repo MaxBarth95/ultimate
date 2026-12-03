@@ -46,6 +46,7 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.SolverB
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
 import de.uni_freiburg.informatik.ultimate.logic.Logics;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.Activator;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.assertorder.AssertOrderSettings;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer.RefinementStrategy;
@@ -78,8 +79,7 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 
 	// fields that can be read from the IUltimateServiceProvider
 	private final AssertCodeBlockOrder mAssertCodeBlockOrder;
-	private final String mAssertOrderLogFile;
-	private final boolean mAssertOrderLogPathPrograms;
+	private final AssertOrderSettings mAssertOrderSettings;
 	private final UnsatCores mUnsatCores;
 	private final boolean mUseLiveVariables;
 	private final boolean mUseInterpolantConsolidation;
@@ -154,9 +154,7 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 
 		final IPreferenceProvider ultimatePrefs = services.getPreferenceProvider(Activator.PLUGIN_ID);
 		mAssertCodeBlockOrder = new TaAssertCodeBlockOrder(ultimatePrefs);
-		mAssertOrderLogFile = ultimatePrefs.getString(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_LOG_FILE);
-		mAssertOrderLogPathPrograms =
-				ultimatePrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_ASSERT_ORDER_LOG_PATH_PROGRAMS);
+		mAssertOrderSettings = AssertOrderSettings.fromPreferences(ultimatePrefs);
 
 		mUnsatCores = ultimatePrefs.getEnum(TraceAbstractionPreferenceInitializer.LABEL_UNSAT_CORES, UnsatCores.class);
 		mUseLiveVariables = ultimatePrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_LIVE_VARIABLES);
@@ -263,14 +261,10 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 	}
 
 	/**
-	 * @return the file the assertion order log is appended to, or null if the log is off
+	 * @return settings for assertion orders, the assertion order oracle and the assertion order log
 	 */
-	public String getAssertOrderLogFile() {
-		return mAssertOrderLogFile == null || mAssertOrderLogFile.isBlank() ? null : mAssertOrderLogFile;
-	}
-
-	public boolean isAssertOrderLogPathPrograms() {
-		return mAssertOrderLogPathPrograms;
+	public AssertOrderSettings getAssertOrderSettings() {
+		return mAssertOrderSettings;
 	}
 
 	@Override

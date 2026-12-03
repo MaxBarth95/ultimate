@@ -100,6 +100,33 @@ public interface ITraceCheckPreferences {
 		 * See {@link AssertOrderShuffledSingletons}
 		 */
 		SHUFFLED_SINGLETONS,
+
+		/**
+		 * Ask an assertion order oracle (e.g. an LLM) to pick one of the other orders (the candidates are configured
+		 * in the settings).
+		 */
+		LLM_PICK_EXISTING,
+
+		/**
+		 * Ask an assertion order oracle (e.g. an LLM) for batches of trace positions. The answer is repaired and
+		 * completed: invalid and duplicate positions are dropped and all positions it does not name are asserted as
+		 * the last batch, so the trace check stays sound and complete for any answer.
+		 */
+		LLM_LETTER_ORDER,
+
+		/**
+		 * Like {@link #LLM_LETTER_ORDER}, but the batches consist of conjuncts of the SSA formulas of the trace
+		 * positions.
+		 */
+		LLM_CONJUNCT_ORDER,
+		;
+
+		/**
+		 * @return true iff this order asks an assertion order oracle
+		 */
+		public boolean isOracleOrder() {
+			return this == LLM_PICK_EXISTING || this == LLM_LETTER_ORDER || this == LLM_CONJUNCT_ORDER;
+		}
 	}
 
 	public enum SmtFeatureHeuristicPartitioningType {

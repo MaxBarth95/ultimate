@@ -27,7 +27,8 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling;
 
-import de.uni_freiburg.informatik.ultimate.automata.Word;
+import java.util.function.Supplier;
+
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfg;
@@ -64,9 +65,11 @@ public class AssertionOrderModulation<LETTER> {
 			new AssertCodeBlockOrder(AssertCodeBlockOrderType.MIX_INSIDE_OUTSIDE), };
 
 	private final AssertCodeBlockOrder[] mOrder;
+	private final boolean mRepeatLast;
 	private final ILogger mLogger;
 	private final PathProgramCache<LETTER> mPathProgramCache;
 	private final AssertOrderSupport<?> mSupport;
+	private final Supplier<String> mPathProgramSupplier;
 
 	// What the last call of get(...) decided; used for the assertion order log.
 	private int mLastSighting = -1;
@@ -79,15 +82,35 @@ public class AssertionOrderModulation<LETTER> {
 
 	public AssertionOrderModulation(final PathProgramCache<LETTER> pathProgramCache, final ILogger logger,
 			final AssertCodeBlockOrder... order) {
-		this(pathProgramCache, logger, null, order);
+		this(pathProgramCache, logger, null, null, order);
 	}
 
+	/**
+	 * @param support
+	 *            the shared state for assertion orders (modulation sequence, oracle, log), or null
+	 * @param pathProgramSupplier
+	 *            constructs the path program of the counterexample as Boogie text (for the oracle), or null
+	 * @param order
+	 *            the order list of the strategy module; if empty, the configured modulation sequence or (if none is
+	 *            configured) {@link #DEFAULT_ORDER} is used
+	 */
 	public AssertionOrderModulation(final PathProgramCache<LETTER> pathProgramCache, final ILogger logger,
-			final AssertOrderSupport<?> support, final AssertCodeBlockOrder... order) {
+			final AssertOrderSupport<?> support, final Supplier<String> pathProgramSupplier,
+			final AssertCodeBlockOrder... order) {
 		mPathProgramCache = pathProgramCache;
 		mLogger = logger;
 		mSupport = support;
-		mOrder = order == null || order.length == 0 ? DEFAULT_ORDER : order;
+		mPathProgramSupplier = pathProgramSupplier;
+		if (order != null && order.length > 0) {
+			mOrder = order;
+			mRepeatLast = false;
+		} else if (support != null && support.getSequence() != null) {
+			mOrder = support.getSequence();
+			mRepeatLast = support.sequenceRepeatsLast();
+		} else {
+			mOrder = DEFAULT_ORDER;
+			mRepeatLast = false;
+		}
 	}
 
 	/**
@@ -101,19 +124,25 @@ public class AssertionOrderModulation<LETTER> {
 	 *            interpolation technique
 	 * @return which assertion order to use
 	 */
-	public AssertCodeBlockOrder get(final Word<LETTER> counterexample,
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	public AssertCodeBlockOrder get(final Counterexample<LETTER> counterexample,
 			final InterpolationTechnique interpolationTechnique) {
 
-		final int count = mPathProgramCache.getPathProgramCount(counterexample);
+		final int count = mPathProgramCache.getPathProgramCount(counterexample.getWord());
 		final int index = toIndex(count - 1);
 		final int oldIndex = toIndex(count - 2);
 
 		final AssertCodeBlockOrder oldOrder = getOrder(interpolationTechnique, oldIndex);
-		final AssertCodeBlockOrder newOrder = getOrder(interpolationTechnique, index);
-		if (oldOrder != newOrder) {
+		AssertCodeBlockOrder newOrder = getOrder(interpolationTechnique, index);
+		if (!oldOrder.toString().equals(newOrder.toString())) {
 			mLogger.info("Changing assertion order to " + newOrder);
 		} else {
 			mLogger.info("Keeping assertion order " + newOrder);
+		}
+		if (mSupport != null && newOrder.getAssertCodeBlockOrderType().isOracleOrder()) {
+			final Supplier<String> pathProgram = mPathProgramSupplier == null ? () -> null : mPathProgramSupplier;
+			newOrder = ((AssertOrderSupport) mSupport).resolve(newOrder, (Counterexample) counterexample, count,
+					pathProgram);
 		}
 		mLastSighting = count;
 		mLastTechnique = interpolationTechnique;
@@ -123,22 +152,26 @@ public class AssertionOrderModulation<LETTER> {
 
 	/**
 	 * Report the trace check of a strategy module that used the order returned by the last call of
-	 * {@link #get(Word, InterpolationTechnique)}, e.g. to the assertion order log.
+	 * {@link #get(Counterexample, InterpolationTechnique)}: to the history of the oracle and to the assertion order
+	 * log.
 	 */
 	@SuppressWarnings("unchecked")
 	public <L extends IIcfgTransition<?>> void reportTraceCheck(final IUltimateServiceProvider services,
 			final IIcfg<?> icfg, final TaskIdentifier task, final Counterexample<L> counterexample, final String module,
 			final ITraceCheck<?> traceCheck) {
-		if (mSupport == null || mLastSighting < 0 || !mSupport.isLogEnabled()) {
+		if (mSupport == null || mLastSighting < 0) {
 			return;
 		}
-		((AssertOrderSupport<L>) mSupport).logTraceCheck(services, icfg, task, counterexample, module, mLastTechnique,
+		((AssertOrderSupport<L>) mSupport).reportTraceCheck(services, icfg, task, counterexample, module, mLastTechnique,
 				mLastSighting, mLastOrder, traceCheck);
 	}
 
 	private int toIndex(final int count) {
 		if (count <= 0) {
 			return 0;
+		}
+		if (mRepeatLast) {
+			return Math.min(count, mOrder.length - 1);
 		}
 		return count % mOrder.length;
 	}

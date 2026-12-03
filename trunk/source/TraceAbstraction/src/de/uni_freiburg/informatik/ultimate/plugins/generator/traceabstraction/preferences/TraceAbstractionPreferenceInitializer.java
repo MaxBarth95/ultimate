@@ -44,6 +44,7 @@ import de.uni_freiburg.informatik.ultimate.icfgtransformer.LoopAccelerators;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.hoaretriple.HoareTripleCheckerUtils.HoareTripleChecks;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrder;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrderType;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.assertorder.AssertOrderOracleKind;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.SmtFeatureHeuristicPartitioningType;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.UnsatCores;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.TraceCheckReasonUnknown.RefinementStrategyExceptionBlacklist;
@@ -584,6 +585,58 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 			"If the assertion order log is on, also log the Boogie path program of every path program that is seen a "
 					+ "second time (once per path program).";
 
+	public static final String LABEL_ASSERT_ORDER_SEQUENCE = "Assertion order modulation sequence";
+	private static final String DEF_ASSERT_ORDER_SEQUENCE = "";
+	private static final String DESC_ASSERT_ORDER_SEQUENCE =
+			"Comma-separated list of assertion orders (e.g. NOT_INCREMENTALLY, LLM_LETTER_ORDER, OUTSIDE_LOOP_FIRST2). "
+					+ "The k-th time a path program is seen, entry (k-1) mod length is used; if the list ends with "
+					+ "'...' (e.g. NOT_INCREMENTALLY, LLM_LETTER_ORDER...), the last entry is used for all later "
+					+ "sightings instead of starting over. If not empty, this "
+					+ "replaces the default order list of every strategy module that does not set its own list "
+					+ "(e.g. CAMEL, FOX, WOLF); modules with their own list (e.g. CAMEL_NO_AM, TAIPAN) are unchanged.";
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE = "Assertion order oracle";
+	private static final AssertOrderOracleKind DEF_ASSERT_ORDER_ORACLE = AssertOrderOracleKind.REPLAY_FILE;
+	private static final String DESC_ASSERT_ORDER_ORACLE =
+			"Where the answers for the LLM_* assertion orders come from: a file of recorded answers, an external "
+					+ "command (e.g. a script that asks an LLM), or random answers (for testing).";
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE_COMMAND = "Assertion order oracle command";
+	private static final String DEF_ASSERT_ORDER_ORACLE_COMMAND = "";
+	private static final String DESC_ASSERT_ORDER_ORACLE_COMMAND =
+			"Command for the EXTERNAL_PROCESS oracle, run with /bin/sh -c. It reads one request (JSON) from stdin and "
+					+ "writes one answer (JSON) to stdout.";
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE_ANSWER_FILE = "Assertion order oracle answer file";
+	private static final String DEF_ASSERT_ORDER_ORACLE_ANSWER_FILE = "";
+	private static final String DESC_ASSERT_ORDER_ORACLE_ANSWER_FILE =
+			"JSON-lines file of recorded answers ({\"key\": ..., \"request\": ..., \"answer\": ...}). REPLAY_FILE "
+					+ "reads it; EXTERNAL_PROCESS replays answers from it and appends new ones.";
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE_TIMEOUT = "Assertion order oracle timeout (s)";
+	private static final int DEF_ASSERT_ORDER_ORACLE_TIMEOUT = 60;
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE_FALLBACK = "Assertion order oracle fallback";
+	private static final AssertCodeBlockOrderType DEF_ASSERT_ORDER_ORACLE_FALLBACK =
+			AssertCodeBlockOrderType.NOT_INCREMENTALLY;
+	private static final String DESC_ASSERT_ORDER_ORACLE_FALLBACK =
+			"Order used when the oracle gives no usable answer (must not be an LLM_* order).";
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE_CANDIDATES = "Assertion order oracle candidates";
+	private static final String DEF_ASSERT_ORDER_ORACLE_CANDIDATES =
+			"NOT_INCREMENTALLY, OUTSIDE_LOOP_FIRST1, OUTSIDE_LOOP_FIRST2, TERMS_WITH_SMALL_CONSTANTS_FIRST, "
+					+ "INSIDE_LOOP_FIRST1, MIX_INSIDE_OUTSIDE";
+	private static final String DESC_ASSERT_ORDER_ORACLE_CANDIDATES =
+			"Comma-separated list of the orders the oracle may choose from for LLM_PICK_EXISTING.";
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE_PATH_PROGRAM = "Assertion order oracle includes path program";
+	private static final boolean DEF_ASSERT_ORDER_ORACLE_PATH_PROGRAM = false;
+	private static final String DESC_ASSERT_ORDER_ORACLE_PATH_PROGRAM =
+			"Include the path program (as Boogie) in the requests to the oracle.";
+
+	public static final String LABEL_ASSERT_ORDER_ORACLE_SEED = "Assertion order oracle random seed";
+	private static final int DEF_ASSERT_ORDER_ORACLE_SEED = 0;
+
 	// Parallel Trace Abstraction
 	// ========================================================================
 	public static final String LABEL_PARALLEL_CEGAR_LOOP = "Use CEGAR loop for Parallel Trace Abstraction";
@@ -1055,7 +1108,27 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_LOG_FILE, DEF_ASSERT_ORDER_LOG_FILE,
 						DESC_ASSERT_ORDER_LOG_FILE, PreferenceType.String),
 				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_LOG_PATH_PROGRAMS, DEF_ASSERT_ORDER_LOG_PATH_PROGRAMS,
-						DESC_ASSERT_ORDER_LOG_PATH_PROGRAMS, PreferenceType.Boolean));
+						DESC_ASSERT_ORDER_LOG_PATH_PROGRAMS, PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_SEQUENCE, DEF_ASSERT_ORDER_SEQUENCE,
+						DESC_ASSERT_ORDER_SEQUENCE, PreferenceType.String),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE, DEF_ASSERT_ORDER_ORACLE,
+						DESC_ASSERT_ORDER_ORACLE, PreferenceType.Combo, AssertOrderOracleKind.values()),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_COMMAND, DEF_ASSERT_ORDER_ORACLE_COMMAND,
+						DESC_ASSERT_ORDER_ORACLE_COMMAND, PreferenceType.String),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_ANSWER_FILE,
+						DEF_ASSERT_ORDER_ORACLE_ANSWER_FILE, DESC_ASSERT_ORDER_ORACLE_ANSWER_FILE,
+						PreferenceType.String),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_TIMEOUT, DEF_ASSERT_ORDER_ORACLE_TIMEOUT,
+						PreferenceType.Integer, new IUltimatePreferenceItemValidator.IntegerValidator(1, 1_000_000)),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_FALLBACK, DEF_ASSERT_ORDER_ORACLE_FALLBACK,
+						DESC_ASSERT_ORDER_ORACLE_FALLBACK, PreferenceType.Combo, AssertCodeBlockOrderType.values()),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_CANDIDATES, DEF_ASSERT_ORDER_ORACLE_CANDIDATES,
+						DESC_ASSERT_ORDER_ORACLE_CANDIDATES, PreferenceType.String),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_PATH_PROGRAM,
+						DEF_ASSERT_ORDER_ORACLE_PATH_PROGRAM, DESC_ASSERT_ORDER_ORACLE_PATH_PROGRAM,
+						PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_SEED, DEF_ASSERT_ORDER_ORACLE_SEED,
+						PreferenceType.Integer));
 	}
 
 	public static UltimatePreferenceItemContainer getParallelCegarSettings() {

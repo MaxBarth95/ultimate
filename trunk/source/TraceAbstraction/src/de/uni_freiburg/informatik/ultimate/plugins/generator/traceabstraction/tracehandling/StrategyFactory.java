@@ -87,6 +87,8 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tr
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.TaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.ToothlessSifaTaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.ToothlessTaipanRefinementStrategy;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.PathProgramDumper;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.PathProgramDumper.InputMode;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.assertorder.AssertOrderSupport;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WalrusRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WarthogNoAmRefinementStrategy;
@@ -452,7 +454,10 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 		}
 
 		private AssertionOrderModulation<L> createAssertionOrderModulation(final AssertCodeBlockOrder... order) {
-			return new AssertionOrderModulation<>(mPathProgramCache, mLogger, mAssertOrderSupport, order);
+			return new AssertionOrderModulation<>(mPathProgramCache, mLogger, mAssertOrderSupport,
+					() -> PathProgramDumper.toBoogieString(mPrefs.getIcfgContainer(), mServices,
+							mCounterexample.getWord(), InputMode.ICFG),
+					order);
 		}
 
 		private IIpTcStrategyModule<?, L>

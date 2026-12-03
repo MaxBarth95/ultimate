@@ -82,7 +82,7 @@ public final class IpTcStrategyModulePreferences<L extends IIcfgTransition<?>>
 	@Override
 	protected IInterpolatingTraceCheck<L> construct() {
 		final AssertCodeBlockOrder assertionOrder =
-				mAssertionOrderModulation.get(mCounterexample.getWord(), mInterpolationTechnique);
+				mAssertionOrderModulation.get(mCounterexample, mInterpolationTechnique);
 		final SimplificationTechnique simplificationTechnique = mPrefs.getSimplificationTechnique();
 		final TreeMap<Integer, IPredicate> pendingContexts = new TreeMap<>();
 

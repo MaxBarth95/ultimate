@@ -28,6 +28,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
@@ -37,7 +38,10 @@ import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IAction;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrder;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrderType;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.TraceCheckerUtils;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderInsideLoopFirst1;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderMixInsideOutside;
@@ -49,6 +53,13 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.As
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderSmallConstantsFirst;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderSmtFeatureHeuristic;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.IAssertOrder;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAnswer;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAnswerRepair;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAnswerRepair.Repaired;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAssertCodeBlockOrder;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleMode;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleRequest;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.TraceDescriptions;
 import de.uni_freiburg.informatik.ultimate.logic.Script.LBool;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 
@@ -104,22 +115,139 @@ public class AnnotateAndAsserter<L extends IAction> {
 		// Report benchmark
 		mTcbg.reportNewCodeBlocks(mSSA.getCounterexample().length());
 
-		final List<Set<Integer>> partitions =
-				getAssertOrder(mAssertCodeBlocksOrder).partition(mSSA.getCounterexample());
+		final OrderDecision decision = decideOrder();
+		final List<Set<Integer>> partitions = decision.partitions();
 
 		mLogger.info(String.format("Assert order %s partitioned %s statements into %s equivalence classes.",
-				mAssertCodeBlocksOrder, mSSA.getCounterexample().length(), partitions.size()));
+				decision.usedOrder(), mSSA.getCounterexample().length(), partitions.size()));
 		mSatisfiable = annotateAndAssert(mSSA.getTrace(), partitions);
 		mLogger.info(String.format("Assert order %s issued %s check-sat command(s) and asserted %s of %s statements.",
 				mAssertCodeBlocksOrder, mCheckSat, mAssertedStatements, mSSA.getCounterexample().length()));
 		mLogger.info("Conjunction of SSA is " + mSatisfiable);
-		mAssertOrderReport = new AssertOrderReport(mAssertCodeBlocksOrder.toString(),
-				mAssertCodeBlocksOrder.toString(), partitions, mCheckSat, mAssertedStatements,
-				mSSA.getCounterexample().length(), mSatisfiable, null);
+		mAssertOrderReport = new AssertOrderReport(decision.usedOrder(), mAssertCodeBlocksOrder.toString(),
+				partitions, mCheckSat, mAssertedStatements, mSSA.getCounterexample().length(), mSatisfiable,
+				decision.reason());
+	}
+
+	/**
+	 * The batches to assert, the name of the order that produced them, and the oracle's reason (if any).
+	 */
+	private record OrderDecision(List<Set<Integer>> partitions, String usedOrder, String reason) {
+	}
+
+	private OrderDecision decideOrder() {
+		final Counterexample<L> counterexample = mSSA.getCounterexample();
+		final AssertCodeBlockOrderType type = mAssertCodeBlocksOrder.getAssertCodeBlockOrderType();
+		if (!type.isOracleOrder()) {
+			return new OrderDecision(getAssertOrder(mAssertCodeBlocksOrder).partition(counterexample),
+					mAssertCodeBlocksOrder.toString(), null);
+		}
+		if (!(mAssertCodeBlocksOrder instanceof final OracleAssertCodeBlockOrder oracleOrder)) {
+			return fallback(type, AssertCodeBlockOrder.NOT_INCREMENTALLY, "no assertion order oracle configured", null);
+		}
+
+		final OracleMode mode = oracleOrder.getMode();
+		final OracleRequest request = new OracleRequest(mode, oracleOrder.getContext(),
+				TraceDescriptions.describeTrace(counterexample),
+				mode == OracleMode.CONJUNCT ? describeConjuncts() : null);
+		final OracleAnswer answer;
+		mTcbg.start(TraceCheckStatisticsDefinitions.AssertOrderOracleTime.toString());
+		try {
+			answer = oracleOrder.getOracle().ask(request);
+		} finally {
+			mTcbg.stop(TraceCheckStatisticsDefinitions.AssertOrderOracleTime.toString());
+		}
+		mTcbg.reportAssertOrderOracleCall();
+		if (answer == null || answer.isFailure()) {
+			return fallback(type, oracleOrder.getFallback(), answer == null ? "no answer" : answer.error(), null);
+		}
+
+		final int length = counterexample.length();
+		switch (mode) {
+		case PICK: {
+			final AssertCodeBlockOrderType chosen = parseChoice(answer.choice());
+			final List<String> candidates = oracleOrder.getContext().candidates();
+			if (chosen == null || chosen.isOracleOrder()
+					|| candidates != null && !candidates.isEmpty() && !candidates.contains(chosen.toString())) {
+				return fallback(type, oracleOrder.getFallback(), "invalid choice " + answer.choice(),
+						answer.reason());
+			}
+			final AssertCodeBlockOrder chosenOrder = new AssertCodeBlockOrder(chosen);
+			return new OrderDecision(getAssertOrder(chosenOrder).partition(counterexample),
+					type + "->" + chosenOrder, answer.reason());
+		}
+		case LETTER: {
+			final Repaired<Integer> repaired = OracleAnswerRepair.repairLetterBatches(answer.batches(), length);
+			mTcbg.reportAssertOrderOracleRepairs(repaired.repairs(), repaired.completed());
+			logRepairs(type, repaired);
+			return new OrderDecision(repaired.batches(), type.toString(), answer.reason());
+		}
+		case CONJUNCT: {
+			// Conjunct-level assertion is not implemented yet: assert each position in the batch of its first
+			// named conjunct.
+			final Repaired<Integer> repaired = OracleAnswerRepair.repairLetterBatches(
+					OracleAnswerRepair.projectToPositions(answer.conjunctBatches()), length);
+			mTcbg.reportAssertOrderOracleRepairs(repaired.repairs(), repaired.completed());
+			logRepairs(type, repaired);
+			return new OrderDecision(repaired.batches(), type + " (projected to positions)", answer.reason());
+		}
+		default:
+			throw new AssertionError("unknown oracle mode " + mode);
+		}
+	}
+
+	private OrderDecision fallback(final AssertCodeBlockOrderType requested, final AssertCodeBlockOrder fallback,
+			final String why, final String reason) {
+		mLogger.warn(String.format("Assertion order oracle gave no usable answer for %s (%s); using %s", requested,
+				why, fallback));
+		mTcbg.reportAssertOrderOracleFallback();
+		return new OrderDecision(getAssertOrder(fallback).partition(mSSA.getCounterexample()),
+				requested + "->fallback " + fallback, reason == null ? why : reason);
+	}
+
+	private void logRepairs(final AssertCodeBlockOrderType type, final Repaired<?> repaired) {
+		if (repaired.repairs() > 0 || repaired.completed() > 0) {
+			mLogger.info(String.format("Repaired the answer for %s: %s elements or batches dropped, %s appended",
+					type, repaired.repairs(), repaired.completed()));
+		}
+	}
+
+	private static AssertCodeBlockOrderType parseChoice(final String choice) {
+		if (choice == null) {
+			return null;
+		}
+		try {
+			return AssertCodeBlockOrderType.valueOf(choice.trim());
+		} catch (final IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * The conjuncts of each trace position as text, numbered as {@link SmtUtils#getConjuncts(Term)} numbers them.
+	 * Call positions are listed as one element (their three assignments are asserted together).
+	 */
+	private List<List<String>> describeConjuncts() {
+		final NestedWord<L> trace = mSSA.getTrace();
+		final List<List<String>> result = new ArrayList<>(trace.length());
+		for (int i = 0; i < trace.length(); i++) {
+			if (trace.isCallPosition(i)) {
+				result.add(List.of(String.valueOf(trace.getSymbol(i))));
+			} else {
+				final List<String> conjuncts = new ArrayList<>();
+				for (final Term conjunct : SmtUtils.getConjuncts(mSSA.getFormulaFromNonCallPos(i))) {
+					conjuncts.add(conjunct.toString());
+				}
+				result.add(conjuncts);
+			}
+		}
+		return result;
 	}
 
 	private IAssertOrder<L> getAssertOrder(final AssertCodeBlockOrder order) {
 		return switch (order.getAssertCodeBlockOrderType()) {
+		case LLM_PICK_EXISTING, LLM_LETTER_ORDER, LLM_CONJUNCT_ORDER -> throw new AssertionError(
+				"oracle orders are handled by decideOrder: " + order.getAssertCodeBlockOrderType());
 		case NOT_INCREMENTALLY -> new AssertOrderNotIncrementally<>();
 		case OUTSIDE_LOOP_FIRST1 -> new AssertOrderOutsideLoopFirst1<>();
 		case OUTSIDE_LOOP_FIRST2 -> new AssertOrderOutsideLoopFirst2<>();
