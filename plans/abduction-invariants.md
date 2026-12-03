@@ -37,6 +37,22 @@ and nothing weakens a candidate that is too strong (e.g. `a = b` where only `a <
   `Library-TraceCheckerUtils/.../independence/SemanticIndependenceConditionGenerator.java:142-178`. Worked examples:
   `Library-ModelCheckerUtilsTest/.../smt/AbductionTest.java` (`transformulaPre`).
 
+## Decision 2026-12-03: no budgets or time limits beyond the algorithm's
+
+Runs happen in the cloud under benchexec, which enforces the global time and memory limit. So the only bound in the
+implementation is the one the algorithm needs to terminate: the **depth** of abducts of abducts (3). Everything else
+that this plan first listed is gone:
+- per-abduction timeout and its preference;
+- per-call query budget and wall-clock deadline;
+- `MAX_STRENGTHENING_ROUNDS`, `MAX_ALTERNATIVES` (every abduct is enumerated);
+- the variable cap of the MUS;
+- the DAG-size filter;
+- the caps on remembered guesses.
+
+Termination is by construction instead: every abduction is done at most once per key, which is
+(candidate, guess, source, target) or (guess, source) for FINAL. The enumeration of abducts ends because each one has
+its own universal subset. Where the sections below still mention such limits, this decision wins.
+
 ## Branch setup
 
 ```
