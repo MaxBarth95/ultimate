@@ -85,7 +85,7 @@ public class AbductEnumeratorTest {
 		final Term premise = parse("(>= x n)", "(x Int)", "(n Int)");
 		final Term conclusion = parse("(>= y n)", "(y Int)", "(n Int)");
 		final List<Term> result = new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion,
-				Set.of(variable("n")), 3);
+				Set.of(variable("n")));
 		Assert.assertEquals(1, result.size());
 		assertEquivalent(parse("true"), parse("(>= y x)", "(x Int)", "(y Int)"), result.get(0));
 	}
@@ -96,7 +96,7 @@ public class AbductEnumeratorTest {
 		final Term premise = parse("(= x1 (+ x0 y0))", "(x0 Int)", "(y0 Int)", "(x1 Int)");
 		final Term conclusion = parse("(>= x1 0)", "(x1 Int)");
 		final List<Term> result = new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion,
-				Set.of(variable("x1")), 3);
+				Set.of(variable("x1")));
 		Assert.assertFalse(result.isEmpty());
 		assertEquivalent(parse("true"), parse("(>= (+ x0 y0) 0)", "(x0 Int)", "(y0 Int)"), result.get(0));
 	}
@@ -107,28 +107,17 @@ public class AbductEnumeratorTest {
 		final Term premise = parse("(>= x 0)", "(x Int)");
 		final Term conclusion = parse("(>= (+ x y) 0)", "(x Int)", "(y Int)");
 		final List<Term> result =
-				new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion, Set.of(), 3);
+				new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion, Set.of());
 		Assert.assertEquals(2, result.size());
 		assertEquivalent(premise, parse("(>= y 0)", "(y Int)"), result.get(0));
 		assertEquivalent(premise, parse("(>= (+ x y) 0)", "(x Int)", "(y Int)"), result.get(1));
-	}
-
-	/** Above the cap of variables, the only solution is the weakest one. */
-	@Test
-	public void variableCap() {
-		final Term premise = parse("(>= x 0)", "(x Int)");
-		final Term conclusion = parse("(>= (+ x y) 0)", "(x Int)", "(y Int)");
-		final List<Term> result =
-				new AbductEnumerator(mServices, mMgdScript, v -> 1, 1).enumerate(premise, conclusion, Set.of(), 3);
-		Assert.assertEquals(1, result.size());
-		assertEquivalent(premise, parse("(>= (+ x y) 0)", "(x Int)", "(y Int)"), result.get(0));
 	}
 
 	@Test
 	public void noSolution() {
 		final Term premise = parse("false");
 		final Term conclusion = parse("(>= x 0)", "(x Int)");
-		Assert.assertTrue(new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion, Set.of(), 3)
+		Assert.assertTrue(new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion, Set.of())
 				.isEmpty());
 	}
 

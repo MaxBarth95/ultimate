@@ -57,23 +57,21 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  * χ as context. A larger V leaves fewer variables, so the first solution is the one over the fewest variables, and every
  * next one is consistent with the negation of the ones before, so they differ.
  * <p>
+ * The enumeration ends: a solution is determined by its universal subset, and each one is consistent with the negations
+ * of the ones before, so no subset comes twice; the last one is φ itself, the weakest solution.
+ * <p>
  * In contrast to {@link Abducer}, which computes one solution, this returns no solution instead of a quantified
- * formula if a quantifier cannot be eliminated, and caps the branch and bound of the maximum universal subset, which is
- * exponential in the number of variables.
+ * formula if a quantifier cannot be eliminated.
  *
  * @author Max Barth (max.barth@lmu.de)
  */
 public final class AbductEnumerator {
-
-	/** Above this many free variables, the maximum universal subset is not computed, see {@link #enumerate}. */
-	public static final int DEFAULT_MAX_MUS_VARIABLES = 8;
 
 	private static final SimplificationTechnique SIMPLIFICATION_TECHNIQUE = SimplificationTechnique.SIMPLIFY_DDA;
 
 	private final IUltimateServiceProvider mServices;
 	private final ManagedScript mMgdScript;
 	private final ToIntFunction<TermVariable> mCost;
-	private final int mMaxMusVariables;
 
 	/**
 	 * @param services
@@ -84,19 +82,16 @@ public final class AbductEnumerator {
 	 * @param cost
 	 *            the cost of a variable; the maximum universal subset maximizes the cost it eliminates, so the
 	 *            solutions keep the cheap variables
-	 * @param maxMusVariables
-	 *            if φ has more free variables, the only solution is φ itself, simplified
 	 */
 	public AbductEnumerator(final IUltimateServiceProvider services, final ManagedScript mgdScript,
-			final ToIntFunction<TermVariable> cost, final int maxMusVariables) {
+			final ToIntFunction<TermVariable> cost) {
 		mServices = services;
 		mMgdScript = mgdScript;
 		mCost = cost;
-		mMaxMusVariables = maxMusVariables;
 	}
 
 	public AbductEnumerator(final IUltimateServiceProvider services, final ManagedScript mgdScript) {
-		this(services, mgdScript, x -> 1, DEFAULT_MAX_MUS_VARIABLES);
+		this(services, mgdScript, x -> 1);
 	}
 
 	/**
@@ -106,43 +101,30 @@ public final class AbductEnumerator {
 	 *            γ
 	 * @param forbidden
 	 *            variables that no solution may mention, e.g. the variables after a transition
-	 * @param max
-	 *            at most this many solutions
 	 * @return solutions, the strongest first, without duplicates. Empty if there is none, if a quantifier could not be
 	 *         eliminated, or if the solver could not decide the consistency of one.
 	 * @throws ToolchainCanceledException
 	 *             if the progress monitor of the services says stop
 	 */
-	public List<Term> enumerate(final Term premise, final Term conclusion, final Set<TermVariable> forbidden,
-			final int max) {
+	public List<Term> enumerate(final Term premise, final Term conclusion, final Set<TermVariable> forbidden) {
 		final Script script = mMgdScript.getScript();
 		final List<Term> result = new ArrayList<>();
-		if (max <= 0) {
-			return result;
-		}
 		final Term phi = eliminate(SmtUtils.quantifier(script, QuantifiedFormula.FORALL, forbidden,
 				SmtUtils.implies(script, premise, conclusion)));
 		if (!QuantifierUtils.isQuantifierFree(phi)) {
 			return result;
 		}
 		Term context = premise;
-		while (result.size() < max) {
+		while (true) {
 			checkCanceled();
 			if (SmtUtils.checkSatTerm(script, SmtUtils.and(script, context, phi)) != LBool.SAT) {
 				break;
 			}
-			final Term universal;
-			final boolean weakest;
-			if (phi.getFreeVars().length > mMaxMusVariables) {
-				universal = phi;
-				weakest = true;
-			} else {
-				final MaximumUniversalSetComputation mus =
-						new MaximumUniversalSetComputation(mServices, mMgdScript, phi, context, mCost);
-				universal = mus.getQuantifiedFormula();
-				// Nothing is eliminated: this is phi itself, and there is no weaker solution.
-				weakest = mus.getVariables().isEmpty();
-			}
+			final MaximumUniversalSetComputation mus =
+					new MaximumUniversalSetComputation(mServices, mMgdScript, phi, context, mCost);
+			final Term universal = mus.getQuantifiedFormula();
+			// Nothing is eliminated: this is phi itself, and there is no weaker solution.
+			final boolean weakest = mus.getVariables().isEmpty();
 			if (!QuantifierUtils.isQuantifierFree(universal)) {
 				break;
 			}
