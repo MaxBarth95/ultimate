@@ -542,7 +542,7 @@ public class PcTransitionSystem<STATE> {
 	 * the outVar of an assigned variable whose new value the formula does not constrain. An old variable that is only an
 	 * inVar is only read, since only a call changes the snapshot.
 	 */
-	private static Set<IProgramVar> assignedVars(final UnmodifiableTransFormula tf) {
+	public static Set<IProgramVar> assignedVars(final UnmodifiableTransFormula tf) {
 		final Set<IProgramVar> result = new LinkedHashSet<>();
 		for (final IProgramVar pv : tf.getInVars().keySet()) {
 			if (!tf.getOutVars().containsKey(pv) && !pv.isOldvar()) {
@@ -1167,6 +1167,32 @@ public class PcTransitionSystem<STATE> {
 	 */
 	public BiFunction<Integer, StepVars, Term> composeSteps(final IUltimateServiceProvider services,
 			final ILogger logger, final ManagedScript mgdScript) {
+		final PcStepComposer<DagNode> composer = createStepComposer(services, logger, mgdScript);
+		final List<ComposedStep> steps = new ArrayList<>();
+		for (final DagNode source : mSources) {
+			for (final int target : composer.targetPcs()) {
+				final UnmodifiableTransFormula formula = composer.fromSource(source, target);
+				if (formula != null) {
+					steps.add(new ComposedStep(source.mSourcePc, target, formula));
+				}
+			}
+		}
+		return (idx, sv) -> composedStep(steps, idx, sv, mgdScript);
+	}
+
+	/**
+	 * The steps of this system as one formula per pair of pc values, composed when they are asked for. This is the
+	 * relation of {@link #composeSteps} for one pair at a time, e.g. for abduction, which needs few of them.
+	 * <p>
+	 * Must be called when the script is not locked, and so must the composer's methods, since composing takes the lock.
+	 */
+	public PcStepComposer<?> stepComposer(final IUltimateServiceProvider services, final ILogger logger,
+			final ManagedScript mgdScript) {
+		return createStepComposer(services, logger, mgdScript);
+	}
+
+	private PcStepComposer<DagNode> createStepComposer(final IUltimateServiceProvider services, final ILogger logger,
+			final ManagedScript mgdScript) {
 		final UnmodifiableTransFormula empty = TransFormulaBuilder.getTrivialTransFormula(mgdScript);
 		final Map<DagNode, List<Pair<UnmodifiableTransFormula, DagNode>>> edges = new LinkedHashMap<>();
 		final Map<Integer, List<DagNode>> nodesOfTarget = new LinkedHashMap<>();
@@ -1181,25 +1207,11 @@ public class PcTransitionSystem<STATE> {
 				nodesOfTarget.computeIfAbsent(pc, k -> new ArrayList<>()).add(node);
 			}
 		}
-		final PathFormulaComposer<DagNode> composer = new PathFormulaComposer<>(services, logger, mgdScript, edges);
-		final List<ComposedStep> steps = new ArrayList<>();
+		final List<Pair<Integer, DagNode>> sources = new ArrayList<>();
 		for (final DagNode source : mSources) {
-			for (final Map.Entry<Integer, List<DagNode>> target : nodesOfTarget.entrySet()) {
-				final List<UnmodifiableTransFormula> alternatives = new ArrayList<>();
-				for (final DagNode node : target.getValue()) {
-					final UnmodifiableTransFormula paths = composer.pathsBetween(source, node);
-					if (paths != null) {
-						alternatives.add(paths);
-					}
-				}
-				final UnmodifiableTransFormula formula =
-						LoopTreeFormulaBuilder.combineAlternatives(logger, services, mgdScript, alternatives);
-				if (formula != null) {
-					steps.add(new ComposedStep(source.mSourcePc, target.getKey(), formula));
-				}
-			}
+			sources.add(new Pair<>(source.mSourcePc, source));
 		}
-		return (idx, sv) -> composedStep(steps, idx, sv, mgdScript);
+		return new PcStepComposer<>(services, logger, mgdScript, edges, sources, nodesOfTarget, getStepPairs());
 	}
 
 	private Term composedStep(final List<ComposedStep> steps, final int idx, final StepVars sv,
