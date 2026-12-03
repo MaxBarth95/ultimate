@@ -100,6 +100,11 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pa
  * keeps every conjunct, so relations still help to prove candidates; each conjunct of an invariant is an invariant, so
  * any subset may be published.
  * <p>
+ * <b>Abduction</b>: if enabled, the supplier does not only filter the interpolants, it also strengthens them: a
+ * {@link CandidateStrengthener} proposes new candidates after each round of Houdini, by abduction from the rejected
+ * ones (with their interpolant sequence as the first guess, see {@link InterpolantGuess}) and from the steps into the
+ * error, and by splitting rejected equalities. Not on nonlinear programs, whose quantifiers can seldom be eliminated.
+ * <p>
  * <b>Scripts</b>: the supplier owns its script and is the only one to build terms in it. It copies the producers' terms
  * into it on its own thread; subscribers copy from it on theirs.
  *
@@ -132,6 +137,16 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	 *            the per-query timeout of the supplier's solver, restored after a probe
 	 */
 	public record Probation(int factor, long minimumMillis, long solverTimeoutMillis) {
+	}
+
+	/**
+	 * The settings of the abductive strengthening of candidates, see {@link CandidateStrengthener}.
+	 *
+	 * @param maxDepth
+	 *            how many abductions away from a conjunct of an interpolant a candidate may be; the bound that makes the
+	 *            strengthening end
+	 */
+	public record Abduction(int maxDepth) {
 	}
 
 	private record Candidate(IcfgLocation location, Term term) {
@@ -175,6 +190,11 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	private InductivenessChecker mChecker;
 	// null unless probation is enabled
 	private final InvariantProbation mProbation;
+	// null unless abduction is enabled
+	private final Abduction mAbduction;
+	// Created with mChecker if abduction is enabled and the program is linear, null otherwise.
+	private CandidateStrengthener mStrengthener;
+	private int mNextGuessId;
 	// Version i: the conjuncts published per location after the i-th publication; version 0 is empty.
 	private final List<Map<IcfgLocation, Set<Term>>> mVersions = new ArrayList<>(List.of(Map.of()));
 	// Conjuncts that a rollback dropped, never published again at their location.
@@ -194,10 +214,12 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	 *            whether the CEGAR loop is done, which is why a query may fail
 	 * @param probation
 	 *            the settings of the probation, or {@code null} to disable it
+	 * @param abduction
+	 *            the settings of the abductive strengthening of candidates, or {@code null} to disable it
 	 */
 	public InvariantSupplier(final ILogger logger, final IUltimateServiceProvider services,
 			final CfgSmtToolkit csToolkit, final BlockingQueue<WorkerThreadResult<L, A>> resultQueue,
-			final BooleanSupplier shuttingDown, final Probation probation) {
+			final BooleanSupplier shuttingDown, final Probation probation, final Abduction abduction) {
 		mLogger = logger;
 		mServices = services;
 		mScript = csToolkit.getManagedScript();
@@ -206,6 +228,7 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 		mProbation = probation == null ? null
 				: new InvariantProbation(mScript, probation.factor(), probation.minimumMillis(),
 						probation.solverTimeoutMillis());
+		mAbduction = abduction;
 	}
 
 	/**
@@ -293,10 +316,11 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			}
 			while (true) {
 				final List<InvariantMessage> batch = new ArrayList<>();
-				if (mProbation == null) {
+				if (mProbation == null && !awaitsSystemForAbduction()) {
 					batch.add(mInbox.take());
 				} else {
-					// Wakes up now and then without a message, to watch the queries of k-induction.
+					// Wakes up now and then without a message, to watch the queries of k-induction, or to start the
+					// abduction for the property as soon as k-induction has built its transition system.
 					final InvariantMessage first = mInbox.poll(WATCH_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
 					if (first != null) {
 						batch.add(first);
@@ -307,7 +331,14 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 					mLogger.info("InvariantSupplier: stopping, the time is up or it is no longer needed");
 					return;
 				}
-				if (!batch.isEmpty()) {
+				// If k-induction could not build its system, there is nothing to abduce on.
+				final boolean seed = awaitsSystemForAbduction() && mBuiltSystem.isDone()
+						&& !mBuiltSystem.isCompletedExceptionally();
+				if (seed) {
+					// Creates the strengthener, whose first call abduces for the steps into the error.
+					getChecker();
+				}
+				if (!batch.isEmpty() || seed) {
 					process(batch);
 				}
 				if (mProbation != null) {
@@ -382,6 +413,14 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 		}
 	}
 
+	/**
+	 * @return true if abduction is enabled but cannot start yet: it does not need an interpolant, only the transition
+	 *         system of k-induction
+	 */
+	private boolean awaitsSystemForAbduction() {
+		return mAbduction != null && !mNonlinear && mChecker == null;
+	}
+
 	private void process(final List<InvariantMessage> batch) {
 		// Trusted invariants first and published at once: they need no transition system, which may take long to
 		// build the first time an interpolant arrives.
@@ -408,7 +447,12 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 		}
 		int checked = 0;
 		int proven = 0;
+		boolean strengthened = false;
 		Map<IcfgLocation, Set<Term>> round = candidates;
+		if (mStrengthener != null) {
+			// The steps into the error, for what is known now; nothing if that was done before.
+			addAll(round, mStrengthener.strengthen(Collections.emptyMap(), known()));
+		}
 		while (true) {
 			if (mKnownGrew) {
 				mKnownGrew = false;
@@ -419,21 +463,33 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 				break;
 			}
 			checked += size;
-			final int newlyProven = checkAndRemember(round, changed);
+			final Map<IcfgLocation, Set<Term>> rejected = new LinkedHashMap<>();
+			final int newlyProven = checkAndRemember(round, changed, rejected);
 			proven += newlyProven;
-			if (newlyProven == 0) {
+			if (newlyProven > 0) {
+				// Published at once: the next round may not end before the solver is destroyed, see processPending.
+				publish(changed);
+				changed.clear();
+				offerWitnessCandidates();
+			}
+			// What was just proven may be what a rejected candidate was missing (the retry pool, at the top), and an
+			// abduct what it is missing (the strengthener). This ends, since the strengthener does every abduction at
+			// most once and the candidates it proposes are finite.
+			round = new LinkedHashMap<>();
+			if (mStrengthener != null && (newlyProven > 0 || !rejected.isEmpty())) {
+				strengthened = true;
+				round = mStrengthener.strengthen(rejected, known());
+			}
+			if (newlyProven == 0 && round.isEmpty()) {
 				break;
 			}
-			// Published at once: the next round may not end before the solver is destroyed, see processPending.
-			publish(changed);
-			changed.clear();
-			offerWitnessCandidates();
-			// What was just proven may be what a rejected candidate was missing.
-			round = new LinkedHashMap<>();
 		}
 		if (sequences > 0 || checked > 0) {
 			mLogger.info("InvariantSupplier: %d interpolant sequence(s), %d candidate check(s), %d proven, "
 					+ "%d waiting for a retry", sequences, checked, proven, mRetryPool.size());
+		}
+		if (mStrengthener != null && strengthened) {
+			mLogger.info("InvariantSupplier: abduction so far, %s", mStrengthener.getStatistics());
 		}
 		publish(changed);
 		offerWitnessCandidates();
@@ -477,14 +533,17 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 
 	private void takeCandidates(final InterpolantSequence message, final Map<IcfgLocation, Set<Term>> candidates) {
 		final InductivenessChecker checker = getChecker();
+		// The sequence as a guess: at a location the trace visits more than once, what holds at each visit.
+		final Map<IcfgLocation, Term> guess = new LinkedHashMap<>();
 		for (int i = 0; i < message.locations().size(); i++) {
 			final IcfgLocation location = message.locations().get(i);
 			if (!checker.hasNode(location)) {
 				continue;
 			}
+			final Term interpolant = transfer(message.source(), message.interpolants().get(i));
+			guess.merge(location, interpolant, (a, b) -> SmtUtils.or(mScript.getScript(), a, b));
 			final Set<Term> tried = mTried.computeIfAbsent(location, x -> new LinkedHashSet<>());
-			for (final Term conjunct : SmtUtils
-					.getConjuncts(transfer(message.source(), message.interpolants().get(i)))) {
+			for (final Term conjunct : SmtUtils.getConjuncts(interpolant)) {
 				if (SmtUtils.isTrueLiteral(conjunct) || isKnown(location, conjunct) || !tried.add(conjunct)) {
 					continue;
 				}
@@ -492,6 +551,9 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 					candidates.computeIfAbsent(location, x -> new LinkedHashSet<>()).add(conjunct);
 				}
 			}
+		}
+		if (mStrengthener != null && !guess.isEmpty()) {
+			mStrengthener.addGuess(new InterpolantGuess(mNextGuessId++, guess));
 		}
 	}
 
@@ -508,9 +570,12 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	/**
 	 * Checks {@code candidates}, adds what is inductive to the proven invariants and the rest to the retry pool.
 	 *
+	 * @param rejected
+	 *            gets the candidates that are not inductive; not those the solver could not decide
 	 * @return how many were proven
 	 */
-	private int checkAndRemember(final Map<IcfgLocation, Set<Term>> candidates, final Set<IcfgLocation> changed) {
+	private int checkAndRemember(final Map<IcfgLocation, Set<Term>> candidates, final Set<IcfgLocation> changed,
+			final Map<IcfgLocation, Set<Term>> rejected) {
 		final Map<IcfgLocation, Set<Term>> inductive = mChecker.check(known(), candidates);
 		if (inductive == null) {
 			mLogger.warn("InvariantSupplier: the solver could not decide whether %d candidate(s) are inductive, "
@@ -527,6 +592,9 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 					proven++;
 				} else {
 					addToRetryPool(new Candidate(entry.getKey(), candidate));
+					if (inductive != null) {
+						rejected.computeIfAbsent(entry.getKey(), x -> new LinkedHashSet<>()).add(candidate);
+					}
 				}
 			}
 		}
@@ -701,6 +769,13 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			final PcTransitionSystem<CallNode<IPredicate>> system = built.system().transfer(
 					transferrer::transferTransFormula, built.system().getCounterSort().in(mScript.getScript()));
 			mChecker = new InductivenessChecker(mLogger, mScript, system);
+			if (mAbduction != null && !mNonlinear) {
+				final TransitionAbducer abducer =
+						new TransitionAbducer(mServices, mScript, system.stepComposer(mServices, mLogger, mScript));
+				mStrengthener = new CandidateStrengthener(mLogger, mScript.getScript(), mChecker, abducer,
+						mAbduction.maxDepth());
+				mLogger.info("InvariantSupplier: abductive strengthening of candidates is on");
+			}
 			mLogger.info(
 					"InvariantSupplier: transition system of k-induction with %d pc value(s), %d loop head(s), "
 							+ "%d waypoint(s)",
@@ -769,6 +844,10 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			result.put(location, knownAt(location));
 		}
 		return result;
+	}
+
+	private static void addAll(final Map<IcfgLocation, Set<Term>> target, final Map<IcfgLocation, Set<Term>> source) {
+		source.forEach((location, terms) -> target.computeIfAbsent(location, x -> new LinkedHashSet<>()).addAll(terms));
 	}
 
 	private static int count(final Map<IcfgLocation, Set<Term>> candidates) {

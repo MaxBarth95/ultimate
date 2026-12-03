@@ -682,6 +682,15 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "the program and gives those to the k-induction workers while they run.";
 	private static final boolean DEF_INTERPOLANT_INVARIANTS = true;
 
+	public static final String LABEL_INVARIANT_ABDUCTION = "Abductive strengthening of invariant candidates";
+	private static final String DESC_INVARIANT_ABDUCTION =
+			"The invariant supplier does not only check the interpolants of TA workers, it also proposes new "
+					+ "candidates by abduction (Dillig et al., OOPSLA 2013), starting from the interpolant sequences: "
+					+ "for a conjunct that is not inductive, what must hold before the steps into its location; for "
+					+ "the steps into an error, what keeps them from being taken; and a rejected equality as two "
+					+ "inequalities. Houdini keeps what is inductive. Only on linear integer and real arithmetic.";
+	private static final boolean DEF_INVARIANT_ABDUCTION = true;
+
 	public static final String LABEL_VALUE_ANALYSIS_WORKER = "Value analysis worker in Parallel Trace Abstraction";
 	private static final String DESC_VALUE_ANALYSIS_WORKER =
 			"Runs an additional worker that executes the program concretely, without SMT solver calls, to find "
@@ -1061,6 +1070,8 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						DESC_KINDUCTION_COUNTEREXAMPLE, PreferenceType.Combo, KInductionCounterexample.values()),
 				new UltimatePreferenceItem<>(LABEL_INTERPOLANT_INVARIANTS, DEF_INTERPOLANT_INVARIANTS,
 						DESC_INTERPOLANT_INVARIANTS, PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_INVARIANT_ABDUCTION, DEF_INVARIANT_ABDUCTION,
+						DESC_INVARIANT_ABDUCTION, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_WORKER, DEF_VALUE_ANALYSIS_WORKER,
 						DESC_VALUE_ANALYSIS_WORKER, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_SEARCH, DEF_VALUE_ANALYSIS_SEARCH,

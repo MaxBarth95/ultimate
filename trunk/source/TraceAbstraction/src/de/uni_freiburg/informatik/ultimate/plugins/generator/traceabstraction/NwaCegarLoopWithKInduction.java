@@ -396,7 +396,8 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 		final AtomicBoolean phaseOver = new AtomicBoolean();
 		final InvariantSupplier<L, INestedWordAutomaton<L, IPredicate>> supplier =
 				new InvariantSupplier<>(mLogger, withTimeLimit(invServices, limit),
-						invTransfer.getWorkerCfgSmtToolKit(), new LinkedBlockingQueue<>(), phaseOver::get, null);
+						invTransfer.getWorkerCfgSmtToolKit(), new LinkedBlockingQueue<>(), phaseOver::get, null,
+						ParallelNwaCegarLoop.abductionSettings(mPref));
 		// Only looks at the transition formulas, which k-induction's copy has as well.
 		supplier.setAbstraction(kiAbstraction);
 		final IInvariantSupplier<CallNode<IPredicate>> subscription = supplier.subscribe(kiScript);

@@ -112,6 +112,11 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 
 	/** z3's value of :timeout for no timeout at all. */
 	private static final long Z3_NO_TIMEOUT = 4294967295L;
+	/**
+	 * How many abductions away from a conjunct of an interpolant a candidate invariant may be: the bound on
+	 * strengthenings that makes the abduction of the invariant supplier end.
+	 */
+	private static final int ABDUCTION_MAX_DEPTH = 3;
 
 	/**
 	 * Stack size of the worker threads. The JVM default is far too small for the recursive parts of the workers, e.g.
@@ -893,7 +898,8 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 						iterationServices.getProgressMonitorService().registerChildTimer(iterationServices,
 								supplierTimer),
 						invariantTransfer.getWorkerCfgSmtToolKit(), mWorkerResultQueue,
-						() -> isShuttingDown() || supplierTimer.isRetired(), probationSettings());
+						() -> isShuttingDown() || supplierTimer.isRetired(), probationSettings(),
+						abductionSettings(mPref));
 			} else {
 				invariantTransfer = null;
 			}
@@ -1392,6 +1398,17 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		final long solverTimeout = timeout.find() ? Long.parseLong(timeout.group(1)) : Z3_NO_TIMEOUT;
 		return new InvariantSupplier.Probation(mPref.getProbationFactor(), mPref.getProbationMinimum() * 1000L,
 				solverTimeout);
+	}
+
+	/**
+	 * @return the settings of the invariant supplier's abductive strengthening of candidates, or {@code null} if it is
+	 *         disabled
+	 */
+	public static InvariantSupplier.Abduction abductionSettings(final TAPreferences pref) {
+		if (!pref.useInvariantAbduction()) {
+			return null;
+		}
+		return new InvariantSupplier.Abduction(ABDUCTION_MAX_DEPTH);
 	}
 
 	/**

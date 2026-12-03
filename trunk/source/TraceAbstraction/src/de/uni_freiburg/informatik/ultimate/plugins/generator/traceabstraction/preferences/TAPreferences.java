@@ -113,6 +113,7 @@ public final class TAPreferences {
 	private final boolean mInvariantProbation;
 	private final int mProbationFactor;
 	private final int mProbationMinimum;
+	private final boolean mInvariantAbduction;
 	private final boolean mKInductionSolverRestart;
 	private final TraceAbstractionPreferenceInitializer.KInductionCounterexample mKInductionCounterexample;
 	private final boolean mInterpolantInvariants;
@@ -252,6 +253,7 @@ public final class TAPreferences {
 		mInvariantProbation = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_INVARIANT_PROBATION);
 		mProbationFactor = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_PROBATION_FACTOR);
 		mProbationMinimum = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_PROBATION_MINIMUM);
+		mInvariantAbduction = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_INVARIANT_ABDUCTION);
 		mKInductionSolverRestart =
 				mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_SOLVER_RESTART);
 		mKInductionCounterexample = mPrefs.getEnum(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_COUNTEREXAMPLE,
@@ -759,6 +761,13 @@ public final class TAPreferences {
 	 */
 	public int getProbationMinimum() {
 		return mProbationMinimum;
+	}
+
+	/**
+	 * @return whether the invariant supplier proposes candidates of its own by abduction
+	 */
+	public boolean useInvariantAbduction() {
+		return mInvariantAbduction;
 	}
 
 	/**
