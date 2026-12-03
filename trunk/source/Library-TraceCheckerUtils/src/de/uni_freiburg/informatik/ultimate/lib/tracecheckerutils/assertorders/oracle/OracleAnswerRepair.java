@@ -24,6 +24,7 @@ package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.o
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -98,18 +99,25 @@ public final class OracleAnswerRepair {
 			return Collections.emptyList();
 		}
 		final List<List<Integer>> result = new ArrayList<>();
+		// a position with several named conjuncts is not a defect of the answer: keep only its first occurrence, so
+		// that the repair counts only real defects (nulls, out-of-range positions)
+		final Set<Integer> seen = new HashSet<>();
 		for (final List<ConjunctId> batch : conjunctBatches) {
 			final List<Integer> positions = new ArrayList<>();
 			if (batch != null) {
 				for (final ConjunctId id : batch) {
-					if (id != null) {
+					if (id == null) {
+						positions.add(null);
+					} else if (seen.add(id.pos())) {
 						positions.add(id.pos());
 					}
 				}
 			}
-			result.add(positions);
+			// a batch that names only positions of earlier batches is empty after projection, but not a defect
+			if (!positions.isEmpty() || batch == null || batch.isEmpty()) {
+				result.add(positions);
+			}
 		}
-		// duplicates (a position whose conjuncts are in several batches) are removed by the repair
 		return result;
 	}
 

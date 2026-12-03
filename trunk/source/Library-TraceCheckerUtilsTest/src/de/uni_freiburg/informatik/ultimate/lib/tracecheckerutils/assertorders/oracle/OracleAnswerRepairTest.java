@@ -97,6 +97,20 @@ public class OracleAnswerRepairTest {
 		final Repaired<Integer> r =
 				OracleAnswerRepair.repairLetterBatches(OracleAnswerRepair.projectToPositions(raw), 3);
 		Assert.assertEquals(List.of(Set.of(1), Set.of(0), Set.of(2)), r.batches());
+		// several conjuncts of one position are not a defect of the answer
+		Assert.assertEquals(0, r.repairs());
+		Assert.assertEquals(1, r.completed());
+	}
+
+	@Test
+	public void projectionDropsBatchesThatOnlyRepeatPositions() {
+		final List<List<ConjunctId>> raw = List.of(List.of(new ConjunctId(0, 0), new ConjunctId(0, 1)),
+				List.of(new ConjunctId(0, 2)), List.of(new ConjunctId(1, 0)));
+		final Repaired<Integer> r =
+				OracleAnswerRepair.repairLetterBatches(OracleAnswerRepair.projectToPositions(raw), 2);
+		Assert.assertEquals(List.of(Set.of(0), Set.of(1)), r.batches());
+		Assert.assertEquals(0, r.repairs());
+		Assert.assertEquals(0, r.completed());
 	}
 
 	/**

@@ -29,9 +29,14 @@
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import de.uni_freiburg.informatik.ultimate.automata.nestedword.NestedWord;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
@@ -53,6 +58,7 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.As
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderSmallConstantsFirst;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderSmtFeatureHeuristic;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.IAssertOrder;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.ConjunctId;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAnswer;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAnswerRepair;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.OracleAnswerRepair.Repaired;
@@ -120,7 +126,8 @@ public class AnnotateAndAsserter<L extends IAction> {
 
 		mLogger.info(String.format("Assert order %s partitioned %s statements into %s equivalence classes.",
 				decision.usedOrder(), mSSA.getCounterexample().length(), partitions.size()));
-		mSatisfiable = annotateAndAssert(mSSA.getTrace(), partitions);
+		mSatisfiable = decision.conjunctBatches() == null ? annotateAndAssert(mSSA.getTrace(), partitions)
+				: annotateAndAssertConjuncts(mSSA.getTrace(), decision.conjunctBatches());
 		mLogger.info(String.format("Assert order %s issued %s check-sat command(s) and asserted %s of %s statements.",
 				mAssertCodeBlocksOrder, mCheckSat, mAssertedStatements, mSSA.getCounterexample().length()));
 		mLogger.info("Conjunction of SSA is " + mSatisfiable);
@@ -130,9 +137,15 @@ public class AnnotateAndAsserter<L extends IAction> {
 	}
 
 	/**
-	 * The batches to assert, the name of the order that produced them, and the oracle's reason (if any).
+	 * The batches to assert, the name of the order that produced them, and the oracle's reason (if any). For
+	 * conjunct-level orders, conjunctBatches holds the batches and partitions their projection to positions (a
+	 * position may then occur in several batches); otherwise conjunctBatches is null.
 	 */
-	private record OrderDecision(List<Set<Integer>> partitions, String usedOrder, String reason) {
+	private record OrderDecision(List<Set<Integer>> partitions, String usedOrder, String reason,
+			List<Set<ConjunctId>> conjunctBatches) {
+		OrderDecision(final List<Set<Integer>> partitions, final String usedOrder, final String reason) {
+			this(partitions, usedOrder, reason, null);
+		}
 	}
 
 	private OrderDecision decideOrder() {
@@ -183,8 +196,21 @@ public class AnnotateAndAsserter<L extends IAction> {
 			return new OrderDecision(repaired.batches(), type.toString(), answer.reason());
 		}
 		case CONJUNCT: {
-			// Conjunct-level assertion is not implemented yet: assert each position in the batch of its first
-			// named conjunct.
+			if (mAnnotateAndAssertCodeBlocks instanceof AnnotateAndAssertConjunctsOfCodeBlocks) {
+				final Repaired<ConjunctId> repaired =
+						OracleAnswerRepair.repairConjunctBatches(answer.conjunctBatches(), conjunctsPerPosition());
+				mTcbg.reportAssertOrderOracleRepairs(repaired.repairs(), repaired.completed());
+				logRepairs(type, repaired);
+				final List<Set<Integer>> positions = new ArrayList<>();
+				for (final Set<ConjunctId> batch : repaired.batches()) {
+					final Set<Integer> batchPositions = new TreeSet<>();
+					batch.forEach(id -> batchPositions.add(id.pos()));
+					positions.add(batchPositions);
+				}
+				return new OrderDecision(positions, type.toString(), answer.reason(), repaired.batches());
+			}
+			// This trace check asserts whole positions (e.g., Craig interpolation): assert each position in the
+			// batch of its first named conjunct.
 			final Repaired<Integer> repaired = OracleAnswerRepair.repairLetterBatches(
 					OracleAnswerRepair.projectToPositions(answer.conjunctBatches()), length);
 			mTcbg.reportAssertOrderOracleRepairs(repaired.repairs(), repaired.completed());
@@ -259,6 +285,81 @@ public class AnnotateAndAsserter<L extends IAction> {
 				order.getSmtFeatureHeuristicPartitioningType(), mLogger);
 		case SHUFFLED_SINGLETONS -> new AssertOrderShuffledSingletons<>();
 		};
+	}
+
+	/**
+	 * The number of conjuncts per position, as {@link #describeConjuncts()} numbers them.
+	 */
+	private int[] conjunctsPerPosition() {
+		final NestedWord<L> trace = mSSA.getTrace();
+		final int[] result = new int[trace.length()];
+		for (int i = 0; i < trace.length(); i++) {
+			result[i] = trace.isCallPosition(i) ? 1 : SmtUtils.getConjuncts(mSSA.getFormulaFromNonCallPos(i)).length;
+		}
+		return result;
+	}
+
+	/**
+	 * Conjunct-level counterpart of {@link #annotateAndAssert}: asserts batch by batch the named conjuncts of each
+	 * batch, stops at the first UNSAT. Call positions are asserted as a whole. A position of the annotated SSA can be
+	 * set only once, so each non-call position is set at the end to the conjunction of its asserted named conjuncts;
+	 * positions without asserted conjuncts stay null, like positions that a letter-level order did not reach.
+	 */
+	private LBool annotateAndAssertConjuncts(final NestedWord<? extends IAction> trace,
+			final List<Set<ConjunctId>> batches) {
+		final AnnotateAndAssertConjunctsOfCodeBlocks<L> asserter =
+				(AnnotateAndAssertConjunctsOfCodeBlocks<L>) mAnnotateAndAssertCodeBlocks;
+		final Map<Integer, List<Term>> assertedAtNonCall = new TreeMap<>();
+		final Set<Integer> touchedPositions = new HashSet<>();
+		int assertedConjuncts = 0;
+		LBool sat = null;
+		boolean isFirstIteration = true;
+		try {
+			for (final Set<ConjunctId> batch : batches) {
+				final Map<Integer, SortedSet<Integer>> byPosition = new TreeMap<>();
+				for (final ConjunctId id : batch) {
+					byPosition.computeIfAbsent(id.pos(), x -> new TreeSet<>()).add(id.conjunct());
+				}
+				final Set<Integer> calls = new TreeSet<>();
+				int newPositions = 0;
+				for (final Entry<Integer, SortedSet<Integer>> entry : byPosition.entrySet()) {
+					final int pos = entry.getKey();
+					if (touchedPositions.add(pos)) {
+						newPositions++;
+					}
+					assertedConjuncts += entry.getValue().size();
+					if (trace.isCallPosition(pos)) {
+						calls.add(pos);
+					} else {
+						assertedAtNonCall.computeIfAbsent(pos, x -> new ArrayList<>())
+								.addAll(asserter.annotateAndAssertConjunctsOfNonCall(pos, entry.getValue()));
+					}
+				}
+				// asserts the calls of this batch, and the pending contexts with the first batch
+				buildAnnotatedSsaAndAssertTermsWithPriorizedOrder(trace, calls, isFirstIteration);
+				mAssertedStatements += newPositions;
+				mCheckSat++;
+				sat = mMgdScriptTc.getScript().checkSat();
+				mTcbg.reportNewCheckSat();
+				mTcbg.reportNewAssertedCodeBlocks(newPositions);
+				if (sat == LBool.UNSAT) {
+					break;
+				}
+				isFirstIteration = false;
+			}
+		} finally {
+			for (final Entry<Integer, List<Term>> entry : assertedAtNonCall.entrySet()) {
+				mAnnotSSA.setFormulaAtNonCallPos(entry.getKey(),
+						SmtUtils.and(mMgdScriptTc.getScript(), entry.getValue().toArray(new Term[0])));
+			}
+		}
+		int totalConjuncts = 0;
+		for (final int n : conjunctsPerPosition()) {
+			totalConjuncts += n;
+		}
+		mLogger.info(String.format("Conjunct-level assertion asserted %s of %s conjuncts.", assertedConjuncts,
+				totalConjuncts));
+		return sat;
 	}
 
 	private LBool annotateAndAssert(final NestedWord<? extends IAction> trace, final List<Set<Integer>> partitions) {

@@ -27,11 +27,13 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedSet;
 
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IAction;
@@ -232,6 +234,56 @@ public class AnnotateAndAssertConjunctsOfCodeBlocks<L extends IAction> extends A
 		final Term original = mNestedFormulas.getOldVarAssignment(positionOfPendingReturn).getFormula();
 		final Term indexed = mSSA.getOldVarAssignment(positionOfPendingReturn);
 		return annotateAndAssertConjuncts(name, original, indexed);
+	}
+
+	/**
+	 * Annotate and assert only the given conjuncts of the formula at a non-call position (used by conjunct-level
+	 * assertion orders). Conjunct k is the k-th element of {@link SmtUtils#getConjuncts(Term)} of the SSA formula at
+	 * this position, i.e., numbered before equalities are split. A numeric equality is asserted as both of its
+	 * inequalities, so the unsat core and {@link #getSplitEqualityMapping()} work as for a full assertion. The names
+	 * are {@code <position name>_conjunct<k>}, with suffix {@code _le}/{@code _ge} for the two halves of a split
+	 * equality, so they stay unique when the conjuncts of one position are asserted in several batches.
+	 *
+	 * @return the annotated terms that were asserted, in the order of the given conjuncts
+	 */
+	public List<Term> annotateAndAssertConjunctsOfNonCall(final int position, final SortedSet<Integer> conjuncts) {
+		assert !mTrace.isCallPosition(position) : "call positions are asserted as a whole";
+		final String name = mTrace.isReturnPosition(position) ? returnAnnotation(position)
+				: internalAnnotation(position);
+		final Term[] originalConjuncts =
+				SmtUtils.getConjuncts(mNestedFormulas.getFormulaFromNonCallPos(position).getFormula());
+		final Term[] indexedConjuncts = SmtUtils.getConjuncts(mSSA.getFormulaFromNonCallPos(position));
+		assert originalConjuncts.length == indexedConjuncts.length : "number of original and indexed conjuncts differ";
+		final List<Term> result = new ArrayList<>();
+		for (final int k : conjuncts) {
+			if (k < 0 || k >= indexedConjuncts.length) {
+				throw new IllegalArgumentException(
+						"position " + position + " has no conjunct " + k + " (" + indexedConjuncts.length + " conjuncts)");
+			}
+			final Term originalConjunct = originalConjuncts[k];
+			final Term indexedConjunct = indexedConjuncts[k];
+			final BinaryNumericRelation originalBnr =
+					SPLIT_EQUALITIES ? convertToBinaryNumericEquality(originalConjunct) : null;
+			if (originalBnr != null) {
+				final Term[] indexedInequalities = transformEqualityToInequalities(
+						convertToBinaryNumericEquality(indexedConjunct), mMgdScript.getScript());
+				final Term[] originalInequalities =
+						transformEqualityToInequalities(originalBnr, mCsToolkitPredicates.getScript());
+				final Term first = super.annotateAndAssertTerm(indexedInequalities[0], name + "_conjunct" + k + "_le");
+				mAnnotated2Original.put(first, originalInequalities[0]);
+				final Term second =
+						super.annotateAndAssertTerm(indexedInequalities[1], name + "_conjunct" + k + "_ge");
+				mAnnotated2Original.put(second, originalInequalities[1]);
+				mSplitEqualityMapping.add(first, second, originalConjunct);
+				result.add(first);
+				result.add(second);
+			} else {
+				final Term annotated = super.annotateAndAssertTerm(indexedConjunct, name + "_conjunct" + k);
+				mAnnotated2Original.put(annotated, originalConjunct);
+				result.add(annotated);
+			}
+		}
+		return result;
 	}
 
 	protected Term annotateAndAssertTerm(final Term term, final String name, final int conjunct) {
