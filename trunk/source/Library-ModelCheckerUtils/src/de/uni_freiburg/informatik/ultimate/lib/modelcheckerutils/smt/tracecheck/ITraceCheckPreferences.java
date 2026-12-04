@@ -102,10 +102,16 @@ public interface ITraceCheckPreferences {
 		SHUFFLED_SINGLETONS,
 
 		/**
-		 * Assert the statements that fix a variable to a literal value (and the initialization procedure) last. See
-		 * AssertOrderConstantsLast.
+		 * Assert last the initialization, the statements that fix a variable to a literal value, and the pure guards at
+		 * repeated locations (what only counting needs). See AssertOrderRelationalCore.
 		 */
-		CONSTANTS_LAST,
+		RELATIONAL_CORE,
+
+		/**
+		 * Assert first the suffix of the trace from the last loop iteration on (last guard, exit, error check). See
+		 * AssertOrderSuffix.
+		 */
+		SUFFIX,
 
 		/**
 		 * Ask an assertion order oracle (e.g. an LLM) to pick one of the other orders (the candidates are configured
