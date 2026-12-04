@@ -252,7 +252,8 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 				.add(new OracleHistoryEntry(sighting, module, report.order(), report.tracePositions(),
 						report.assertedPositions(), report.checkSats(), perfect instanceof final Integer i && i > 0,
 						mSettings.oracleExtendedHistory() ? describeInterpolants(counterexample, traceCheck) : null,
-						mSettings.oracleExtendedHistory() ? describeUnsatCore(counterexample, traceCheck) : null));
+						mSettings.oracleExtendedHistory() ? describeUnsatCore(counterexample, traceCheck) : null,
+						mSettings.oracleHistoryBatches() ? report.batches() : null));
 	}
 
 	/**

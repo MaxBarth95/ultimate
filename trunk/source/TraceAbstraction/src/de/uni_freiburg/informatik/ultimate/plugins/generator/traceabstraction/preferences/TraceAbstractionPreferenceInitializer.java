@@ -640,6 +640,14 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 			"Add to each history entry of a request the interpolant sequence of that trace check and, if the trace "
 					+ "check obtained one (SP/WP), its unsat core.";
 
+	public static final String LABEL_ASSERT_ORDER_ORACLE_HISTORY_BATCHES =
+			"Assertion order oracle history includes batches";
+	private static final boolean DEF_ASSERT_ORDER_ORACLE_HISTORY_BATCHES = false;
+	private static final String DESC_ASSERT_ORDER_ORACLE_HISTORY_BATCHES =
+			"Add to each history entry of a request the batches of positions that the earlier order asserted "
+					+ "(conjunct orders projected to positions). Off by default: it changes the requests, so answers "
+					+ "recorded without it cannot be replayed.";
+
 	public static final String LABEL_ASSERT_ORDER_ORACLE_SEED = "Assertion order oracle random seed";
 	private static final int DEF_ASSERT_ORDER_ORACLE_SEED = 0;
 
@@ -1135,6 +1143,9 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY,
 						DEF_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY, DESC_ASSERT_ORDER_ORACLE_EXTENDED_HISTORY,
+						PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_HISTORY_BATCHES,
+						DEF_ASSERT_ORDER_ORACLE_HISTORY_BATCHES, DESC_ASSERT_ORDER_ORACLE_HISTORY_BATCHES,
 						PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_ASSERT_ORDER_ORACLE_SEED, DEF_ASSERT_ORDER_ORACLE_SEED,
 						PreferenceType.Integer));

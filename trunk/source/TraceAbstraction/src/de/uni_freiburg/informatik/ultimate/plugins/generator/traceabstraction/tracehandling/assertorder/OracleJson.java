@@ -51,7 +51,8 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.or
  *           "candidates": [...],               (PICK only)
  *           "trace": [{"index", "kind", "statement", "source", "target", "loopDepth"}, ...],
  *           "conjuncts": [["...", ...], ...],  (CONJUNCT only; one list per position)
- *           "history": [{"sighting", "module", "order", "length", "asserted", "checkSat", "perfect"}, ...],
+ *           "history": [{"sighting", "module", "order", "length", "asserted", "checkSat", "perfect", optional "interpolants",
+ *           "unsatCore", "batches"}, ...],
  *           "pathProgram": "..."}              (only if configured)
  * answer:  {"choice": "OUTSIDE_LOOP_FIRST2"}                       (PICK)
  *          {"batches": [[5, 6], [0, 1, 2]]}                         (LETTER)
@@ -100,6 +101,9 @@ public final class OracleJson {
 			}
 			if (entry.unsatCore() != null) {
 				jsonEntry.add("unsatCore", AssertOrderLog.stringsToJson(entry.unsatCore()));
+			}
+			if (entry.batches() != null) {
+				jsonEntry.add("batches", AssertOrderLog.batchesToJson(entry.batches()));
 			}
 			history.add(jsonEntry);
 		}

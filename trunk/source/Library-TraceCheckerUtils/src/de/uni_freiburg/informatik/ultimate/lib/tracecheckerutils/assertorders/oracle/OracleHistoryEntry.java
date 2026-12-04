@@ -23,6 +23,7 @@
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * One earlier trace check of the same path program, as shown to the oracle.
@@ -47,7 +48,11 @@ import java.util.List;
  * @param unsatCore
  *            the unsat core, one entry per position "position i (source -> target): conjuncts"; null if the trace check
  *            did not obtain one (only SP/WP trace checks do)
+ * @param batches
+ *            the batches of positions in the order they were asserted (conjunct orders projected to positions; the
+ *            first {@code checkSats} batches were asserted); null if not recorded
  */
 public record OracleHistoryEntry(int sighting, String module, String order, int tracePositions,
-		int assertedPositions, int checkSats, boolean perfect, List<String> interpolants, List<String> unsatCore) {
+		int assertedPositions, int checkSats, boolean perfect, List<String> interpolants, List<String> unsatCore,
+		List<Set<Integer>> batches) {
 }
