@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.function.Supplier;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import de.uni_freiburg.informatik.ultimate.core.lib.exceptions.ToolchainCanceledException;
@@ -58,6 +59,8 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.or
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.oracle.TracePosition;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.interpolant.IInterpolatingTraceCheck;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.LoopCoverageAnalysis.LocationCoverage;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolatingTraceCheck;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheck;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheckSpWp;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheckStatisticsDefinitions;
@@ -114,6 +117,11 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 	 */
 	public boolean sequenceRepeatsLast() {
 		return mSettings.sequenceRepeatsLast();
+	}
+
+	/** The given order types as orders; {@code SMT_FEATURE_HEURISTIC} gets the parameters from the settings. */
+	public AssertCodeBlockOrder[] toOrders(final List<AssertCodeBlockOrderType> types) {
+		return types.stream().map(this::toOrder).toArray(AssertCodeBlockOrder[]::new);
 	}
 
 	public AssertCodeBlockOrder[] getSequence() {
@@ -381,7 +389,39 @@ public class AssertOrderSupport<L extends IIcfgTransition<?>> {
 				}
 			}
 		}
+		if (stats != null && stats.getKeys()
+				.contains(TraceCheckStatisticsDefinitions.InterpolantCoveringCapability.toString())) {
+			record.addProperty(TraceCheckStatisticsDefinitions.InterpolantCoveringCapability.toString(), String.valueOf(
+					stats.getValue(TraceCheckStatisticsDefinitions.InterpolantCoveringCapability.toString())));
+		}
+		if (traceCheck instanceof final InterpolatingTraceCheck<?> itc && !itc.getLoopCoverages().isEmpty()) {
+			record.add("loopCoverage", loopCoverageToJson(itc.getLoopCoverages()));
+		}
 		return record;
+	}
+
+	/**
+	 * Per interpolant sequence (Craig: one; SP/WP: forward, then backward) and repeated location: the pairs of
+	 * occurrences and how they are covered, plus the classification closed/vacuous/partial/open.
+	 */
+	private static JsonArray loopCoverageToJson(final List<Map<String, LocationCoverage>> coverages) {
+		final JsonArray result = new JsonArray();
+		for (final Map<String, LocationCoverage> ofSequence : coverages) {
+			final JsonObject jsonSequence = new JsonObject();
+			ofSequence.forEach((location, c) -> {
+				final JsonObject entry = new JsonObject();
+				entry.addProperty("pairs", c.getPairs());
+				entry.addProperty("trivial", c.getTrivial());
+				entry.addProperty("trivialTrue", c.getTrivialTrue());
+				entry.addProperty("covered", c.getCovered());
+				entry.addProperty("refuted", c.getRefuted());
+				entry.addProperty("unknown", c.getUnknown());
+				entry.addProperty("class", c.getClassification());
+				jsonSequence.add(location, entry);
+			});
+			result.add(jsonSequence);
+		}
+		return result;
 	}
 
 	private void logPathProgram(final IUltimateServiceProvider services, final IIcfg<?> icfg,

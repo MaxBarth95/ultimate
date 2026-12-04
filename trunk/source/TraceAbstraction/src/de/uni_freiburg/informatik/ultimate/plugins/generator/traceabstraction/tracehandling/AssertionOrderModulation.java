@@ -27,6 +27,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
@@ -50,19 +51,22 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tr
  */
 public class AssertionOrderModulation<LETTER> {
 
-	private static final AssertCodeBlockOrder[] DEFAULT_ORDER = {
+	/**
+	 * The round-robin over all existing (non-oracle) assertion orders. On branch llm-assertion-order this also contains
+	 * {@link AssertCodeBlockOrderType#SMT_FEATURE_HEURISTIC} and {@link AssertCodeBlockOrderType#SHUFFLED_SINGLETONS},
+	 * which upstream are not part of the round-robin.
+	 */
+	public static final List<AssertCodeBlockOrderType> DEFAULT_ORDER_TYPES = List.of(
+			AssertCodeBlockOrderType.NOT_INCREMENTALLY, AssertCodeBlockOrderType.OUTSIDE_LOOP_FIRST1,
+			AssertCodeBlockOrderType.OUTSIDE_LOOP_FIRST2, AssertCodeBlockOrderType.TERMS_WITH_SMALL_CONSTANTS_FIRST,
+			AssertCodeBlockOrderType.INSIDE_LOOP_FIRST1, AssertCodeBlockOrderType.MIX_INSIDE_OUTSIDE,
+			AssertCodeBlockOrderType.SMT_FEATURE_HEURISTIC, AssertCodeBlockOrderType.SHUFFLED_SINGLETONS);
 
-			AssertCodeBlockOrder.NOT_INCREMENTALLY,
-
-			new AssertCodeBlockOrder(AssertCodeBlockOrderType.OUTSIDE_LOOP_FIRST1),
-
-			new AssertCodeBlockOrder(AssertCodeBlockOrderType.OUTSIDE_LOOP_FIRST2),
-
-			new AssertCodeBlockOrder(AssertCodeBlockOrderType.TERMS_WITH_SMALL_CONSTANTS_FIRST),
-
-			new AssertCodeBlockOrder(AssertCodeBlockOrderType.INSIDE_LOOP_FIRST1),
-
-			new AssertCodeBlockOrder(AssertCodeBlockOrderType.MIX_INSIDE_OUTSIDE), };
+	/** {@link #DEFAULT_ORDER_TYPES} with the default parameters (used if there is no {@link AssertOrderSupport}). */
+	private static final AssertCodeBlockOrder[] DEFAULT_ORDER = DEFAULT_ORDER_TYPES.stream()
+			.map(t -> t == AssertCodeBlockOrderType.NOT_INCREMENTALLY ? AssertCodeBlockOrder.NOT_INCREMENTALLY
+					: new AssertCodeBlockOrder(t))
+			.toArray(AssertCodeBlockOrder[]::new);
 
 	private final AssertCodeBlockOrder[] mOrder;
 	private final boolean mRepeatLast;
@@ -107,6 +111,10 @@ public class AssertionOrderModulation<LETTER> {
 		} else if (support != null && support.getSequence() != null) {
 			mOrder = support.getSequence();
 			mRepeatLast = support.sequenceRepeatsLast();
+		} else if (support != null) {
+			// all existing orders; SMT_FEATURE_HEURISTIC with the parameters from the settings
+			mOrder = support.toOrders(DEFAULT_ORDER_TYPES);
+			mRepeatLast = false;
 		} else {
 			mOrder = DEFAULT_ORDER;
 			mRepeatLast = false;

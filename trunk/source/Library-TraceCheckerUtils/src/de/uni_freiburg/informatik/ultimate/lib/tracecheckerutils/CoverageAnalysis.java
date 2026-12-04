@@ -102,6 +102,7 @@ public class CoverageAnalysis<CL> {
 					if (currentPredicate == previousPredicate) {
 						// trivially covered and backedges already contained
 						mTrivial++;
+						processTrivialCovering(i, previousOccurrence);
 					} else {
 						final Validity lbool =
 								mPredicateUnifier.getCoverageRelation().isCovered(currentPredicate, previousPredicate);
@@ -156,6 +157,17 @@ public class CoverageAnalysis<CL> {
 
 	protected void postprocess() {
 		// do nothing
+	}
+
+	/**
+	 * Called for a pair of occurrences of the same program point that have the same predicate.
+	 */
+	protected void processTrivialCovering(final int currentPosition, final int previousOccurrence) {
+		// do nothing
+	}
+
+	protected CL getProgramPoint(final int position) {
+		return mProgramPointSequence.get(position);
 	}
 
 	protected void preprocess() {

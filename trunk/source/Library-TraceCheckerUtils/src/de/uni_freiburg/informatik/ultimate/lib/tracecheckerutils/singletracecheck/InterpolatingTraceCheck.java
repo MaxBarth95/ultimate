@@ -26,7 +26,9 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 
@@ -44,6 +46,7 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils.SimplificationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.CoverageAnalysis.BackwardCoveringInformation;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.LoopCoverageAnalysis;
 import de.uni_freiburg.informatik.ultimate.logic.Script.LBool;
 
 /**
@@ -67,6 +70,9 @@ public abstract class InterpolatingTraceCheck<L extends IAction> extends TraceCh
 	protected IPredicate[] mInterpolants;
 
 	protected final List<?> mControlConfigurationSequence;
+
+	/** Per interpolant sequence checked for perfectness: the per-location coverage (assertion order log). */
+	private final List<Map<String, LoopCoverageAnalysis.LocationCoverage>> mLoopCoverages = new ArrayList<>();
 
 	/**
 	 * Check if trace fulfills specification given by precondition, postcondition and pending contexts. The
@@ -156,10 +162,21 @@ public abstract class InterpolatingTraceCheck<L extends IAction> extends TraceCh
 		return perfectSequences == 1;
 	}
 
+	/**
+	 * @return for every interpolant sequence that was checked for perfectness (Craig: one; SP/WP: forward, then
+	 *         backward), the coverage of the pairs of occurrences per repeated location
+	 */
+	public List<Map<String, LoopCoverageAnalysis.LocationCoverage>> getLoopCoverages() {
+		return mLoopCoverages;
+	}
+
 	protected boolean checkPerfectSequence(final TracePredicates sequence) {
 		if (mControlConfigurationSequence != null) {
-			final BackwardCoveringInformation bci = TraceCheckUtils.computeCoverageCapability(mServices, sequence,
+			final LoopCoverageAnalysis<?> analysis = new LoopCoverageAnalysis<>(mServices, sequence,
 					mControlConfigurationSequence, mLogger, mPredicateUnifier);
+			analysis.analyze();
+			mLoopCoverages.add(analysis.getLocationCoverage());
+			final BackwardCoveringInformation bci = analysis.getBackwardCoveringInformation();
 			final boolean perfectSequence =
 					bci.getPotentialBackwardCoverings() == bci.getSuccessfullBackwardCoverings();
 			if (perfectSequence) {
