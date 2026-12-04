@@ -102,6 +102,12 @@ public interface ITraceCheckPreferences {
 		SHUFFLED_SINGLETONS,
 
 		/**
+		 * Assert the statements that fix a variable to a literal value (and the initialization procedure) last. See
+		 * AssertOrderConstantsLast.
+		 */
+		CONSTANTS_LAST,
+
+		/**
 		 * Ask an assertion order oracle (e.g. an LLM) to pick one of the other orders (the candidates are configured
 		 * in the settings).
 		 */

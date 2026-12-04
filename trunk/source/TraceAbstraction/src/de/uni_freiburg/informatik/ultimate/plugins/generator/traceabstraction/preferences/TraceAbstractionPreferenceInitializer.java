@@ -625,7 +625,7 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 	public static final String LABEL_ASSERT_ORDER_ORACLE_CANDIDATES = "Assertion order oracle candidates";
 	private static final String DEF_ASSERT_ORDER_ORACLE_CANDIDATES =
 			"NOT_INCREMENTALLY, OUTSIDE_LOOP_FIRST1, OUTSIDE_LOOP_FIRST2, TERMS_WITH_SMALL_CONSTANTS_FIRST, "
-					+ "INSIDE_LOOP_FIRST1, MIX_INSIDE_OUTSIDE";
+					+ "INSIDE_LOOP_FIRST1, MIX_INSIDE_OUTSIDE, CONSTANTS_LAST";
 	private static final String DESC_ASSERT_ORDER_ORACLE_CANDIDATES =
 			"Comma-separated list of the orders the oracle may choose from for LLM_PICK_EXISTING.";
 
