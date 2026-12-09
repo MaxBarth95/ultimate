@@ -264,6 +264,23 @@ public class IncrementalHoareTripleChecker implements IHoareTripleChecker {
 		throw new AssertionError("unknown trans type");
 	}
 
+	/**
+	 * Pushes one scope for the next assertion. The callers record an assertion only after this returned: the push can
+	 * throw (e.g. a timeout while the solver is still busy), and then no scope exists that {@link #clearAssertionStack()}
+	 * may pop. A pop of it would fail and replace the original exception.
+	 */
+	protected void pushScope() {
+		boolean pushed = false;
+		try {
+			mManagedScript.push(this, 1);
+			pushed = true;
+		} finally {
+			if (!pushed) {
+				mEdgeCheckerBenchmark.stopEdgeCheckerTime();
+			}
+		}
+	}
+
 	public void clearAssertionStack() {
 		if (mAssertedPostcond != null) {
 			unAssertPostcondition();
@@ -289,9 +306,9 @@ public class IncrementalHoareTripleChecker implements IHoareTripleChecker {
 		assert mManagedScript.isLockOwner(this);
 		assert mAssertedAction != null : "Assert CodeBlock first";
 		assert mAssertedPrecond == null : "precond already asserted";
-		mAssertedPrecond = p;
 		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
-		mManagedScript.push(this, 1);
+		pushScope();
+		mAssertedPrecond = p;
 		Term predcondition = p.getClosedFormula();
 		if (mUseNamedTerms) {
 			final Annotation annot = new Annotation(ANNOT_NAMED, ID_PRECONDITION);
@@ -360,10 +377,18 @@ public class IncrementalHoareTripleChecker implements IHoareTripleChecker {
 		mManagedScript.lock(this);
 		mManagedScript.echo(this, new QuotedObject(MSG_START_EDGE_CHECK));
 		assert mAssertedAction == null : "CodeBlock already asserted";
-		mAssertedAction = act;
-
 		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
-		mManagedScript.push(this, 1);
+		boolean pushed = false;
+		try {
+			pushScope();
+			pushed = true;
+		} finally {
+			if (!pushed) {
+				// nothing is asserted that #releaseLock() could undo, so give the lock back here
+				mManagedScript.unlock(this);
+			}
+		}
+		mAssertedAction = act;
 
 		Term cbFormula;
 		if (act instanceof IInternalAction) {
@@ -447,9 +472,9 @@ public class IncrementalHoareTripleChecker implements IHoareTripleChecker {
 		assert mAssertedAction instanceof IReturnAction : "assert Return first";
 		assert mAssertedPrecond != null : "assert precond fist";
 		assert mAssertedHier == null : "HierPred already asserted";
-		mAssertedHier = p;
 		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
-		mManagedScript.push(this, 1);
+		pushScope();
+		mAssertedHier = p;
 		mHierConstants.beginScope();
 		Term hierFormula = p.getFormula();
 
@@ -535,7 +560,7 @@ public class IncrementalHoareTripleChecker implements IHoareTripleChecker {
 		assert mAssertedAction != null;
 		assert mAssertedAction instanceof IInternalAction : MSG_WRONG_KIND_OF_ACTION;
 		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
-		mManagedScript.push(this, 1);
+		pushScope();
 		mAssertedPostcond = p;
 
 		// OldVars renamed (depending on modifiability)
@@ -576,7 +601,7 @@ public class IncrementalHoareTripleChecker implements IHoareTripleChecker {
 		assert mAssertedAction != null;
 		assert mAssertedAction instanceof ICallAction : MSG_WRONG_KIND_OF_ACTION;
 		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
-		mManagedScript.push(this, 1);
+		pushScope();
 		mAssertedPostcond = p;
 
 		final Set<IProgramVar> boogieVars = p.getVars();
@@ -605,7 +630,7 @@ public class IncrementalHoareTripleChecker implements IHoareTripleChecker {
 		assert mAssertedAction instanceof IReturnAction : MSG_WRONG_KIND_OF_ACTION;
 		assert mAssertedHier != null;
 		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
-		mManagedScript.push(this, 1);
+		pushScope();
 		mHierConstants.beginScope();
 		mAssertedPostcond = p;
 

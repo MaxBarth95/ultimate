@@ -27,6 +27,7 @@ package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.m
 
 import java.util.Collections;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import de.uni_freiburg.informatik.ultimate.automata.AutomataLibraryServices;
 import de.uni_freiburg.informatik.ultimate.automata.nestedword.NestedWordAutomaton;
@@ -108,9 +109,17 @@ final class TestProgram {
 	final IPredicate mEmptyStack;
 
 	TestProgram() {
+		this(UnaryOperator.identity());
+	}
+
+	/**
+	 * @param solver
+	 *            wraps the z3 script, e.g. to inject failures
+	 */
+	TestProgram(final UnaryOperator<Script> solver) {
 		mServices = UltimateMocks.createUltimateServiceProviderMock(LogLevel.INFO);
 		mLogger = mServices.getLoggingService().getLogger(TestProgram.class);
-		mScript = new HistoryRecordingScript(UltimateMocks.createZ3Script(LogLevel.INFO));
+		mScript = new HistoryRecordingScript(solver.apply(UltimateMocks.createZ3Script(LogLevel.INFO)));
 		mMgdScript = new ManagedScript(mServices, mScript);
 		mScript.setLogic(Logics.ALL);
 		mX = ProgramVarUtils.constructGlobalProgramVarPair("x", SmtSortUtils.getIntSort(mScript), mMgdScript, null);

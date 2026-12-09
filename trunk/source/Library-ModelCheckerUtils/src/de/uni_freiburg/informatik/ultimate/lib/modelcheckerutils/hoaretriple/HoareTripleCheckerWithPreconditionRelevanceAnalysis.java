@@ -68,10 +68,10 @@ public class HoareTripleCheckerWithPreconditionRelevanceAnalysis extends Increme
 		assert mAssertedAction != null : "Assert CodeBlock first";
 		assert mAssertedPrecond == null : "precond already asserted";
 		assert super.mAssertedPrecond == null : "precond already asserted";
+		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
+		pushScope();
 		mAssertedPrecond = pres;
 		super.mAssertedPrecond = mAssertedPrecondDummy;
-		mEdgeCheckerBenchmark.continueEdgeCheckerTime();
-		mManagedScript.push(this, 1);
 		LBool quickCheck = null;
 
 		final Set<IProgramVar> vars = new HashSet<>();
