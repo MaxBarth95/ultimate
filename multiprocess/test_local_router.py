@@ -255,6 +255,11 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(lr.witness_status('TRUE', 1, None), (lr.WITNESS_MISSING, False))
         self.assertEqual(lr.witness_status('UNKNOWN', 0, None), (lr.WITNESS_NOT_APPLICABLE, False))
 
+    def test_release_directory_comes_first_on_the_path(self):
+        path = lr.ultimate_env('/opt/UAutomizer-linux')['PATH'].split(os.pathsep)
+        self.assertEqual(path[0], '/opt/UAutomizer-linux')
+        self.assertEqual(path[1:], os.environ.get('PATH', '').split(os.pathsep))
+
 
 if __name__ == '__main__':
     unittest.main()

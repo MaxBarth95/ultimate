@@ -358,7 +358,7 @@ class UltimateProcess:
                         '--witnessprinter.graph.data.programhash', sha256_of(args.file)]
         self.stdout = open(session.path('log', 'stdout.log'), 'wb')
         self.stderr = open(session.path('log', 'stderr.log'), 'wb')
-        self.process = subprocess.Popen(command, stdout=self.stdout, stderr=self.stderr)
+        self.process = subprocess.Popen(command, stdout=self.stdout, stderr=self.stderr, env=ultimate_env(tool))
 
     def poll(self):
         return self.process.poll()
@@ -368,6 +368,13 @@ class UltimateProcess:
 
     def kill(self):
         self.process.kill()
+
+
+def ultimate_env(tool):
+    """The environment of an Ultimate process: the release directory first on the PATH, as Ultimate.py does (R1.3).
+    Ultimate starts its SMT solvers (z3, cvc5, mathsat, bitwuzla) by name, so without it a solver on the host's PATH
+    is used instead of the release's, or none is found."""
+    return {**os.environ, 'PATH': tool + os.pathsep + os.environ.get('PATH', '')}
 
 
 def session_timeout(args, kind):
