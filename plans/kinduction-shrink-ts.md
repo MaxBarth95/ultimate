@@ -247,7 +247,7 @@ Abbreviations:
 | shrink.c | TA alone | TIMEOUT | 8 iterations |
 | shrink.c | KI alone | TIMEOUT | k = 149, step case sat |
 | shrink.c | off (patched and unpatched) | TIMEOUT | — |
-| shrink.c | on | TRUE (~90 s) | KI: 15 → 6 of 22 letters live; k=12: 9 of 10 edges, k=18: 5 of 10; forward condition unsat at k=17; "Main: using the invariants of the k-induction proof" |
+| shrink.c | on | TRUE (~100 s) | KI: 15 → 6 of 22 letters live; k=12: 9 of 10 edges, k=18: 5 of 10; forward condition unsat at k=17; "Main: using the invariants of the k-induction proof" |
 | shrink-unsafe.c | on / off | FALSE / FALSE | KI base case sat at k=12 in both, before any shrink |
 | shrink-unsafe-deep.c | on | FALSE | KI base case sat at k=62 after shrinking to 5 of 10 edges |
 | shrink-unsafe-deep.c | off | FALSE | TA |
