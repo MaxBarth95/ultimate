@@ -116,6 +116,7 @@ public final class TAPreferences {
 	private final boolean mKInductionSolverRestart;
 	private final TraceAbstractionPreferenceInitializer.KInductionCounterexample mKInductionCounterexample;
 	private final boolean mInterpolantInvariants;
+	private final boolean mKInductionShrink;
 	private final boolean mSequentialKInductionCegarLoop;
 	private final int mSequentialTaTimeLimit;
 	private final int mSequentialInvariantTimeLimit;
@@ -257,6 +258,7 @@ public final class TAPreferences {
 		mKInductionCounterexample = mPrefs.getEnum(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_COUNTEREXAMPLE,
 				TraceAbstractionPreferenceInitializer.KInductionCounterexample.class);
 		mInterpolantInvariants = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_INTERPOLANT_INVARIANTS);
+		mKInductionShrink = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_SHRINK);
 		mSequentialKInductionCegarLoop =
 				mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_SEQUENTIAL_KINDUCTION_CEGAR_LOOP);
 		mSequentialTaTimeLimit = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_SEQUENTIAL_TA_TIME_LIMIT);
@@ -780,6 +782,14 @@ public final class TAPreferences {
 	 */
 	public boolean submitInterpolantInvariants() {
 		return mInterpolantInvariants;
+	}
+
+	/**
+	 * @return whether the k-induction workers shrink their transition systems to the letters the abstraction of the
+	 *         parallel CEGAR loop still uses
+	 */
+	public boolean shrinkKInductionWithAbstraction() {
+		return mKInductionShrink;
 	}
 
 	/**

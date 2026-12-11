@@ -682,6 +682,16 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "the program and gives those to the k-induction workers while they run.";
 	private static final boolean DEF_INTERPOLANT_INVARIANTS = true;
 
+	public static final String LABEL_KINDUCTION_SHRINK =
+			"Shrink k-induction transition system with the abstraction in Parallel Trace Abstraction";
+	private static final String DESC_KINDUCTION_SHRINK =
+			"After each refinement, the main thread tells the k-induction workers which letters its abstraction still "
+					+ "uses. Every feasible error path stays in the abstraction, so k-induction leaves out the edges of "
+					+ "its transition system that need another letter, and goes on at the same k. An error that trace "
+					+ "abstraction has proven unreachable then no longer keeps k-induction from proving the others. "
+					+ "Stops shrinking after a refinement with an error automaton.";
+	private static final boolean DEF_KINDUCTION_SHRINK = false;
+
 	public static final String LABEL_VALUE_ANALYSIS_WORKER = "Value analysis worker in Parallel Trace Abstraction";
 	private static final String DESC_VALUE_ANALYSIS_WORKER =
 			"Runs an additional worker that executes the program concretely, without SMT solver calls, to find "
@@ -1061,6 +1071,8 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						DESC_KINDUCTION_COUNTEREXAMPLE, PreferenceType.Combo, KInductionCounterexample.values()),
 				new UltimatePreferenceItem<>(LABEL_INTERPOLANT_INVARIANTS, DEF_INTERPOLANT_INVARIANTS,
 						DESC_INTERPOLANT_INVARIANTS, PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_KINDUCTION_SHRINK, DEF_KINDUCTION_SHRINK, DESC_KINDUCTION_SHRINK,
+						PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_WORKER, DEF_VALUE_ANALYSIS_WORKER,
 						DESC_VALUE_ANALYSIS_WORKER, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_SEARCH, DEF_VALUE_ANALYSIS_SEARCH,

@@ -98,6 +98,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pa
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantBacktranslation;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSupplier;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.KInductionWorkerThread;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.LiveLetterPublisher;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.valueanalysis.ValueAnalysisWorkerThread;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences.InterpolantAutomatonEnhancement;
@@ -148,6 +149,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	private InvariantSupplier<L, A> mInvariantSupplier;
 	// The script of the invariant supplier, closed when the supplier stops, see stopInvariantSupplier()
 	private ManagedScript mInvariantSupplierScript;
+	// Tells the k-induction workers which letters the abstraction still uses, so that they shrink their transition
+	// systems. Null unless enabled and there is a k-induction worker and a TA worker that refines the abstraction.
+	private LiveLetterPublisher<L> mLiveLetterPublisher;
 	private ExecutorService mInvariantExec;
 	// Runs the value analysis worker, outside the worker pool and the thread limit: it can only refute the program
 	// (or end with UNKNOWN), so it must not take a slot from the workers that decide it. Null unless enabled.
@@ -232,6 +236,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 			// The value analysis alone can never prove a program.
 			throw new IllegalArgumentException(
 					"The parallel CEGAR loop needs at least one TA worker or one k-induction worker");
+		}
+		if (mPref.shrinkKInductionWithAbstraction() && mNumKInductionWorkers > 0 && mNumTaWorkers > 0) {
+			mLiveLetterPublisher = new LiveLetterPublisher<>(mLogger);
 		}
 		if (mProofUpdater != null) {
 			if (mPref.differenceSenwa()) {
@@ -1027,7 +1034,8 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 					predicateFactoryInterpolantAutomata, stateFactoryForRefinement, computeProof, this,
 					mWorkerResultQueue, mWorkerTaskQueue, transferUtils,
 					mInvariantSupplier == null ? IInvariantSupplier.none()
-							: mInvariantSupplier.subscribe(freshToolKit.getManagedScript()));
+							: mInvariantSupplier.subscribe(freshToolKit.getManagedScript()),
+					mLiveLetterPublisher);
 		case TA:
 			return new CegarNwaWorkerThread<>(mLogger, mPref, id, mResultBuilder, iterationServices, freshToolKit,
 					predicateFactory, taCheckAndRefinementPrefs, predicateFactoryInterpolantAutomata,
@@ -1177,6 +1185,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 
 		if (mPref.minimizeAbstractionPerWorker()) {
 			minimizeAbstractionIfEnabled();
+		}
+		if (mLiveLetterPublisher != null) {
+			mLiveLetterPublisher.publish(mAbstraction, threadResult.getAutomatonType(), mRefinementsDone + 1);
 		}
 		mRunningThreads -= 1;
 		mLogger.info("Main: Refinement done.");

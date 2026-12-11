@@ -138,6 +138,13 @@ public class PcTransitionSystem<STATE> {
 
 	/** The formula of each edge, by {@link DagEdge#mFormulaIndex}. */
 	private final List<UnmodifiableTransFormula> mFormulas = new ArrayList<>();
+	/** The edge of each formula, by {@link DagEdge#mFormulaIndex}; shared with every transferred copy. */
+	private final List<DagEdge> mEdgeOfFormula;
+	/**
+	 * The edges, by {@link DagEdge#mFormulaIndex}, that the steps of a query and {@link #getChainOfStep} treat as
+	 * {@code false}, see {@link #restrictTo}. Not shared with a transferred copy.
+	 */
+	private BitSet mDisabledEdges = new BitSet();
 	/** {@link #mFormulas} as they are instantiated, computed the first time a step needs them. */
 	private final Map<Integer, Term> mEncodedFormulas = new HashMap<>();
 	private Encoding mQueryEncoding;
@@ -568,6 +575,7 @@ public class PcTransitionSystem<STATE> {
 			final Set<IProgramVar> alwaysFramed) {
 		mAlwaysFramed = alwaysFramed;
 		mDagNodes = new ArrayList<>();
+		mEdgeOfFormula = new ArrayList<>();
 		mSources = new ArrayList<>();
 		mSourceStates = new HashMap<>();
 		mTargetStates = new HashMap<>();
@@ -597,6 +605,7 @@ public class PcTransitionSystem<STATE> {
 		// Only for reading a model, which nobody does on a copy.
 		mAlwaysFramed = Collections.emptySet();
 		mDagNodes = original.mDagNodes;
+		mEdgeOfFormula = original.mEdgeOfFormula;
 		mSources = original.mSources;
 		mSourceStates = original.mSourceStates;
 		mTargetStates = original.mTargetStates;
@@ -712,6 +721,9 @@ public class PcTransitionSystem<STATE> {
 		final DagEdge edge = new DagEdge(mNextDagId++, from, to, formulaIndex);
 		from.mOutgoing.add(edge);
 		to.mIncoming.add(edge);
+		if (formula != null) {
+			mEdgeOfFormula.add(edge);
+		}
 	}
 
 	private void collectVars(final UnmodifiableTransFormula formula) {
@@ -858,7 +870,7 @@ public class PcTransitionSystem<STATE> {
 				result[position] |= target.pc() == toPc;
 			}
 			for (final DagEdge edge : node.mOutgoing) {
-				result[position] |= result[edge.mTarget.mPosition];
+				result[position] |= !isDisabled(edge) && result[edge.mTarget.mPosition];
 			}
 		}
 		return result;
@@ -883,7 +895,8 @@ public class PcTransitionSystem<STATE> {
 				continue;
 			}
 			final DagEdge edge = edges.next();
-			if (dead.contains(edge.mTarget) || !holdsInModel.test(edgeGuard(edge, encoding, idx, sv, mgdScript))) {
+			if (isDisabled(edge) || dead.contains(edge.mTarget)
+					|| !holdsInModel.test(edgeGuard(edge, encoding, idx, sv, mgdScript))) {
 				continue;
 			}
 			chain.add(edge.mTarget);
@@ -954,6 +967,61 @@ public class PcTransitionSystem<STATE> {
 				return constant;
 			}
 		};
+	}
+
+	/** @return whether {@code edge} is left out of the steps of a query, see {@link #restrictTo} */
+	private boolean isDisabled(final DagEdge edge) {
+		return edge.mFormulaIndex >= 0 && mDisabledEdges.get(edge.mFormulaIndex);
+	}
+
+	/**
+	 * The state an edge with a formula starts at. Every such edge stands for paths of letters of the automaton from
+	 * this state to {@link #getEdgeTarget}, see {@link ProcedureSummaries}.
+	 *
+	 * @param edge
+	 *            the number of the edge, from {@code 0} to {@link #getNumEdges()}{@code - 1}
+	 */
+	public STATE getEdgeSource(final int edge) {
+		return stateOf(mEdgeOfFormula.get(edge).mSource, edge);
+	}
+
+	/** The state an edge with a formula ends at, see {@link #getEdgeSource}. */
+	public STATE getEdgeTarget(final int edge) {
+		return stateOf(mEdgeOfFormula.get(edge).mTarget, edge);
+	}
+
+	private STATE stateOf(final DagNode node, final int edge) {
+		final STATE state = mStateOfNode.get(node);
+		if (state == null) {
+			throw new IllegalStateException("The edge " + edge + " has a formula, but its end " + node.mId
+					+ " is no state of the automaton");
+		}
+		return state;
+	}
+
+	/**
+	 * Treats the given edges as {@code false} in the steps of a query ({@link #step(int, StepVars, ManagedScript,
+	 * boolean, boolean)}) and when a model's chain is read ({@link #getChainOfStep}), from now on. The pc values and
+	 * the cut graphs stay as they are, so a step of the restricted system is a step of this system, and what a query
+	 * proved about this system holds for the restricted one. Nothing else changes: the full-frame
+	 * {@link #step(int, StepVars, ManagedScript)} and {@link #composeSteps} keep every edge, so that whatever is
+	 * proven with them holds for the whole program, and so do the liveness and the versions of the variables, which
+	 * are then only larger than they need to be. A transferred copy is not restricted.
+	 *
+	 * @param disabledEdges
+	 *            the numbers of the edges to leave out, see {@link #getEdgeSource}; replaces the earlier ones
+	 */
+	public void restrictTo(final BitSet disabledEdges) {
+		if (disabledEdges.length() > mFormulas.size()) {
+			throw new IllegalArgumentException("There is no edge " + (disabledEdges.length() - 1) + ", only "
+					+ mFormulas.size() + " edge(s)");
+		}
+		mDisabledEdges = (BitSet) disabledEdges.clone();
+	}
+
+	/** @return the number of edges {@link #restrictTo} leaves out */
+	public int getNumDisabledEdges() {
+		return mDisabledEdges.cardinality();
 	}
 
 	/** The pc value of each head of each loop. */
@@ -1037,7 +1105,7 @@ public class PcTransitionSystem<STATE> {
 			mFullFrameEncoding = new EncodingBuilder().build(true);
 		}
 		final Script script = mgdScript.getScript();
-		return or(script, List.of(encode(mFullFrameEncoding, idx, sv, mgdScript, pc -> true, pc -> true),
+		return or(script, List.of(encode(mFullFrameEncoding, idx, sv, mgdScript, pc -> true, pc -> true, false),
 				stutter(idx, sv, script)));
 	}
 
@@ -1066,7 +1134,7 @@ public class PcTransitionSystem<STATE> {
 	public Term step(final int idx, final StepVars sv, final ManagedScript mgdScript, final boolean fromInit,
 			final boolean intoFinal) {
 		return encode(queryEncoding(), idx, sv, mgdScript, pc -> (pc == INIT) == fromInit,
-				pc -> (pc == FINAL) == intoFinal);
+				pc -> (pc == FINAL) == intoFinal, true);
 	}
 
 	private Encoding queryEncoding() {
@@ -1076,8 +1144,12 @@ public class PcTransitionSystem<STATE> {
 		return mQueryEncoding;
 	}
 
+	/**
+	 * @param restricted
+	 *            whether the edges of {@link #restrictTo} are left out
+	 */
 	private Term encode(final Encoding encoding, final int idx, final StepVars sv, final ManagedScript mgdScript,
-			final IntPredicate fromPc, final IntPredicate toPc) {
+			final IntPredicate fromPc, final IntPredicate toPc, final boolean restricted) {
 		final Script script = mgdScript.getScript();
 		final Term falseTerm = script.term("false");
 
@@ -1097,6 +1169,9 @@ public class PcTransitionSystem<STATE> {
 		}
 		while (!worklist.isEmpty()) {
 			for (final DagEdge edge : worklist.poll().mOutgoing) {
+				if (restricted && isDisabled(edge)) {
+					continue;
+				}
 				if (!reached[edge.mTarget.mPosition]) {
 					reached[edge.mTarget.mPosition] = true;
 					worklist.add(edge.mTarget);
@@ -1130,6 +1205,9 @@ public class PcTransitionSystem<STATE> {
 				disjuncts.add(and(script, conjuncts));
 			}
 			for (final DagEdge edge : node.mOutgoing) {
+				if (restricted && isDisabled(edge)) {
+					continue;
+				}
 				final Term behind = formulas[edge.mTarget.mPosition];
 				if (behind == falseTerm) {
 					continue;

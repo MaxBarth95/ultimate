@@ -141,11 +141,11 @@ public final class KInductionQuery<STATE> {
 	private final StepVars mConstants;
 	private final boolean mKeepStepsInSolver;
 	/** The first step of the base case for {@code k > 1}: the transitions from INIT into anything but FINAL. */
-	private final StepGroup mBaseCaseStart = new StepGroup("ki_guard_base_start");
+	private final StepGroup mBaseCaseStart;
 	/** The first step of the step case for {@code k > 1}, which starts in a state that is not INIT. */
-	private final StepGroup mStepCaseStart = new StepGroup("ki_guard_step_start");
+	private final StepGroup mStepCaseStart;
 	/** Steps {@code 1, 2, ...} of both queries: the transitions neither from INIT nor into FINAL. */
-	private final StepGroup mMiddle = new StepGroup("ki_guard_middle");
+	private final StepGroup mMiddle;
 	/** How many steps from neither INIT nor into FINAL there are, including that of {@link #mStepCaseStart}. */
 	private int mNumMiddleSteps;
 	private boolean mBaseCaseStartBuilt;
@@ -169,6 +169,19 @@ public final class KInductionQuery<STATE> {
 	 */
 	public KInductionQuery(final PcTransitionSystem<STATE> system, final ManagedScript mgdScript, final Object lock,
 			final StepVars constants, final boolean keepStepsInSolver) {
+		this(system, mgdScript, lock, constants, keepStepsInSolver, "");
+	}
+
+	/**
+	 * @param guardSuffix
+	 *            makes the names of the guards of {@code keepStepsInSolver} unique, so that this query can replace
+	 *            another one on the same solver, see {@link #retire}
+	 */
+	public KInductionQuery(final PcTransitionSystem<STATE> system, final ManagedScript mgdScript, final Object lock,
+			final StepVars constants, final boolean keepStepsInSolver, final String guardSuffix) {
+		mBaseCaseStart = new StepGroup("ki_guard_base_start" + guardSuffix);
+		mStepCaseStart = new StepGroup("ki_guard_step_start" + guardSuffix);
+		mMiddle = new StepGroup("ki_guard_middle" + guardSuffix);
 		mSystem = system;
 		mMgdScript = mgdScript;
 		mLock = lock;
@@ -286,6 +299,23 @@ public final class KInductionQuery<STATE> {
 	private StepTerm stepTerm(final int idx, final boolean fromInit, final boolean intoFinal) {
 		final Term term = mSystem.step(idx, mConstants, mMgdScript, fromInit, intoFinal);
 		return new StepTerm(term, PcTransitionSystem.dagSize(term));
+	}
+
+	/**
+	 * Takes the steps this query kept in the solver out of it for good, because another query replaces it: asserts the
+	 * negation of each guard, so that the solver can drop the steps behind it. Must be called outside of any
+	 * {@code push}, and this query must not be asked any more.
+	 */
+	public void retire() {
+		if (!mKeepStepsInSolver) {
+			return;
+		}
+		final Script script = mMgdScript.getScript();
+		for (final StepGroup group : List.of(mBaseCaseStart, mStepCaseStart, mMiddle)) {
+			if (group.mGuard != null) {
+				mMgdScript.assertTerm(mLock, SmtUtils.not(script, group.mGuard));
+			}
+		}
 	}
 
 	/**
