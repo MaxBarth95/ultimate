@@ -38,6 +38,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem;
@@ -67,6 +68,10 @@ import de.uni_freiburg.informatik.ultimate.logic.Term;
  * <b>Termination</b>: every abduction is done at most once, for a candidate, a guess and a step (or a guess and a step
  * into FINAL), with the invariants known at that time. Interpolant sequences are finite, each abduction has finitely
  * many abducts ({@code AbductEnumerator}) and the depth is bounded, so the candidates and the abductions are finite.
+ * <p>
+ * <b>Scheduling</b>: the abductions are a work list, done in {@link #next} one at a time, so that the supplier checks
+ * the interpolants with Houdini first and abduces only when nothing else waits. A single abduction is not interrupted.
+ * <p>
  * Only the supplier's thread may use it.
  *
  * @author Max Barth (max.barth@lmu.de)
@@ -79,6 +84,14 @@ final class CandidateStrengthener {
 	private record Candidate(IcfgLocation location, Term term) {
 	}
 
+	/** Abduce at {@code source} what {@code candidate} needs after the step from {@code source} to {@code target}. */
+	private record Repair(Candidate candidate, InterpolantGuess guess, int source, int target) {
+	}
+
+	/** Abduce at {@code source} what keeps the step from {@code source} into FINAL from being taken. */
+	private record Safety(InterpolantGuess guess, int source) {
+	}
+
 	private final ILogger mLogger;
 	private final Script mScript;
 	private final InductivenessChecker mChecker;
@@ -86,20 +99,28 @@ final class CandidateStrengthener {
 	private final int mMaxDepth;
 
 	private final Map<Candidate, Deque<InterpolantGuess>> mGuessesOf = new HashMap<>();
-	private final Map<IcfgLocation, Deque<InterpolantGuess>> mGuessesAt = new HashMap<>();
 	// How many abductions away from a conjunct of a guess (0) a candidate is; absent means 0.
 	private final Map<Candidate, Integer> mDepth = new HashMap<>();
 	private final Set<Candidate> mSplit = new HashSet<>();
 	// Whether no step from INIT can violate the candidate.
 	private final Map<Candidate, Boolean> mInitiation = new HashMap<>();
-	// The abductions done: (candidate, guess id, source, target) and (guess id, source) of the steps into FINAL
+	// The abductions queued so far: (candidate, guess id, source, target) and (guess id, source) of the steps into FINAL
 	private final Set<List<Object>> mRepaired = new HashSet<>();
 	private final Set<List<Integer>> mSafetyDone = new HashSet<>();
+
+	// The work not done yet: the halves of split equalities, then the repairs, then the safety abductions.
+	private final Map<IcfgLocation, Set<Term>> mPendingSplits = new LinkedHashMap<>();
+	private final Deque<Repair> mRepairs = new ArrayDeque<>();
+	private final Deque<Safety> mSafety = new ArrayDeque<>();
 
 	private int mAbductions;
 	private int mAbducts;
 	private int mSplits;
 
+	/**
+	 * Queues the safety abductions without a guess at every pc value with a step into FINAL: Dillig et al. start with
+	 * {@code true}, and so does a location that no interpolant sequence visits.
+	 */
 	CandidateStrengthener(final ILogger logger, final Script script, final InductivenessChecker checker,
 			final TransitionAbducer abducer, final int maxDepth) {
 		mLogger = logger;
@@ -107,58 +128,90 @@ final class CandidateStrengthener {
 		mChecker = checker;
 		mAbducer = abducer;
 		mMaxDepth = maxDepth;
+		queueSafety(null);
 	}
 
 	/**
-	 * Remembers an interpolant sequence as the guess its conjuncts are repaired with, and as the context of the safety
-	 * abduction at its locations.
+	 * Remembers an interpolant sequence as the guess its conjuncts are repaired with, and queues the safety abductions
+	 * at its locations, with its interpolants as context.
 	 */
 	void addGuess(final InterpolantGuess guess) {
 		for (final Map.Entry<IcfgLocation, Term> entry : guess.interpolantAt().entrySet()) {
-			remember(mGuessesAt.computeIfAbsent(entry.getKey(), x -> new ArrayDeque<>()), guess);
 			for (final Term conjunct : SmtUtils.getConjuncts(entry.getValue())) {
 				remember(mGuessesOf.computeIfAbsent(new Candidate(entry.getKey(), conjunct), x -> new ArrayDeque<>()),
 						guess);
 			}
 		}
+		queueSafety(guess);
 	}
 
 	/**
+	 * Queues the work for candidates Houdini rejected: the halves of an equality at once (no solver involved), the
+	 * repairs for the next calls of {@link #next}.
+	 *
 	 * @param rejected
 	 *            the candidates Houdini just rejected, per location
+	 */
+	void rejected(final Map<IcfgLocation, Set<Term>> rejected) {
+		for (final Map.Entry<IcfgLocation, Set<Term>> entry : rejected.entrySet()) {
+			for (final Term term : entry.getValue()) {
+				final Candidate candidate = new Candidate(entry.getKey(), term);
+				split(candidate);
+				queueRepairs(candidate);
+			}
+		}
+	}
+
+	/** @return true if some work is queued, see {@link #next} */
+	boolean hasWork() {
+		return !mPendingSplits.isEmpty() || !mRepairs.isEmpty() || !mSafety.isEmpty();
+	}
+
+	/**
+	 * Does queued work, one abduction at a time, the repairs before the safety abductions, until it has new candidates
+	 * for Houdini, nothing is left, or {@code yield} says that something else must come first. At least one abduction
+	 * is done if one is queued, so that the work goes on even if {@code yield} always says so. Work that is not done
+	 * stays queued.
+	 *
 	 * @param known
 	 *            the invariants known so far, per location
-	 * @return new candidates per location, for the next round of Houdini; the repaired candidates among them again
+	 * @param yield
+	 *            asked before every abduction but the first
+	 * @return new candidates per location, for the next round of Houdini; with a repaired candidate again
 	 */
-	Map<IcfgLocation, Set<Term>> strengthen(final Map<IcfgLocation, Set<Term>> rejected,
-			final Map<IcfgLocation, Set<Term>> known) {
+	Map<IcfgLocation, Set<Term>> next(final Map<IcfgLocation, Set<Term>> known, final BooleanSupplier yield) {
 		final int abductions = mAbductions;
 		final int abducts = mAbducts;
-		final int splits = mSplits;
 		final Map<IcfgLocation, Set<Term>> result = new LinkedHashMap<>();
-		final List<Candidate> candidates = new ArrayList<>();
-		rejected.forEach((location, terms) -> terms.forEach(term -> candidates.add(new Candidate(location, term))));
-		for (final Candidate candidate : candidates) {
-			split(candidate, known, result);
+		mPendingSplits.forEach((location, terms) -> terms.forEach(term -> propose(result, known, location, term,
+				depthOf(new Candidate(location, term)), mGuessesOf.get(new Candidate(location, term)))));
+		mPendingSplits.clear();
+		boolean first = true;
+		while (result.isEmpty() && (first || !yield.getAsBoolean())) {
+			if (!mRepairs.isEmpty()) {
+				repair(mRepairs.poll(), known, result);
+			} else if (!mSafety.isEmpty()) {
+				safety(mSafety.poll(), known, result);
+			} else {
+				break;
+			}
+			first = false;
 		}
-		for (final Candidate candidate : candidates) {
-			repair(candidate, known, result);
-		}
-		safety(known, result);
-		if (mAbductions > abductions || mSplits > splits) {
-			mLogger.info("InvariantSupplier: abduction, %d split(s), %d step quer(ies), %d new candidate(s)",
-					mSplits - splits, mAbductions - abductions, mAbducts - abducts);
+		if (mAbducts > abducts) {
+			mLogger.info("InvariantSupplier: abduction, %d step quer(ies), %d new candidate(s), %d repair(s) and %d "
+					+ "safety abduction(s) queued", mAbductions - abductions, mAbducts - abducts, mRepairs.size(),
+					mSafety.size());
 		}
 		return result;
 	}
 
 	/** @return the statistics so far, for the log */
 	String getStatistics() {
-		return String.format("%d split(s), %d step quer(ies), %d new candidate(s)", mSplits, mAbductions, mAbducts);
+		return String.format("%d split(s), %d step quer(ies), %d of them out of time, %d new candidate(s)", mSplits,
+				mAbductions, mAbducer.getTimeouts(), mAbducts);
 	}
 
-	private void split(final Candidate candidate, final Map<IcfgLocation, Set<Term>> known,
-			final Map<IcfgLocation, Set<Term>> result) {
+	private void split(final Candidate candidate) {
 		if (!mSplit.add(candidate)) {
 			return;
 		}
@@ -168,14 +221,19 @@ final class CandidateStrengthener {
 		}
 		mSplits++;
 		for (final Term half : halves) {
-			propose(result, known, candidate.location(), half, depthOf(candidate), mGuessesOf.get(candidate));
+			final Candidate halfCandidate = new Candidate(candidate.location(), half);
+			mDepth.merge(halfCandidate, depthOf(candidate), Math::min);
+			final Deque<InterpolantGuess> guesses = mGuessesOf.get(candidate);
+			if (guesses != null) {
+				guesses.forEach(guess -> remember(
+						mGuessesOf.computeIfAbsent(halfCandidate, x -> new ArrayDeque<>()), guess));
+			}
+			mPendingSplits.computeIfAbsent(candidate.location(), x -> new LinkedHashSet<>()).add(half);
 		}
 	}
 
-	private void repair(final Candidate candidate, final Map<IcfgLocation, Set<Term>> known,
-			final Map<IcfgLocation, Set<Term>> result) {
-		if (depthOf(candidate) >= mMaxDepth || !TransitionAbducer.isArithmetic(candidate.term())
-				|| !holdsInitially(candidate)) {
+	private void queueRepairs(final Candidate candidate) {
+		if (depthOf(candidate) >= mMaxDepth || !TransitionAbducer.isSupported(candidate.term())) {
 			return;
 		}
 		final List<InterpolantGuess> guesses = new ArrayList<>(
@@ -183,58 +241,68 @@ final class CandidateStrengthener {
 		if (guesses.isEmpty()) {
 			guesses.add(null);
 		}
-		boolean repaired = false;
 		for (final InterpolantGuess guess : guesses) {
 			for (final int target : mChecker.nodesOf(candidate.location())) {
 				for (final int source : mAbducer.predecessors(target)) {
-					final IcfgLocation sourceLocation = mChecker.locationOf(source);
-					if (sourceLocation == null) {
+					if (mChecker.locationOf(source) == null) {
 						// INIT, whose abduct cannot hold, see holdsInitially
 						continue;
 					}
-					final List<Object> key =
-							List.of(candidate, guess == null ? NO_GUESS : guess.id(), source, target);
-					if (!mRepaired.add(key)) {
-						continue;
-					}
-					mAbductions++;
-					final Term context = context(known, sourceLocation, guess);
-					for (final Term abduct : mAbducer.abduce(source, target, context, candidate.term())) {
-						repaired |= propose(result, known, sourceLocation, abduct, depthOf(candidate) + 1,
-								guess == null ? null : List.of(guess));
+					if (mRepaired.add(List.of(candidate, guess == null ? NO_GUESS : guess.id(), source, target))) {
+						mRepairs.add(new Repair(candidate, guess, source, target));
 					}
 				}
 			}
 		}
-		if (repaired) {
-			result.computeIfAbsent(candidate.location(), x -> new LinkedHashSet<>()).add(candidate.term());
-		}
 	}
 
-	private void safety(final Map<IcfgLocation, Set<Term>> known, final Map<IcfgLocation, Set<Term>> result) {
-		final Term falseTerm = mScript.term("false");
+	private void queueSafety(final InterpolantGuess guess) {
 		for (final int source : mAbducer.predecessors(PcTransitionSystem.FINAL)) {
 			final IcfgLocation location = mChecker.locationOf(source);
 			if (location == null) {
 				// INIT: an error within the first step, which no invariant can exclude
 				continue;
 			}
-			final List<InterpolantGuess> guesses = new ArrayList<>(
-					mGuessesAt.getOrDefault(location, new ArrayDeque<>()));
-			if (guesses.isEmpty()) {
-				// No sequence visits this location: start with what is known, as Dillig et al. start with true.
-				guesses.add(null);
+			if (guess != null && !guess.interpolantAt().containsKey(location)) {
+				continue;
 			}
-			for (final InterpolantGuess guess : guesses) {
-				if (!mSafetyDone.add(List.of(guess == null ? NO_GUESS : guess.id(), source))) {
-					continue;
-				}
-				mAbductions++;
-				final Term context = context(known, location, guess);
-				for (final Term abduct : mAbducer.abduce(source, PcTransitionSystem.FINAL, context, falseTerm)) {
-					propose(result, known, location, abduct, 0, guess == null ? null : List.of(guess));
-				}
+			if (mSafetyDone.add(List.of(guess == null ? NO_GUESS : guess.id(), source))) {
+				mSafety.add(new Safety(guess, source));
 			}
+		}
+	}
+
+	private void repair(final Repair item, final Map<IcfgLocation, Set<Term>> known,
+			final Map<IcfgLocation, Set<Term>> result) {
+		final Candidate candidate = item.candidate();
+		if (!holdsInitially(candidate) || !mAbducer.supports(item.source(), item.target())) {
+			return;
+		}
+		mAbductions++;
+		final IcfgLocation sourceLocation = mChecker.locationOf(item.source());
+		final Term context = context(known, sourceLocation, item.guess());
+		boolean repaired = false;
+		for (final Term abduct : mAbducer.abduce(item.source(), item.target(), context, candidate.term())) {
+			repaired |= propose(result, known, sourceLocation, abduct, depthOf(candidate) + 1,
+					item.guess() == null ? null : List.of(item.guess()));
+		}
+		if (repaired) {
+			// Proposed again, so that Houdini checks it together with what it needs.
+			result.computeIfAbsent(candidate.location(), x -> new LinkedHashSet<>()).add(candidate.term());
+		}
+	}
+
+	private void safety(final Safety item, final Map<IcfgLocation, Set<Term>> known,
+			final Map<IcfgLocation, Set<Term>> result) {
+		if (!mAbducer.supports(item.source(), PcTransitionSystem.FINAL)) {
+			return;
+		}
+		mAbductions++;
+		final IcfgLocation location = mChecker.locationOf(item.source());
+		final Term context = context(known, location, item.guess());
+		for (final Term abduct : mAbducer.abduce(item.source(), PcTransitionSystem.FINAL, context,
+				mScript.term("false"))) {
+			propose(result, known, location, abduct, 0, item.guess() == null ? null : List.of(item.guess()));
 		}
 	}
 
@@ -284,7 +352,7 @@ final class CandidateStrengthener {
 	}
 
 	private void addToContext(final List<Term> conjuncts, final Term conjunct) {
-		if (TransitionAbducer.isArithmetic(conjunct) && mChecker.isExpressible(conjunct)) {
+		if (TransitionAbducer.isSupported(conjunct) && mChecker.isExpressible(conjunct)) {
 			conjuncts.add(conjunct);
 		}
 	}

@@ -114,6 +114,7 @@ public final class TAPreferences {
 	private final int mProbationFactor;
 	private final int mProbationMinimum;
 	private final boolean mInvariantAbduction;
+	private final int mAbductionTimeLimit;
 	private final boolean mKInductionSolverRestart;
 	private final TraceAbstractionPreferenceInitializer.KInductionCounterexample mKInductionCounterexample;
 	private final boolean mInterpolantInvariants;
@@ -254,6 +255,7 @@ public final class TAPreferences {
 		mProbationFactor = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_PROBATION_FACTOR);
 		mProbationMinimum = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_PROBATION_MINIMUM);
 		mInvariantAbduction = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_INVARIANT_ABDUCTION);
+		mAbductionTimeLimit = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_ABDUCTION_TIME_LIMIT);
 		mKInductionSolverRestart =
 				mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_SOLVER_RESTART);
 		mKInductionCounterexample = mPrefs.getEnum(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_COUNTEREXAMPLE,
@@ -768,6 +770,13 @@ public final class TAPreferences {
 	 */
 	public boolean useInvariantAbduction() {
 		return mInvariantAbduction;
+	}
+
+	/**
+	 * @return how long one abduction of the invariant supplier may take, in milliseconds
+	 */
+	public int getAbductionTimeLimit() {
+		return mAbductionTimeLimit;
 	}
 
 	/**

@@ -688,8 +688,14 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "candidates by abduction (Dillig et al., OOPSLA 2013), starting from the interpolant sequences: "
 					+ "for a conjunct that is not inductive, what must hold before the steps into its location; for "
 					+ "the steps into an error, what keeps them from being taken; and a rejected equality as two "
-					+ "inequalities. Houdini keeps what is inductive. Only on linear integer and real arithmetic.";
+					+ "inequalities. Houdini keeps what is inductive. On integers, reals and bit-vectors.";
 	private static final boolean DEF_INVARIANT_ABDUCTION = true;
+
+	public static final String LABEL_ABDUCTION_TIME_LIMIT = "Time limit per abduction of invariant candidates (ms)";
+	private static final String DESC_ABDUCTION_TIME_LIMIT =
+			"How long one abduction of the invariant supplier may take, the quantifier elimination of a step "
+					+ "included. One that takes longer gives no candidate; the supplier goes on with the next.";
+	private static final int DEF_ABDUCTION_TIME_LIMIT = 5_000;
 
 	public static final String LABEL_VALUE_ANALYSIS_WORKER = "Value analysis worker in Parallel Trace Abstraction";
 	private static final String DESC_VALUE_ANALYSIS_WORKER =
@@ -1072,6 +1078,8 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						DESC_INTERPOLANT_INVARIANTS, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_INVARIANT_ABDUCTION, DEF_INVARIANT_ABDUCTION,
 						DESC_INVARIANT_ABDUCTION, PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_ABDUCTION_TIME_LIMIT, DEF_ABDUCTION_TIME_LIMIT,
+						DESC_ABDUCTION_TIME_LIMIT, PreferenceType.Integer, IUltimatePreferenceItemValidator.ONLY_POSITIVE),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_WORKER, DEF_VALUE_ANALYSIS_WORKER,
 						DESC_VALUE_ANALYSIS_WORKER, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_SEARCH, DEF_VALUE_ANALYSIS_SEARCH,

@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 
 import de.uni_freiburg.informatik.ultimate.core.lib.exceptions.ToolchainCanceledException;
+import de.uni_freiburg.informatik.ultimate.core.model.services.IProgressMonitorService;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcStepComposer;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem;
@@ -50,6 +51,7 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SubtermPropertyChecke
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.abduction.AbductEnumerator;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
 import de.uni_freiburg.informatik.ultimate.logic.Script.LBool;
+import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 
@@ -67,7 +69,12 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  * computed by {@link AbductEnumerator}: {@code x'} and the auxiliary variables of {@code T} are eliminated universally.
  * An abduct is a candidate invariant at the location of {@code n}; nothing here says it is one.
  * <p>
- * Only for goals over integers and reals: quantifier elimination is weak elsewhere and would only take time.
+ * Only for integers, reals, bit-vectors and Booleans ({@link #isSupported}), in the goal, the context and the step: no
+ * arrays or floats, for which the quantifier elimination of the abduction has nothing to offer.
+ * <p>
+ * Each abduction has a time limit: quantifier elimination does not always end in reasonable time, e.g. on the step of
+ * a loop with hundreds of branches, and the supplier must go on with its other work. An abduction that runs out of time
+ * has no abducts.
  *
  * @author Max Barth (max.barth@lmu.de)
  */
@@ -79,16 +86,28 @@ final class TransitionAbducer {
 	private final IUltimateServiceProvider mServices;
 	private final ManagedScript mMgdScript;
 	private final PcStepComposer<?> mComposer;
+	private final long mTimeLimitMillis;
+	private int mTimeouts;
+	// (from, to) -> whether the step is over supported sorts only
+	private final Map<List<Integer>, Boolean> mSupported = new HashMap<>();
 
 	/**
 	 * @param composer
 	 *            the steps of the system over the script {@code mgdScript}
+	 * @param timeLimitMillis
+	 *            how long one call of {@link #abduce} may take
 	 */
 	TransitionAbducer(final IUltimateServiceProvider services, final ManagedScript mgdScript,
-			final PcStepComposer<?> composer) {
+			final PcStepComposer<?> composer, final long timeLimitMillis) {
 		mServices = services;
 		mMgdScript = mgdScript;
 		mComposer = composer;
+		mTimeLimitMillis = timeLimitMillis;
+	}
+
+	/** @return how many abductions took longer than the time limit */
+	int getTimeouts() {
+		return mTimeouts;
 	}
 
 	/** @return the pc values with a step into {@code pc} */
@@ -97,15 +116,31 @@ final class TransitionAbducer {
 	}
 
 	/**
-	 * @return true if {@code term} is over integers, reals and Booleans only, the theory abduction is for
+	 * @return true if every subterm of {@code term} is an integer, a real, a bit-vector or a Boolean, the sorts
+	 *         abduction is for
 	 */
-	static boolean isArithmetic(final Term term) {
-		for (final TermVariable tv : term.getFreeVars()) {
-			if (!SmtSortUtils.isNumericSort(tv.getSort()) && !SmtSortUtils.isBoolSort(tv.getSort())) {
-				return false;
-			}
+	static boolean isSupported(final Term term) {
+		return !new SubtermPropertyChecker(x -> !isSupportedSort(x.getSort())).isSatisfiedBySomeSubterm(term);
+	}
+
+	private static boolean isSupportedSort(final Sort sort) {
+		return SmtSortUtils.isNumericSort(sort) || SmtSortUtils.isBitvecSort(sort) || SmtSortUtils.isBoolSort(sort);
+	}
+
+	/**
+	 * @return true if the step from {@code fromPc} to {@code toPc} is over supported sorts only ({@link #isSupported}),
+	 *         or if there is no such step
+	 */
+	boolean supports(final int fromPc, final int toPc) {
+		final List<Integer> key = List.of(fromPc, toPc);
+		final Boolean known = mSupported.get(key);
+		if (known != null) {
+			return known;
 		}
-		return true;
+		final UnmodifiableTransFormula tf = mComposer.between(fromPc, toPc);
+		final boolean result = tf == null || isSupported(tf.getFormula());
+		mSupported.put(key, result);
+		return result;
 	}
 
 	/**
@@ -132,9 +167,9 @@ final class TransitionAbducer {
 	 * @return all abducts, the strongest first; empty if there is no step or no abduct
 	 */
 	List<Term> abduce(final int fromPc, final int toPc, final Term context, final Term goal) {
-		if (!isArithmetic(goal) || !isArithmetic(context)) {
-			throw new IllegalArgumentException("abduction is for integers and reals only, not for " + goal
-					+ " in the context " + context);
+		if (!isSupported(goal) || !isSupported(context) || !supports(fromPc, toPc)) {
+			throw new IllegalArgumentException("abduction is for integers, reals and bit-vectors only, not for " + goal
+					+ " in the context " + context + " after the step from " + fromPc + " to " + toPc);
 		}
 		final Step step = step(fromPc, toPc);
 		if (step == null) {
@@ -146,8 +181,21 @@ final class TransitionAbducer {
 		forbidden.addAll(step.aux());
 		final List<Term> abducts = new ArrayList<>();
 		final SubtermPropertyChecker mentionsOld = new SubtermPropertyChecker(step.oldConstants()::contains);
-		for (final Term abduct : new AbductEnumerator(mServices, mMgdScript).enumerate(context, conclusion,
-				forbidden)) {
+		final IProgressMonitorService monitor = mServices.getProgressMonitorService();
+		final IUltimateServiceProvider limited =
+				monitor.registerChildTimer(mServices, monitor.getChildTimer(mTimeLimitMillis));
+		final List<Term> enumerated;
+		try {
+			enumerated = new AbductEnumerator(limited, mMgdScript).enumerate(context, conclusion, forbidden);
+		} catch (final ToolchainCanceledException e) {
+			if (!monitor.continueProcessing()) {
+				// Not the time limit of this abduction, but of the whole analysis.
+				throw e;
+			}
+			mTimeouts++;
+			return List.of();
+		}
+		for (final Term abduct : enumerated) {
 			// The value of an old variable at the start of a step is no part of the state at a pc value.
 			if (!mentionsOld.isSatisfiedBySomeSubterm(abduct)) {
 				abducts.add(abduct);

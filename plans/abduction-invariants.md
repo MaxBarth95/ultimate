@@ -214,3 +214,31 @@ Called by the supplier, owns the budgets and the memo tables, and keeps statisti
 - **Benchmark**: the reduced SV-Benchmarks definition (commits c425bfe605 / 70bbe48191), on vs. off. Compare the
   solved count and CPU time with the `compare-benchmark-logs` skill. Watch for supplier time going into QE when
   abducts are rarely proven.
+
+## Decision 2026-12-12: bit-vectors, Houdini first, time limit per abduction
+
+Benchmark `results.2026-12-12_20-29-13` (abduction vs. hudini-no-abduction): 11,538 vs. 11,653 correct, 68 tasks
+gained and 183 lost. In 78% of the Bitvector toolchains (10% without abduction) and 46% of the Int toolchains (19%
+without), the supplier never finished its first round. Thread dumps of two reproduced stalls
+(`hardness_wrappers_wrapper_a_file-1`, Bitvector; `eca-rers2012/Problem03_label54`, Int) show both in the first
+quantifier elimination of an abduction query, not in the maximum universal subset:
+- Bitvector: `QuantifierPusher` simplified with `SIMPLIFY_DDA` against the whole bit-vector step. Each check was a
+  solver call of 7–8 s, on terms of DAG size 1–2. The step was never checked for its theory: only the goal and the
+  context were.
+- Int: `eliminateLight`'s context simplification (PolyPac) on the step of a loop with hundreds of branches,
+  CPU-bound for minutes.
+
+The user's decisions:
+- **Bit-vectors directly**, with no BV→Int translation. `TransitionAbducer.isSupported`/`supports(from, to)` allow
+  Int, Real, BitVec and Bool in the goal, the context and the step. A bit-vector equality is split unsigned and
+  signed.
+- **Houdini first, on the same thread.** `CandidateStrengthener` is a work list. `process()` checks the interpolants
+  first, then abduces one query at a time. It yields to new messages and to the probation watch, and stops at the
+  first new candidates.
+- **Exact rewrites** in `AbductEnumerator`:
+  - premise conjuncts without a forbidden variable stay outside of the ∀;
+  - the elimination simplifies with `POLY_PAC`, without solver calls. The solutions are still simplified with
+    `SIMPLIFY_DDA` against the small premise.
+- **A time limit per abduction query**: preference "Time limit per abduction of invariant candidates (ms)", default
+  5000, a child timer. A query that runs out of time has no abducts; the global timeout still propagates. This is the
+  one exception to the no-budget rule above, taken because of the evidence that single eliminations do not end.

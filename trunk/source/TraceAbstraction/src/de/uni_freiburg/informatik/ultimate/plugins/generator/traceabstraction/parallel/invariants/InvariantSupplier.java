@@ -145,8 +145,10 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	 * @param maxDepth
 	 *            how many abductions away from a conjunct of an interpolant a candidate may be; the bound that makes the
 	 *            strengthening end
+	 * @param timeLimitMillis
+	 *            how long one abduction may take; quantifier elimination does not always end in reasonable time
 	 */
-	public record Abduction(int maxDepth) {
+	public record Abduction(int maxDepth, long timeLimitMillis) {
 	}
 
 	private record Candidate(IcfgLocation location, Term term) {
@@ -194,6 +196,10 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	private final Abduction mAbduction;
 	// Created with mChecker if abduction is enabled and the program is linear, null otherwise.
 	private CandidateStrengthener mStrengthener;
+	// When the queries of k-induction were watched last, see mustYield
+	private long mLastWatchNanos = System.nanoTime();
+	// The statistics of the abduction last logged, to log only what changed
+	private String mLoggedAbductionStatistics;
 	private int mNextGuessId;
 	// Version i: the conjuncts published per location after the i-th publication; version 0 is empty.
 	private final List<Map<IcfgLocation, Set<Term>>> mVersions = new ArrayList<>(List.of(Map.of()));
@@ -316,7 +322,13 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			}
 			while (true) {
 				final List<InvariantMessage> batch = new ArrayList<>();
-				if (mProbation == null && !awaitsSystemForAbduction()) {
+				if (mStrengthener != null && mStrengthener.hasWork()) {
+					// Abduction is queued: it goes on at once, after what waits in the inbox.
+					final InvariantMessage first = mInbox.poll();
+					if (first != null) {
+						batch.add(first);
+					}
+				} else if (mProbation == null && !awaitsSystemForAbduction()) {
 					batch.add(mInbox.take());
 				} else {
 					// Wakes up now and then without a message, to watch the queries of k-induction, or to start the
@@ -335,10 +347,10 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 				final boolean seed = awaitsSystemForAbduction() && mBuiltSystem.isDone()
 						&& !mBuiltSystem.isCompletedExceptionally();
 				if (seed) {
-					// Creates the strengthener, whose first call abduces for the steps into the error.
+					// Creates the strengthener, which queues the abductions for the steps into the error.
 					getChecker();
 				}
-				if (!batch.isEmpty() || seed) {
+				if (!batch.isEmpty() || seed || mStrengthener != null && mStrengthener.hasWork()) {
 					process(batch);
 				}
 				if (mProbation != null) {
@@ -397,6 +409,13 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 				mInbox.drainTo(batch, PENDING_BATCH_SIZE);
 				process(batch);
 			}
+			while (mStrengthener != null && mStrengthener.hasWork()) {
+				if (mStopped || !mServices.getProgressMonitorService().continueProcessing()) {
+					mLogger.info("InvariantSupplier: stopping, the time is up, abduction left unfinished");
+					return;
+				}
+				process(List.of());
+			}
 			mLogger.info("InvariantSupplier: processed every message");
 		} catch (final ToolchainCanceledException e) {
 			mLogger.info("InvariantSupplier: stopping, " + e.getMessage());
@@ -445,14 +464,42 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			// No interpolant arrived yet, so there is nothing to check and nothing was rejected.
 			return;
 		}
-		int checked = 0;
-		int proven = 0;
-		boolean strengthened = false;
-		Map<IcfgLocation, Set<Term>> round = candidates;
-		if (mStrengthener != null) {
-			// The steps into the error, for what is known now; nothing if that was done before.
-			addAll(round, mStrengthener.strengthen(Collections.emptyMap(), known()));
+		final int[] checkedAndProven = new int[2];
+		// Houdini first: the interpolants, and what they make inductive in the retry pool.
+		houdini(candidates, changed, checkedAndProven);
+		// Then abduction, while nothing else waits; what it does not get to stays queued for the next call.
+		final boolean abduced = mStrengthener != null && mStrengthener.hasWork() && !mustYield();
+		if (abduced) {
+			do {
+				houdini(mStrengthener.next(known(), this::mustYield), changed, checkedAndProven);
+			} while (mStrengthener.hasWork() && !mustYield());
 		}
+		if (sequences > 0 || checkedAndProven[0] > 0) {
+			mLogger.info("InvariantSupplier: %d interpolant sequence(s), %d candidate check(s), %d proven, "
+					+ "%d waiting for a retry", sequences, checkedAndProven[0], checkedAndProven[1], mRetryPool.size());
+		}
+		if (abduced && !mStrengthener.hasWork()) {
+			final String statistics = mStrengthener.getStatistics();
+			if (!statistics.equals(mLoggedAbductionStatistics)) {
+				mLoggedAbductionStatistics = statistics;
+				mLogger.info("InvariantSupplier: abduction done for now, so far %s", statistics);
+			}
+		}
+		publish(changed);
+		offerWitnessCandidates();
+	}
+
+	/**
+	 * Checks {@code candidates} with Houdini, and again with the retry pool whenever something new was proven, until
+	 * nothing new is proven. Publishes what is proven at once, since the next round may not end before the solver is
+	 * destroyed, see {@link #processPending}, and hands what is rejected to the strengthener.
+	 *
+	 * @param checkedAndProven
+	 *            gets the number of candidate checks and of proven candidates added
+	 */
+	private void houdini(final Map<IcfgLocation, Set<Term>> candidates, final Set<IcfgLocation> changed,
+			final int[] checkedAndProven) {
+		Map<IcfgLocation, Set<Term>> round = candidates;
 		while (true) {
 			if (mKnownGrew) {
 				mKnownGrew = false;
@@ -460,39 +507,34 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			}
 			final int size = count(round);
 			if (size == 0) {
-				break;
+				return;
 			}
-			checked += size;
+			checkedAndProven[0] += size;
 			final Map<IcfgLocation, Set<Term>> rejected = new LinkedHashMap<>();
 			final int newlyProven = checkAndRemember(round, changed, rejected);
-			proven += newlyProven;
+			checkedAndProven[1] += newlyProven;
 			if (newlyProven > 0) {
-				// Published at once: the next round may not end before the solver is destroyed, see processPending.
 				publish(changed);
 				changed.clear();
 				offerWitnessCandidates();
 			}
-			// What was just proven may be what a rejected candidate was missing (the retry pool, at the top), and an
-			// abduct what it is missing (the strengthener). This ends, since the strengthener does every abduction at
-			// most once and the candidates it proposes are finite.
+			if (mStrengthener != null) {
+				mStrengthener.rejected(rejected);
+			}
+			if (newlyProven == 0) {
+				return;
+			}
 			round = new LinkedHashMap<>();
-			if (mStrengthener != null && (newlyProven > 0 || !rejected.isEmpty())) {
-				strengthened = true;
-				round = mStrengthener.strengthen(rejected, known());
-			}
-			if (newlyProven == 0 && round.isEmpty()) {
-				break;
-			}
 		}
-		if (sequences > 0 || checked > 0) {
-			mLogger.info("InvariantSupplier: %d interpolant sequence(s), %d candidate check(s), %d proven, "
-					+ "%d waiting for a retry", sequences, checked, proven, mRetryPool.size());
-		}
-		if (mStrengthener != null && strengthened) {
-			mLogger.info("InvariantSupplier: abduction so far, %s", mStrengthener.getStatistics());
-		}
-		publish(changed);
-		offerWitnessCandidates();
+	}
+
+	/**
+	 * @return true if abduction must give way: a message waits, or the queries of k-induction are due to be watched.
+	 *         A point at which to switch tasks, not a limit: the abduction goes on in the next call of process.
+	 */
+	private boolean mustYield() {
+		return !mInbox.isEmpty()
+				|| mProbation != null && System.nanoTime() - mLastWatchNanos >= WATCH_INTERVAL_MILLIS * 1_000_000;
 	}
 
 	/**
@@ -664,6 +706,7 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	// ------------------------------------------------------------------------------------------------------------
 
 	private void watch() {
+		mLastWatchNanos = System.nanoTime();
 		final List<InvariantSubscription> subscriptions;
 		synchronized (mSubscriptions) {
 			subscriptions = new ArrayList<>(mSubscriptions);
@@ -771,7 +814,8 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			mChecker = new InductivenessChecker(mLogger, mScript, system);
 			if (mAbduction != null && !mNonlinear) {
 				final TransitionAbducer abducer =
-						new TransitionAbducer(mServices, mScript, system.stepComposer(mServices, mLogger, mScript));
+						new TransitionAbducer(mServices, mScript, system.stepComposer(mServices, mLogger, mScript),
+								mAbduction.timeLimitMillis());
 				mStrengthener = new CandidateStrengthener(mLogger, mScript.getScript(), mChecker, abducer,
 						mAbduction.maxDepth());
 				mLogger.info("InvariantSupplier: abductive strengthening of candidates is on");

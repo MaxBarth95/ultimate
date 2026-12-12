@@ -39,6 +39,9 @@ import de.uni_freiburg.informatik.ultimate.logic.Term;
  * Weakens a candidate equality {@code a = b} over integers or reals into the two inequalities {@code a <= b} and
  * {@code a >= b}. Houdini can only keep or drop a candidate as a whole; split, it may keep the half that is inductive,
  * e.g. the bound {@code i <= n} of a loop whose interpolant said {@code i = n} at its exit.
+ * <p>
+ * An equality of bit-vectors is split both ways, unsigned and signed, since the signedness of the program's variables
+ * is not known here; Houdini keeps whichever halves hold.
  *
  * @author Max Barth (max.barth@lmu.de)
  */
@@ -49,7 +52,8 @@ final class EqualitySplitter {
 	}
 
 	/**
-	 * @return the two inequalities, or an empty list if {@code candidate} is no equality of two integer or real terms
+	 * @return the inequalities, or an empty list if {@code candidate} is no equality of two integer, real or bit-vector
+	 *         terms
 	 */
 	static List<Term> split(final Script script, final Term candidate) {
 		if (!(candidate instanceof final ApplicationTerm application)
@@ -58,9 +62,13 @@ final class EqualitySplitter {
 		}
 		final Term lhs = application.getParameters()[0];
 		final Term rhs = application.getParameters()[1];
-		if (!SmtSortUtils.isNumericSort(lhs.getSort())) {
-			return List.of();
+		if (SmtSortUtils.isNumericSort(lhs.getSort())) {
+			return List.of(SmtUtils.leq(script, lhs, rhs), SmtUtils.geq(script, lhs, rhs));
 		}
-		return List.of(SmtUtils.leq(script, lhs, rhs), SmtUtils.geq(script, lhs, rhs));
+		if (SmtSortUtils.isBitvecSort(lhs.getSort())) {
+			return List.of(SmtUtils.bvule(script, lhs, rhs), SmtUtils.bvuge(script, lhs, rhs),
+					SmtUtils.bvsle(script, lhs, rhs), SmtUtils.bvsge(script, lhs, rhs));
+		}
+		return List.of();
 	}
 }

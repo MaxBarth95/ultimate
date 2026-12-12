@@ -1408,7 +1408,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		if (!pref.useInvariantAbduction()) {
 			return null;
 		}
-		return new InvariantSupplier.Abduction(ABDUCTION_MAX_DEPTH);
+		return new InvariantSupplier.Abduction(ABDUCTION_MAX_DEPTH, pref.getAbductionTimeLimit());
 	}
 
 	/**
