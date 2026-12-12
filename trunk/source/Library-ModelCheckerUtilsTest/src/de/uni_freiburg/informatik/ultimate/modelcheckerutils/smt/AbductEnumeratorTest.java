@@ -40,12 +40,14 @@ import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceP
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.HistoryRecordingScript;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.CommuhashNormalFormTransformer;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.abduction.AbductEnumerator;
 import de.uni_freiburg.informatik.ultimate.logic.Logics;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
 import de.uni_freiburg.informatik.ultimate.logic.Script.LBool;
+import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 import de.uni_freiburg.informatik.ultimate.smtsolver.external.TermParseUtils;
@@ -113,6 +115,48 @@ public class AbductEnumeratorTest {
 		assertEquivalent(premise, parse("(>= (+ x y) 0)", "(x Int)", "(y Int)"), result.get(1));
 	}
 
+	/**
+	 * The example of Dillig et al. over bit-vectors, unsigned. Bit-vectors are bounded, so first come solutions over
+	 * one variable (y = 255, x = 0), and last the weakest one, y >= x.
+	 */
+	@Test
+	public void holaExampleBitvector() {
+		final Term premise = parse("(bvuge x n)", "(x (_ BitVec 8))", "(n (_ BitVec 8))");
+		final Term conclusion = parse("(bvuge y n)", "(y (_ BitVec 8))", "(n (_ BitVec 8))");
+		final List<Term> result = new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion,
+				Set.of(mScript.variable("n", bitvector8())));
+		Assert.assertTrue(result.size() >= 2);
+		for (final Term stronger : result.subList(0, result.size() - 1)) {
+			Assert.assertEquals("over one variable: " + stronger, 1, stronger.getFreeVars().length);
+		}
+		assertEquivalent(parse("true"), parse("(bvuge y x)", "(x (_ BitVec 8))", "(y (_ BitVec 8))"),
+				result.get(result.size() - 1));
+	}
+
+	/** The precondition of a bit-vector assignment, whose value after it is forbidden. */
+	@Test
+	public void transitionPreconditionBitvector() {
+		final Term premise = parse("(= x1 (bvadd x0 y0))", "(x0 (_ BitVec 8))", "(y0 (_ BitVec 8))",
+				"(x1 (_ BitVec 8))");
+		final Term conclusion = parse("(bvuge x1 (_ bv5 8))", "(x1 (_ BitVec 8))");
+		final List<Term> result = new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion,
+				Set.of(mScript.variable("x1", bitvector8())));
+		Assert.assertFalse(result.isEmpty());
+		assertEquivalent(parse("true"), parse("(bvuge (bvadd x0 y0) (_ bv5 8))", "(x0 (_ BitVec 8))",
+				"(y0 (_ BitVec 8))"), result.get(0));
+	}
+
+	/** A conjunct of the premise without a forbidden variable stays outside of the quantifier, with the same result. */
+	@Test
+	public void premiseOutsideOfQuantifier() {
+		final Term premise = parse("(and (>= x 0) (= x1 (+ x y)))", "(x Int)", "(y Int)", "(x1 Int)");
+		final Term conclusion = parse("(>= x1 0)", "(x1 Int)");
+		final List<Term> result =
+				new AbductEnumerator(mServices, mMgdScript).enumerate(premise, conclusion, Set.of(variable("x1")));
+		Assert.assertFalse(result.isEmpty());
+		assertEquivalent(parse("(>= x 0)", "(x Int)"), parse("(>= y 0)", "(y Int)"), result.get(0));
+	}
+
 	@Test
 	public void noSolution() {
 		final Term premise = parse("false");
@@ -131,6 +175,10 @@ public class AbductEnumeratorTest {
 
 	private TermVariable variable(final String name) {
 		return mScript.variable(name, mScript.sort("Int"));
+	}
+
+	private Sort bitvector8() {
+		return SmtSortUtils.getBitvectorSort(mScript, 8);
 	}
 
 	private Term parse(final String syntax, final String... declarations) {

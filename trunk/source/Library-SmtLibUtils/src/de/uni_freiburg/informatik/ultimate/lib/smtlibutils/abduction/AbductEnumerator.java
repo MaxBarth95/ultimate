@@ -28,6 +28,7 @@
 package de.uni_freiburg.informatik.ultimate.lib.smtlibutils.abduction;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.function.ToIntFunction;
@@ -67,7 +68,11 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  */
 public final class AbductEnumerator {
 
+	// Simplification of the solutions, with the premise as context: asks the solver, on small terms.
 	private static final SimplificationTechnique SIMPLIFICATION_TECHNIQUE = SimplificationTechnique.SIMPLIFY_DDA;
+	// Simplification within quantifier elimination: without the solver, since its contexts are the whole premise and
+	// conclusion, e.g. a transition with many branches, where each solver call may take seconds.
+	private static final SimplificationTechnique ELIMINATION_SIMPLIFICATION = SimplificationTechnique.POLY_PAC;
 
 	private final IUltimateServiceProvider mServices;
 	private final ManagedScript mMgdScript;
@@ -109,8 +114,7 @@ public final class AbductEnumerator {
 	public List<Term> enumerate(final Term premise, final Term conclusion, final Set<TermVariable> forbidden) {
 		final Script script = mMgdScript.getScript();
 		final List<Term> result = new ArrayList<>();
-		final Term phi = eliminate(SmtUtils.quantifier(script, QuantifiedFormula.FORALL, forbidden,
-				SmtUtils.implies(script, premise, conclusion)));
+		final Term phi = universalClosure(premise, conclusion, forbidden);
 		if (!QuantifierUtils.isQuantifierFree(phi)) {
 			return result;
 		}
@@ -121,7 +125,8 @@ public final class AbductEnumerator {
 				break;
 			}
 			final MaximumUniversalSetComputation mus =
-					new MaximumUniversalSetComputation(mServices, mMgdScript, phi, context, mCost);
+					new MaximumUniversalSetComputation(mServices, mMgdScript, phi, context, mCost,
+							ELIMINATION_SIMPLIFICATION);
 			final Term universal = mus.getQuantifiedFormula();
 			// Nothing is eliminated: this is phi itself, and there is no weaker solution.
 			final boolean weakest = mus.getVariables().isEmpty();
@@ -143,9 +148,28 @@ public final class AbductEnumerator {
 		return result;
 	}
 
-	private Term eliminate(final Term quantified) {
-		final Term normalized = CommuhashNormalFormTransformer.apply(mMgdScript.getScript(), quantified);
-		return PartialQuantifierElimination.eliminate(mServices, mMgdScript, normalized, SIMPLIFICATION_TECHNIQUE);
+	/**
+	 * φ = ∀forbidden. (premise ⇒ conclusion), with the quantifier eliminated as far as possible. The conjuncts of the
+	 * premise without a forbidden variable stay outside of the quantifier, which is equivalent: ∀V. (a ∧ b ⇒ c) is
+	 * a ⇒ ∀V. (b ⇒ c) if V does not occur in a. So the elimination only sees what it has to eliminate in.
+	 */
+	private Term universalClosure(final Term premise, final Term conclusion, final Set<TermVariable> forbidden) {
+		final Script script = mMgdScript.getScript();
+		final List<Term> outside = new ArrayList<>();
+		final List<Term> inside = new ArrayList<>();
+		for (final Term conjunct : SmtUtils.getConjuncts(premise)) {
+			if (Arrays.stream(conjunct.getFreeVars()).anyMatch(forbidden::contains)) {
+				inside.add(conjunct);
+			} else {
+				outside.add(conjunct);
+			}
+		}
+		final Term quantified = SmtUtils.quantifier(script, QuantifiedFormula.FORALL, forbidden,
+				SmtUtils.implies(script, SmtUtils.and(script, inside), conclusion));
+		final Term normalized = CommuhashNormalFormTransformer.apply(script, quantified);
+		final Term eliminated =
+				PartialQuantifierElimination.eliminate(mServices, mMgdScript, normalized, ELIMINATION_SIMPLIFICATION);
+		return SmtUtils.implies(script, SmtUtils.and(script, outside), eliminated);
 	}
 
 	private void checkCanceled() {

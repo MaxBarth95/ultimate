@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
+import de.uni_freiburg.informatik.ultimate.core.lib.exceptions.ToolchainCanceledException;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
@@ -60,6 +61,7 @@ public class MaximumUniversalSetComputation {
 
 	private final ToIntFunction<TermVariable> mCost;
 	private final Term mContext;
+	private final SimplificationTechnique mSimplificationTechnique;
 
 	private Set<TermVariable> mUniversalSet;
 	private Term mQuantifiedUniversalFormula;
@@ -83,6 +85,20 @@ public class MaximumUniversalSetComputation {
 	 */
 	public MaximumUniversalSetComputation(final IUltimateServiceProvider services, final ManagedScript mgdScript,
 			final Term phi, final Term context, final ToIntFunction<TermVariable> cost) {
+		this(services, mgdScript, phi, context, cost, SimplificationTechnique.SIMPLIFY_DDA);
+	}
+
+	/**
+	 * As {@link #MaximumUniversalSetComputation(IUltimateServiceProvider, ManagedScript, Term, Term, ToIntFunction)},
+	 * with the simplification technique of the quantifier elimination.
+	 *
+	 * @throws ToolchainCanceledException
+	 *             if the progress monitor of the services says stop
+	 */
+	public MaximumUniversalSetComputation(final IUltimateServiceProvider services, final ManagedScript mgdScript,
+			final Term phi, final Term context, final ToIntFunction<TermVariable> cost,
+			final SimplificationTechnique simplificationTechnique) {
+		mSimplificationTechnique = simplificationTechnique;
 		mServices = services;
 		mLogger = services.getLoggingService().getLogger(MaximumUniversalSetComputation.class);
 		mMgdScript = mgdScript;
@@ -124,6 +140,10 @@ public class MaximumUniversalSetComputation {
 
 	private void computeMUS(final Term phi, final TermVariable[] variables, final int minVar, final int varCost,
 			int lowerBound) {
+		if (!mServices.getProgressMonitorService().continueProcessing()) {
+			throw new ToolchainCanceledException(MaximumUniversalSetComputation.class,
+					"computing a maximum universal set of " + variables.length + " variables");
+		}
 		if (minVar >= variables.length || varCost <= lowerBound) {
 			// No more variables, or bound cannot be improved.
 			mUniversalSet = new HashSet<>();
@@ -180,6 +200,6 @@ public class MaximumUniversalSetComputation {
 		final Term letFree = new FormulaUnLet().transform(phi);
 		return PartialQuantifierElimination.eliminate(mServices, mMgdScript,
 				SmtUtils.quantifier(mMgdScript.getScript(), QuantifiedFormula.FORALL, Set.of(x), letFree),
-				SimplificationTechnique.SIMPLIFY_DDA);
+				mSimplificationTechnique);
 	}
 }
