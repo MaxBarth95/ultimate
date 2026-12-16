@@ -27,6 +27,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -96,6 +97,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pa
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.WorkerThreadResult.WorkerType;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.IInvariantSink;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantBacktranslation;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSubscription;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSupplier;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.KInductionWorkerThread;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.LiveLetterPublisher;
@@ -152,6 +154,8 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	// Tells the k-induction workers which letters the abstraction still uses, so that they shrink their transition
 	// systems. Null unless enabled and there is a k-induction worker and a TA worker that refines the abstraction.
 	private LiveLetterPublisher<L> mLiveLetterPublisher;
+	// The invariant supplier's subscriptions of the k-induction workers, see stopInvariantSupplierAfterStepCases()
+	private final List<InvariantSubscription> mKInductionSubscriptions = new ArrayList<>();
 	private ExecutorService mInvariantExec;
 	// Runs the value analysis worker, outside the worker pool and the thread limit: it can only refute the program
 	// (or end with UNKNOWN), so it must not take a slot from the workers that decide it. Null unless enabled.
@@ -331,6 +335,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 
 		for (mIteration = 1; mIteration <= mPref.maxIterations(); mIteration++) {
 			abortIfTimeout();
+			stopInvariantSupplierAfterStepCases();
 			boolean abstractionWasRefined = false;
 			mLogger.info(String.format("=== Iteration %s ===", getIteration()));
 
@@ -706,6 +711,25 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		mLogger.info("Main: stopped the invariant supplier, %s", reason);
 	}
 
+	private InvariantSubscription subscribeKInduction(final ManagedScript script) {
+		final InvariantSubscription subscription = mInvariantSupplier.subscribe(script);
+		mKInductionSubscriptions.add(subscription);
+		return subscription;
+	}
+
+	/**
+	 * Stops the invariant supplier once every k-induction worker only does bounded model checking, which takes no
+	 * invariants, see {@code BmcSchedule}. Looked at whenever the main thread wakes up, so the supplier may run a
+	 * little longer than needed.
+	 */
+	private void stopInvariantSupplierAfterStepCases() {
+		if (mKInductionSubscriptions.isEmpty() || mKInductionSubscriptions.size() < mNumKInductionWorkers
+				|| !mKInductionSubscriptions.stream().allMatch(InvariantSubscription::areStepCasesOver)) {
+			return;
+		}
+		stopInvariantSupplier("every k-induction worker only does bounded model checking");
+	}
+
 	/**
 	 * No TA worker is left, so the abstraction will never be refined again and the invariant supplier gets no more
 	 * interpolants. Both go, so that k-induction, which runs on, gets the memory they held. The abstraction becomes an
@@ -1034,7 +1058,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 					predicateFactoryInterpolantAutomata, stateFactoryForRefinement, computeProof, this,
 					mWorkerResultQueue, mWorkerTaskQueue, transferUtils,
 					mInvariantSupplier == null ? IInvariantSupplier.none()
-							: mInvariantSupplier.subscribe(freshToolKit.getManagedScript()),
+							: subscribeKInduction(freshToolKit.getManagedScript()),
 					mLiveLetterPublisher);
 		case TA:
 			return new CegarNwaWorkerThread<>(mLogger, mPref, id, mResultBuilder, iterationServices, freshToolKit,

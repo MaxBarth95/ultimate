@@ -138,6 +138,11 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  * feasible error path, a proof for it is a proof for the program. Its invariants need not hold on the whole program,
  * though, so the invariants of a correctness witness are always checked on the whole system, see
  * {@link #computeWitnessInvariants}.
+ * <p>
+ * <b>Bounded model checking.</b> With a {@link BmcSchedule}, the step case is only asked up to some {@code k}; after
+ * that, k-induction asks just the base case and the forward condition, one more step at a time, and stops taking
+ * invariants. A shrink then keeps the steps already in the solver and leaves the edges out of the new ones only, which
+ * is sound and complete as well, see {@link BmcSchedule}.
  *
  * @param <LETTER>
  *            letter type
@@ -189,6 +194,10 @@ public class KInduction<LETTER extends IAction, STATE> {
 	private TransitionSystemShrinker<LETTER, STATE> mShrinker;
 	// How often the transition system has lost edges, which makes the guard names of each new query unique
 	private int mNumShrinks;
+	// From which k on only the base case and the forward condition are asked
+	private final BmcSchedule mBmc;
+	// The injected invariants when the step cases ended, candidates for a correctness witness, null before
+	private Map<Integer, Invariant> mInvariantsBeforeBmc;
 
 	// Shared indexed-constant cache, reused across every push/pop-bracketed SAT query this instance ever issues -
 	// safe because scopes are always cleanly popped between queries.
@@ -275,6 +284,27 @@ public class KInduction<LETTER extends IAction, STATE> {
 			final PcTransitionSystemFactory.Result<STATE> encoding,
 			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
 			final boolean waypointsFromModel, final ILiveLetters<LETTER> liveLetters) throws AutomataLibraryException {
+		this(services, logger, csToolkit, abstraction, encoding, invariantSupplier, restartSolverAfterInterrupt,
+				waypointsFromModel, liveLetters, BmcSchedule.never());
+	}
+
+	/**
+	 * Runs k-induction on {@code abstraction}, on a transition system that shrinks with what {@code liveLetters} says,
+	 * with step cases only up to where {@code bmc} says, see the class javadoc.
+	 *
+	 * @param liveLetters
+	 *            see
+	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean, ILiveLetters)}
+	 * @param bmc
+	 *            up to which k the step case is asked
+	 */
+	public KInduction(final IUltimateServiceProvider services, final ILogger logger, final CfgSmtToolkit csToolkit,
+			final INestedWordAutomaton<LETTER, STATE> abstraction,
+			final PcTransitionSystemFactory.Result<STATE> encoding,
+			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
+			final boolean waypointsFromModel, final ILiveLetters<LETTER> liveLetters, final BmcSchedule bmc)
+			throws AutomataLibraryException {
+		mBmc = bmc;
 		mLiveLetters = liveLetters;
 		mAbstraction = abstraction;
 		mCsToolkit = csToolkit;
@@ -399,9 +429,17 @@ public class KInduction<LETTER extends IAction, STATE> {
 				throw new ToolchainCanceledException(getClass(), "k-induction at k=" + k);
 			}
 			shrink(k);
-			// The supplier may have learned more since the last k; asking never waits.
-			collectInvariants();
-			final LBool base = answer(Kind.BASE, k);
+			final boolean bmc = mBmc.isBmc(k);
+			if (mBmc.startsAt(k)) {
+				startBmc(k);
+			}
+			if (!bmc) {
+				// The supplier may have learned more since the last k; asking never waits.
+				collectInvariants();
+			}
+			final long baseStart = System.nanoTime();
+			final LBool base = bmc ? askBmcBase(k) : answer(Kind.BASE, k);
+			final long baseMillis = (System.nanoTime() - baseStart) / 1_000_000;
 			mLogger.info("KInduction: k=%d - base case: %s", k, base);
 			if (base == LBool.SAT) {
 				return Verdict.UNSAFE;
@@ -412,16 +450,27 @@ public class KInduction<LETTER extends IAction, STATE> {
 			}
 			if (k > 1) {
 				// Uses just the steps the base case of k declared, see KInductionQuery.prepareForward.
+				final long forwardStart = System.nanoTime();
 				final LBool forward = askForward(k - 1);
 				mLogger.info("KInduction: k=%d - forward condition: %s", k - 1, forward);
+				if (bmc) {
+					mLogger.info("KInduction: k=%d - BMC: base case %d ms, forward condition %d ms, DAG size sent so far "
+							+ "%d", k, baseMillis, (System.nanoTime() - forwardStart) / 1_000_000,
+							mQuery.getAssertedDagSize());
+				}
 				if (forward == LBool.UNSAT) {
 					mProvedK = k - 1;
 					mProofKind = ProofKind.FORWARD;
-					mProofInvariants = new LinkedHashMap<>(mInjectedInvariants);
+					// In bounded model checking nothing was assumed, but what was before is a good witness candidate.
+					mProofInvariants = new LinkedHashMap<>(bmc ? mInvariantsBeforeBmc : mInjectedInvariants);
 					return Verdict.SAFE;
 				}
 				// unknown proves nothing, but the forward condition only adds to plain k-induction: go on with the
 				// step case
+			}
+			if (bmc) {
+				// an unknown forward condition proves nothing either; the next base case may still find a violation
+				continue;
 			}
 			// The step case of k is larger than the base case of k, so check the deadline again.
 			if (!mServices.getProgressMonitorService().continueProcessing()) {
@@ -458,6 +507,15 @@ public class KInduction<LETTER extends IAction, STATE> {
 		if (mShrinker == null || !mShrinker.update()) {
 			return;
 		}
+		if (mBmc.isBmc(k)) {
+			// The steps in the solver are those of larger systems, which bounded model checking may keep, see
+			// BmcSchedule: only the steps from now on leave the edges out.
+			mNumShrinks++;
+			mLogger.info("KInduction: k=%d - goes on with %d of %d edge(s) of the transition system (shrunk %d "
+					+ "time(s)), keeping the steps in the solver", k,
+					mSystem.getNumEdges() - mSystem.getNumDisabledEdges(), mSystem.getNumEdges(), mNumShrinks);
+			return;
+		}
 		mQuery.retire();
 		mNumShrinks++;
 		mQuery = new KInductionQuery<>(mSystem, mWorkerMgdScript, mKILock, mConstants, true, "_shrunk" + mNumShrinks);
@@ -468,6 +526,32 @@ public class KInduction<LETTER extends IAction, STATE> {
 	/** @return whether the transition system k-induction asked its last queries on has lost edges */
 	public boolean hasShrunk() {
 		return mShrinker != null && mShrinker.hasShrunk();
+	}
+
+	/**
+	 * Ends the step cases before {@code k}, the first k of bounded model checking: invariants change no answer of a
+	 * query from INIT, so they go, and the supplier is told it is no longer needed.
+	 */
+	private void startBmc(final int k) {
+		mLogger.info("KInduction: k=%d - no step case after k=%d, bounded model checking from now on, without the %d "
+				+ "injected invariant(s)", k, mBmc.getLastStepCaseK(), mInjectedInvariants.size());
+		mInvariantsBeforeBmc = new LinkedHashMap<>(mInjectedInvariants);
+		mInjectedInvariants.clear();
+		mInvariantSupplier.stepCasesOver();
+	}
+
+	/**
+	 * Asks the base case for {@code k} in bounded model checking. The invariant supplier is not told about it, so its
+	 * probation does not interrupt it; an interrupt meant for a query before is answered by asking again.
+	 */
+	private LBool askBmcBase(final int k) {
+		while (true) {
+			final LBool result = ask(Kind.BASE, k);
+			if (result != null) {
+				return result;
+			}
+			mLogger.info("KInduction: an interrupt hit the base case at k=%d, asking it again", k);
+		}
 	}
 
 	/**
@@ -623,7 +707,7 @@ public class KInduction<LETTER extends IAction, STATE> {
 		for (int j = 0; j < k && pcValues[j] != PcTransitionSystem.FINAL; j++) {
 			try {
 				chains.add(mSystem.getChainOfStep(j, pcValues[j], pcValues[j + 1], declared, mWorkerMgdScript,
-						term -> holdsInModel(script, term)));
+						term -> holdsInModel(script, term), mQuery.disabledEdgesOfBaseCaseStep(j, k)));
 			} catch (final ToolchainCanceledException e) {
 				throw e;
 			} catch (final RuntimeException e) {

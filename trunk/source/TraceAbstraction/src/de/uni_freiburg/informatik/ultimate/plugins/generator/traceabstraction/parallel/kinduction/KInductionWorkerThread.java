@@ -55,6 +55,7 @@ import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceP
 import de.uni_freiburg.informatik.ultimate.core.model.translation.IProgramExecution;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.StatementSequence;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.util.IcfgEdgeVisitor;
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.BmcSchedule;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.IInvariantSupplier;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.ILiveLetters;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInduction;
@@ -242,7 +243,7 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 				mPref.kInductionWaypointsFromModel() && !hasOverapproximation(mAbstraction, mLogger);
 		final KInduction<L, IPredicate> kInduction = new KInduction<>(mKInductionServices, mLogger, mCfgSmtToolkit,
 				mAbstraction, null, mInvariantSupplier, mPref.restartKInductionSolverAfterInterrupt(), waypointsFromModel,
-				mLiveLetters);
+				mLiveLetters, new BmcSchedule(mPref.kInductionLastStepCaseK()));
 		if (kInduction.wasUnkown()) {
 			// Not a crash: the encoding is fine, the query was just not decided. Retiring this worker leaves the
 			// other workers - and, if there are none, the main thread's UNKNOWN result - to speak for the program.

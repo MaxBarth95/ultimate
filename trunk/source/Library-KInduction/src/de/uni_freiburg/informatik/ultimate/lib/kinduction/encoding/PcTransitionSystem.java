@@ -827,9 +827,23 @@ public class PcTransitionSystem<STATE> {
 	 */
 	public List<STATE> getChainOfStep(final int idx, final int fromPc, final int toPc, final StepVars sv,
 			final ManagedScript mgdScript, final Predicate<Term> holdsInModel) {
+		return getChainOfStep(idx, fromPc, toPc, sv, mgdScript, holdsInModel, mDisabledEdges);
+	}
+
+	/**
+	 * Like {@link #getChainOfStep(int, int, int, StepVars, ManagedScript, Predicate)}, for a step that was built while
+	 * {@code disabledEdges} were left out, see {@link #getDisabledEdges()}. A query that keeps the steps it built
+	 * before the system was restricted further has steps of different restrictions, and the model of such a step may
+	 * take an edge that is left out by now.
+	 *
+	 * @param disabledEdges
+	 *            the edges the step left out
+	 */
+	public List<STATE> getChainOfStep(final int idx, final int fromPc, final int toPc, final StepVars sv,
+			final ManagedScript mgdScript, final Predicate<Term> holdsInModel, final BitSet disabledEdges) {
 		final StepVars declared = requireDeclared(sv);
 		final Encoding encoding = queryEncoding();
-		final boolean[] leadsToTarget = nodesThatLeadTo(toPc, encoding);
+		final boolean[] leadsToTarget = nodesThatLeadTo(toPc, encoding, disabledEdges);
 		final Set<DagNode> dead = new HashSet<>();
 		for (int position = 0; position < leadsToTarget.length; position++) {
 			if (!leadsToTarget[position]) {
@@ -840,7 +854,8 @@ public class PcTransitionSystem<STATE> {
 			if (source.mSourcePc != fromPc) {
 				continue;
 			}
-			final List<DagNode> chain = walkFrom(source, encoding, idx, toPc, declared, mgdScript, holdsInModel, dead);
+			final List<DagNode> chain =
+					walkFrom(source, encoding, idx, toPc, declared, mgdScript, holdsInModel, dead, disabledEdges);
 			if (chain != null) {
 				final List<STATE> states = new ArrayList<>(chain.size());
 				for (final DagNode node : chain) {
@@ -862,7 +877,7 @@ public class PcTransitionSystem<STATE> {
 	 *         {@link #encode} leaves out what leads only to pc values the step cannot end in, so that the constants of
 	 *         its edges do not exist.
 	 */
-	private boolean[] nodesThatLeadTo(final int toPc, final Encoding encoding) {
+	private boolean[] nodesThatLeadTo(final int toPc, final Encoding encoding, final BitSet disabledEdges) {
 		final boolean[] result = new boolean[mDagNodes.size()];
 		for (int position = mDagNodes.size() - 1; position >= 0; position--) {
 			final DagNode node = mDagNodes.get(position);
@@ -870,7 +885,7 @@ public class PcTransitionSystem<STATE> {
 				result[position] |= target.pc() == toPc;
 			}
 			for (final DagEdge edge : node.mOutgoing) {
-				result[position] |= !isDisabled(edge) && result[edge.mTarget.mPosition];
+				result[position] |= !isDisabled(edge, disabledEdges) && result[edge.mTarget.mPosition];
 			}
 		}
 		return result;
@@ -879,7 +894,7 @@ public class PcTransitionSystem<STATE> {
 	/** @return the nodes of a chain from {@code source} that ends in a target of {@code toPc}, or null */
 	private List<DagNode> walkFrom(final DagNode source, final Encoding encoding, final int idx, final int toPc,
 			final StepVars sv, final ManagedScript mgdScript, final Predicate<Term> holdsInModel,
-			final Set<DagNode> dead) {
+			final Set<DagNode> dead, final BitSet disabledEdges) {
 		if (dead.contains(source)) {
 			return null;
 		}
@@ -895,7 +910,7 @@ public class PcTransitionSystem<STATE> {
 				continue;
 			}
 			final DagEdge edge = edges.next();
-			if (isDisabled(edge) || dead.contains(edge.mTarget)
+			if (isDisabled(edge, disabledEdges) || dead.contains(edge.mTarget)
 					|| !holdsInModel.test(edgeGuard(edge, encoding, idx, sv, mgdScript))) {
 				continue;
 			}
@@ -971,7 +986,11 @@ public class PcTransitionSystem<STATE> {
 
 	/** @return whether {@code edge} is left out of the steps of a query, see {@link #restrictTo} */
 	private boolean isDisabled(final DagEdge edge) {
-		return edge.mFormulaIndex >= 0 && mDisabledEdges.get(edge.mFormulaIndex);
+		return isDisabled(edge, mDisabledEdges);
+	}
+
+	private static boolean isDisabled(final DagEdge edge, final BitSet disabledEdges) {
+		return edge.mFormulaIndex >= 0 && disabledEdges.get(edge.mFormulaIndex);
 	}
 
 	/**
@@ -1017,6 +1036,11 @@ public class PcTransitionSystem<STATE> {
 					+ mFormulas.size() + " edge(s)");
 		}
 		mDisabledEdges = (BitSet) disabledEdges.clone();
+	}
+
+	/** @return a copy of the edges {@link #restrictTo} leaves out now */
+	public BitSet getDisabledEdges() {
+		return (BitSet) mDisabledEdges.clone();
 	}
 
 	/** @return the number of edges {@link #restrictTo} leaves out */
