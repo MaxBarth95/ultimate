@@ -1,0 +1,163 @@
+# Strata Core frontend for Ultimate Automizer: implementation plan
+
+Status: **step 0 done** (this plan). Each later step ends with a commit and push, then waits for approval.
+
+## Context
+
+[Strata](https://github.com/strata-org/Strata) is a Lean-based platform for intermediate verification languages. Its
+Strata Core is a Boogie-like language (`.core.st`). Strata's own verifier, `strata verify`, checks each procedure alone,
+replaces calls by contracts and cuts loops at their invariants. Automizer does neither, so it can decide programs that
+Strata leaves `unknown`.
+
+Goal: Automizer accepts `.core.st` files and reports results on Strata source lines.
+
+A study preceded this plan:
+- Results: `ultimate-fork/strata-study/STUDY-RESULTS.md`, outside this repository.
+- Evidence: 116 Boogie probes run through Automizer, and their Strata twins run through `strata verify`.
+
+The study references below (S1, E3, U1 and so on) point to that document's section 5.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Architecture | A **Lean exporter** writes Boogie (`.bpl`). A **thin Ultimate source plugin** runs it and feeds the result into the usual Boogie toolchains |
+| Where the exporter lives | In this repository: `trunk/source/StrataToBoogie/`, a Lake package that depends on Strata |
+| Meaning to verify | **Execution semantics.** Every procedure with a body is checked, with its `requires` assumed (Ultimate's library mode). Calls enter the callee's body, and loops are iterated. `opaque` and bodyless callees are known only by their contract |
+| Calls | Ultimate's interprocedural analysis handles them natively, so the exporter does not inline. It only hides `opaque` bodies behind a contract-only declaration |
+| Scope, in this order | Minimal (`SimpleProc`, `LoopSimple`, `CFGSimple`), then a tested commit, then the core subset, then datatypes |
+| Base | `upstream/dev` at `bee4eecbde`; branch `strata-frontend` |
+| Pins | Strata `f4cb73261`, which Strata-CLI `0534f77` also pins; Lean `v4.35.0` |
+
+## Architecture
+
+```
+x.core.st ──► strataToBoogie (Lean) ──► x.bpl + x.bpl.map.json
+                 │ parse + type-check with Strata's own code
+                 │ selected Strata passes (precondElim, monomorphizeFunctions, ...)
+                 └ exit 0 ok · 1 user error · 3 internal · 4 unsupported (JSON diagnostics on stdout)
+
+StrataCoreSource (Ultimate ISource, files *.core.st)
+  1. runs the exporter (MonitoredProcess; path is a preference, default: strataToBoogie on PATH)
+  2. parses x.bpl with BoogiePLParser's exported parser → Boogie Unit (Check annotations added by that parser)
+  3. replaces each node's location with the Strata range, using the .map.json (bpl line → .core.st range)
+  4. maps exporter errors to SyntaxErrorResult / TypeErrorResult / UnsupportedSyntaxResult at Strata positions
+  5. returns the Unit, so AutomizerBpl.xml and the other Boogie toolchains work unchanged
+```
+
+**Why a source map.** Ultimate's Boogie grammar allows attributes on `assert`, `assume`, `call` and labels, but not on
+assignments, `havoc`, `requires`, `ensures` or `invariant`. The exporter therefore writes each statement and each spec
+clause on its own line. A side file maps `.bpl` lines to Strata ranges.
+
+## Translation rules
+
+Each rule exists to avoid a pitfall the study found. Rules are added step by step; anything not yet supported is
+rejected with exit code 4 and a Strata position.
+
+| Strata Core | Boogie emitted | Pitfall avoided |
+|---|---|---|
+| `procedure P(x, inout y, out z)` with a body | `procedure P(x, y$in) returns (y, z)`; the body starts with `y := y$in`. `old y` → `y$in` | No globals: avoids `old` on parameters (E3) and the `old(g)` bug in entry procedures (E3b) |
+| `call P(a, inout b, out c)` | `call b, c := P(a, b)` | |
+| `free requires F` of the callee | Kept on the callee, plus `assume F` in the caller before the call | Order of `free requires` and `requires` (U1) |
+| `opaque` procedure | Contract-only `procedure P`, used by callers, plus `procedure P$body` with the same contract and the body | Ultimate entering opaque bodies (S3) |
+| Bodyless procedure | Contract-only declaration | |
+| `lbl: { … }`, `exit lbl` | `goto lbl$exit_N`, with every label made unique. **Never `break`** | Ignored `break` labels (E1), repeated labels (E2) |
+| `var x : T;` without a value | All locals hoisted with unique names; `havoc x` where the declaration was | Value kept across iterations (S2), same name in sibling blocks (C5) |
+| `while` with invariants and `decreases` | `while` with `invariant`; `decreases m` becomes asserts (`m >= 0`, and a smaller value at the end of the body) | Checks without Boogie syntax (S4) |
+| `cfg` body | Labels and `goto`. `branch` becomes two targets with `assume c` / `assume !c`. A `loopInvariant` becomes an `assert` at the block start | |
+| `axiom`, `distinct` | Global axioms; `distinct` as pairwise `!=`. **Rejected** if declared after a procedure | Axiom scope (S1) |
+| `lemma L` | Procedure `lemma$L` asserting the formula, never an axiom | S6 |
+| `cover` | Rejected | S7 |
+| Function with a body, not recursive | Boogie function with a body | |
+| `rec function` | `{:inline false}` function plus a definitional axiom guarded by its `requires` | Contradictory axioms (S5), stack overflow (C2) |
+| Function `requires`, safe operators | Strata's `precondElim` pass, which turns them into asserts | S4, short-circuit guards (U3) |
+| `int.div`, `int.mod` | `/`, `%` (the same Euclidean SMT meaning) | |
+| `int.divT`, `int.modT` | `{:smtdefined}` functions with truncating semantics, `modT(a, 0) = a` | E5 |
+| `bvN.op` | Functions with **`{:builtin}`**, never `{:bvbuiltin}`; `sMod` → `bvsrem`; extract `hi` + 1 | U2, E4, extract upper bound |
+| `bvN.toUInt` | `{:builtin "bv2nat"}` | |
+| `toInt`, `as_bvN` | Rejected; no working conversion found in Ultimate | |
+| `Map K V`, `mapConst` | `[K]V`; `{:const_array}` function | |
+| Polymorphic functions | Strata's `monomorphizeFunctions`, called from Lean. Polymorphic procedures and parameterised types are rejected | C1 |
+| Datatypes (last step) | Abstract type plus constructor, tester and selector functions and axioms | C4 |
+| Lambdas, `have`, Sequence, Set, strings, regex, heap API, `spec separation` | Rejected | C4 |
+
+**Known semantic difference that stays.** Ultimate's maps are extensional. Strata's are not by default, but are with
+`--use-array-theory`.
+
+## Steps
+
+After each step: build, run the step's tests, update this file's status, commit, push to `origin/strata-frontend`, and
+ask before continuing.
+
+### Step 0: plan (done)
+Branch, worktree `ultimate-fork/ultimate-strata`, this file.
+
+### Step 1: exporter, minimal subset (Lean)
+- `trunk/source/StrataToBoogie/`: `lakefile.toml` requiring Strata at `f4cb73261`, `lean-toolchain` v4.35.0, executable
+  `strataToBoogie`.
+- Parse and type-check with Strata's API.
+- A Boogie printer for procedures, `requires`/`ensures`, `int`/`bool` operators, assignment, `assume`, `assert`, `if`,
+  `while` with invariants, and `cfg` bodies. Writes the source map and the exit codes.
+- Tests:
+  - golden `.bpl` outputs for `SimpleProc`, `LoopSimple`, `CFGSimple`;
+  - each output run through the deployed Automizer (`AutomizerBpl.xml`). Expected: SAFE, SAFE (with FPandBP
+    settings), SAFE;
+  - the `Strong`/`Weak` call example: SAFE and UNSAFE.
+
+### Step 2: Ultimate plugin, minimal (the tested commit)
+- Plugin `trunk/source/StrataCoreParser`, with `ISource` for `.core.st`, following the newest source plugin's file set:
+  - `plugin.xml`, `MANIFEST.MF` (JavaSE-21, requiring `boogie.parser` and `lib.boogieast`), `pom.xml`;
+  - an entry in `BA_MavenParentUltimate/pom.xml` and in `BA_FeatureUltimateCommon/feature.xml`.
+- Preference for the exporter path. Process call, Boogie parse, location remapping, error results.
+- Regression tests:
+  - folder `trunk/examples/programs/regression/strata/`, verdict on line 1 (`//#Safe`);
+  - a `StrataRegressionTestSuite`, since `.core.st` is not among the default input types;
+  - the suite skips with a message when the exporter is missing.
+- Full build (`makeFresh.sh`). `Ultimate -tc AutomizerBpl.xml -i SimpleProc.core.st` reports SAFE on Strata lines.
+
+### Step 3: core subset A, procedures and control flow
+- `inout`, `out`, `old`; calls and `free requires` order; `opaque` split; bodyless procedures.
+- `exit` and labels; local hoisting, renaming and `havoc`; `decreases`.
+- Axioms with the scope check; `const` with a value; `distinct`; `lemma`.
+- Tests: regression twins of `s01a`, `s06a`, `s10a`, `s30a`-`s30c`, `s31a`, `s31b`, `s32a`-`s32c`, `s34a`, `s35a`-`s35e`,
+  `s36a`. Expected verdicts follow the execution semantics, and each file states where they differ from `strata verify`.
+
+### Step 4: core subset B, expressions and types
+- `int`/`real` operators incl. `divT`/`modT`; safe operators and function `requires` via `precondElim`.
+- Non-recursive and `rec` functions; maps and `mapConst`; quantifiers and triggers.
+- Bitvectors; type synonyms and abstract types; `monomorphizeFunctions`.
+- Rejection messages for everything else.
+- Tests: twins of `s04c`, `s08a`, `s08b`, `s08g`, `s37a`, `s38a`, `s39a`-`s39e`, `s44`, `s07`, `s_lemma`,
+  `s_inline_function`.
+
+### Step 5: results
+- Obligation labels in result messages.
+- A backtranslator (subclass of `DefaultTranslator`) that maps renamed identifiers (`y$in`, hoisted locals, `$exit`
+  labels) back in counterexamples.
+- Exporter diagnostics shown at Strata positions.
+
+### Step 6: datatypes
+- Axiomatisation of constructors, testers, selectors, injectivity and exhaustiveness. Recursive and mutual datatypes.
+- Tests from Strata's datatype examples.
+
+### Step 7: evaluation
+- Run all `.core.st` programs of Strata's examples and tests through Automizer and `strata verify`.
+- A table of agreements and differences, each explained; this file updated.
+
+## Verification, per step
+- **Lean:** `lake build strataToBoogie` and golden tests; Automizer on the emitted `.bpl`.
+- **Java:** `mvn -o -q compile` per plugin, and a full build when plugin metadata changes. Then the Strata regression
+  suite and a manual run on `.core.st` files.
+- **Cross-check:** for each regression file, record `strata verify` next to Automizer's verdict, using the twins
+  already in `strata-study/strata-runs/`.
+
+## Risks
+- **Moving target:** Strata's syntax and Lean API change often. Pinned to `f4cb73261`; updating the pin is a separate
+  step.
+- **Build cost:** the exporter compiles Strata and its dependencies, several GB and a long first build. Ultimate's CI
+  has no Lean, so the Strata tests skip there.
+- **Pass contracts:** Strata's CLI refuses phase lists that keep calls and loops. The exporter calls the passes as Lean
+  functions and must establish their preconditions itself, for example by rejecting polymorphic procedures before
+  `monomorphizeFunctions`.
+- **Ultimate behaviours to re-check on this branch:** the probes ran on `c47cc6e229`, and this branch starts from a
+  newer `upstream/dev`. Step 1 reruns the relevant probes.
