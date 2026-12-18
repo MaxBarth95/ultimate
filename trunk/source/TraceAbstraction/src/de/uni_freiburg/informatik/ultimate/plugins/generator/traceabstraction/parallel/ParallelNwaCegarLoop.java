@@ -100,7 +100,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pa
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSubscription;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSupplier;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.KInductionWorkerThread;
-import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.LiveLetterPublisher;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.LiveAbstractionPublisher;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.valueanalysis.ValueAnalysisWorkerThread;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences.InterpolantAutomatonEnhancement;
@@ -151,9 +151,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	private InvariantSupplier<L, A> mInvariantSupplier;
 	// The script of the invariant supplier, closed when the supplier stops, see stopInvariantSupplier()
 	private ManagedScript mInvariantSupplierScript;
-	// Tells the k-induction workers which letters the abstraction still uses, so that they shrink their transition
+	// Gives the k-induction workers the refined abstraction after each refinement, so that they shrink their transition
 	// systems. Null unless enabled and there is a k-induction worker and a TA worker that refines the abstraction.
-	private LiveLetterPublisher<L> mLiveLetterPublisher;
+	private LiveAbstractionPublisher<L> mLiveAbstractionPublisher;
 	// The invariant supplier's subscriptions of the k-induction workers, see stopInvariantSupplierAfterStepCases()
 	private final List<InvariantSubscription> mKInductionSubscriptions = new ArrayList<>();
 	private ExecutorService mInvariantExec;
@@ -242,7 +242,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 					"The parallel CEGAR loop needs at least one TA worker or one k-induction worker");
 		}
 		if (mPref.shrinkKInductionWithAbstraction() && mNumKInductionWorkers > 0 && mNumTaWorkers > 0) {
-			mLiveLetterPublisher = new LiveLetterPublisher<>(mLogger);
+			mLiveAbstractionPublisher = new LiveAbstractionPublisher<>(mLogger);
 		}
 		if (mProofUpdater != null) {
 			if (mPref.differenceSenwa()) {
@@ -1059,7 +1059,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 					mWorkerResultQueue, mWorkerTaskQueue, transferUtils,
 					mInvariantSupplier == null ? IInvariantSupplier.none()
 							: subscribeKInduction(freshToolKit.getManagedScript()),
-					mLiveLetterPublisher);
+					mLiveAbstractionPublisher);
 		case TA:
 			return new CegarNwaWorkerThread<>(mLogger, mPref, id, mResultBuilder, iterationServices, freshToolKit,
 					predicateFactory, taCheckAndRefinementPrefs, predicateFactoryInterpolantAutomata,
@@ -1210,8 +1210,8 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		if (mPref.minimizeAbstractionPerWorker()) {
 			minimizeAbstractionIfEnabled();
 		}
-		if (mLiveLetterPublisher != null) {
-			mLiveLetterPublisher.publish(mAbstraction, threadResult.getAutomatonType(), mRefinementsDone + 1);
+		if (mLiveAbstractionPublisher != null) {
+			mLiveAbstractionPublisher.publish(mAbstraction, threadResult.getAutomatonType(), mRefinementsDone + 1);
 		}
 		mRunningThreads -= 1;
 		mLogger.info("Main: Refinement done.");
