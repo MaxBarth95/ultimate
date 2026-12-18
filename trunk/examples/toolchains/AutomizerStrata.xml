@@ -1,0 +1,9 @@
+<rundefinition>
+	<name>Ultimate Toolchain</name>
+	<toolchain>
+
+	<!-- the input is a control-flow graph in the cfg-smt format (written by Strata's coreToCfg), read by the source plug-in de.uni_freiburg.informatik.ultimate.source.stratacfg -->
+	<plugin id="de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction"/>
+
+	</toolchain>
+</rundefinition>

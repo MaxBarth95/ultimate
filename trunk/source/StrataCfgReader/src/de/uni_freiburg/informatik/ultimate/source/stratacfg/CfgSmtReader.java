@@ -1,0 +1,603 @@
+/*
+ * Copyright (C) 2026 University of Freiburg
+ *
+ * This file is part of the ULTIMATE StrataCfgReader plug-in.
+ *
+ * The ULTIMATE StrataCfgReader plug-in is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * The ULTIMATE StrataCfgReader plug-in is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with the ULTIMATE StrataCfgReader plug-in. If not, see <http://www.gnu.org/licenses/>.
+ *
+ * Additional permission under GNU GPL version 3 section 7:
+ * If you modify the ULTIMATE StrataCfgReader plug-in, or any covered work, by linking
+ * or combining it with Eclipse RCP (or a modified version of Eclipse RCP),
+ * containing parts covered by the terms of the Eclipse Public License, the
+ * licensors of the ULTIMATE StrataCfgReader plug-in grant you additional permission
+ * to convey the resulting work.
+ */
+package de.uni_freiburg.informatik.ultimate.source.stratacfg;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Check;
+import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.CheckMessageProvider;
+import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.DefaultLocation;
+import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Overapprox;
+import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
+import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.BasicIcfg;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.CfgSmtToolkit;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.ConcurrencyInformation;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.DefaultIcfgSymbolTable;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.ModifiableGlobalsTable;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.SmtFunctionsAndAxioms;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgEdgeFactory;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgInternalTransition;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgLocation;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.debugidentifiers.StringDebugIdentifier;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.TransFormulaBuilder;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.TransFormulaUtils;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.UnmodifiableTransFormula;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ILocalProgramVar;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramNonOldVar;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramVar;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ProgramVarUtils;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.Substitution;
+import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
+import de.uni_freiburg.informatik.ultimate.logic.FormulaUnLet;
+import de.uni_freiburg.informatik.ultimate.logic.PrintTerm;
+import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
+import de.uni_freiburg.informatik.ultimate.logic.SMTLIBException;
+import de.uni_freiburg.informatik.ultimate.logic.Script;
+import de.uni_freiburg.informatik.ultimate.logic.Sort;
+import de.uni_freiburg.informatik.ultimate.logic.Term;
+import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
+import de.uni_freiburg.informatik.ultimate.smtsolver.external.TermParseUtils;
+import de.uni_freiburg.informatik.ultimate.source.stratacfg.CfgSmtException.Kind;
+import de.uni_freiburg.informatik.ultimate.util.datastructures.SerialProvider;
+import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRelation;
+
+/**
+ * Reads a file in the {@code cfg-smt} format (version 1, written by Strata's {@code coreToCfg}) into a
+ * {@link BasicIcfg}.
+ *
+ * Each graph becomes a procedure without parameters whose local variables are the graph's variables. Its initial
+ * location is an initial location and the entry of the procedure; the procedure gets an exit location without edges,
+ * as procedures in an ICFG have one. Graphs are independent: there are no calls. Each error location gets a
+ * {@link Check} and becomes an error location of its procedure. Locations that are not reachable from the initial
+ * location (in the graph, ignoring formulas) are left out, as an ICFG must not contain them; unreachable error
+ * locations are returned separately so that the caller can report them as safe.
+ *
+ * Every location and edge gets an {@link ILocation}: the range of the edge or of the error, or else the file only. An
+ * edge with {@code abstraction} gets an {@link Overapprox}, so that a counterexample through it is reported as
+ * "unable to prove" instead of as a violation.
+ *
+ * The bit-vector overflow predicates of SMT-LIB 2.7 are replaced by equivalent formulas ({@link Smt27Rewriter}).
+ *
+ * Not supported yet: non-empty {@code declarations} and {@code axioms}.
+ */
+public final class CfgSmtReader {
+
+	public static final String FORMAT = "cfg-smt";
+	public static final int VERSION = 1;
+
+	/** The quantified variable that carries a parsed term of any sort, see {@link #parseTerm}. */
+	private static final String RESULT_VARIABLE = ".cfg.result";
+
+	private final ManagedScript mMgdScript;
+	private final Script mScript;
+	private String mFileName;
+
+	/** The ICFG and the error locations that are left out of it because they are not reachable. */
+	public record Result(BasicIcfg<IcfgLocation> icfg, List<IcfgLocation> unreachableErrorLocations) {
+	}
+
+	/** A variable of a graph: its name as written in the file and its program variable. */
+	private record Variable(String name, IProgramVar programVar) {
+	}
+
+	private CfgSmtReader(final ManagedScript mgdScript, final String fileName) {
+		mMgdScript = mgdScript;
+		mScript = mgdScript.getScript();
+		mFileName = fileName;
+	}
+
+	/**
+	 * @param mgdScript
+	 *            the script in which terms and variables are constructed; its logic must allow all theories the file
+	 *            uses (ALL does)
+	 * @param root
+	 *            the JSON object of the file
+	 * @param fileName
+	 *            the name of the file, used in locations until the file's {@code source} is known
+	 */
+	public static Result read(final ManagedScript mgdScript, final JsonObject root, final String fileName)
+			throws CfgSmtException {
+		return new CfgSmtReader(mgdScript, fileName).build(root);
+	}
+
+	private Result build(final JsonObject root) throws CfgSmtException {
+		final ILocation fileLoc = fileLocation();
+		final String format = string(root, "format", "the file");
+		if (!FORMAT.equals(format)) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLoc, "Not a " + FORMAT + " file: format is " + format);
+		}
+		final JsonElement version = root.get("version");
+		if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLoc, "The file has no version number");
+		}
+		if (!String.valueOf(VERSION).equals(version.getAsString())) {
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLoc,
+					"Version " + version.getAsString() + " of " + FORMAT + " is not supported, only version "
+							+ VERSION);
+		}
+		mFileName = string(root, "source", "the file");
+		if (array(root, "declarations", "the file").size() != 0) {
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+					"Declarations are not supported yet (user-defined sorts and functions)");
+		}
+		final List<JsonObject> graphs = objects(array(root, "graphs", "the file"), "graphs");
+
+		// first the variables of all graphs, as transition formulas need the complete symbol table
+		final DefaultIcfgSymbolTable symbols = new DefaultIcfgSymbolTable();
+		final Set<String> procedures = new LinkedHashSet<>();
+		final Map<String, List<Variable>> variables = new HashMap<>();
+		final Set<String> termVariableNames = new HashSet<>();
+		mMgdScript.lock(this);
+		try {
+			for (final JsonObject graph : graphs) {
+				final String name = string(graph, "name", "a graph");
+				if (!procedures.add(name)) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Two graphs are named " + name);
+				}
+				if (array(graph, "axioms", "graph " + name).size() != 0) {
+					throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+							"Axioms are not supported yet (graph " + name + ")");
+				}
+				final List<Variable> vars = new ArrayList<>();
+				final Set<String> varNames = new HashSet<>();
+				for (final JsonObject var : objects(array(graph, "variables", "graph " + name), "variables")) {
+					final String varName = string(var, "name", "a variable of graph " + name);
+					if (!varNames.add(varName)) {
+						throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
+								"Graph " + name + " has two variables named " + varName);
+					}
+					final Sort sort = parseSort(string(var, "sort", "variable " + varName), name);
+					final String identifier = unquote(varName);
+					final String termVariableName = ProgramVarUtils.buildBoogieVarName(identifier, name, false, false);
+					if (!termVariableNames.add(termVariableName)) {
+						throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(), "Variable " + varName + " of graph "
+								+ name + " has the same internal name as another variable: " + termVariableName);
+					}
+					final ILocalProgramVar pv =
+							ProgramVarUtils.constructLocalProgramVar(identifier, name, sort, mMgdScript, this);
+					symbols.add(pv);
+					vars.add(new Variable(varName, pv));
+				}
+				variables.put(name, vars);
+			}
+		} finally {
+			mMgdScript.unlock(this);
+		}
+		symbols.finishConstruction();
+
+		final Map<String, List<ILocalProgramVar>> noParams = new HashMap<>();
+		for (final String proc : procedures) {
+			noParams.put(proc, Collections.emptyList());
+		}
+		final IcfgEdgeFactory edgeFactory = new IcfgEdgeFactory(new SerialProvider());
+		final CfgSmtToolkit toolkit = new CfgSmtToolkit(
+				new ModifiableGlobalsTable(new HashRelation<String, IProgramNonOldVar>()), mMgdScript, symbols,
+				procedures, noParams, noParams, edgeFactory,
+				new ConcurrencyInformation(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet()),
+				new SmtFunctionsAndAxioms(mMgdScript));
+		final BasicIcfg<IcfgLocation> icfg = new BasicIcfg<>(mFileName, toolkit, IcfgLocation.class);
+		fileLocation().annotate(icfg);
+
+		final List<IcfgLocation> unreachableErrors = new ArrayList<>();
+		for (final JsonObject graph : graphs) {
+			final String name = string(graph, "name", "a graph");
+			buildGraph(graph, name, variables.get(name), icfg, symbols, edgeFactory, unreachableErrors);
+		}
+		return new Result(icfg, unreachableErrors);
+	}
+
+	private void buildGraph(final JsonObject graph, final String proc, final List<Variable> vars,
+			final BasicIcfg<IcfgLocation> icfg, final DefaultIcfgSymbolTable symbols,
+			final IcfgEdgeFactory edgeFactory, final List<IcfgLocation> unreachableErrors) throws CfgSmtException {
+		final String where = "graph " + proc;
+		final Map<String, JsonObject> locations = new LinkedHashMap<>();
+		for (final JsonObject loc : objects(array(graph, "locations", where), "locations")) {
+			final String id = string(loc, "id", "a location of " + where);
+			if (locations.put(id, loc) != null) {
+				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), where + " has two locations " + id);
+			}
+		}
+		final String initial = string(graph, "initial", where);
+		if (!locations.containsKey(initial)) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), where + ": unknown initial location " + initial);
+		}
+		final List<JsonObject> edges = objects(array(graph, "edges", where), "edges");
+		final Map<String, List<String>> successors = new HashMap<>();
+		for (final JsonObject edge : edges) {
+			final String from = string(edge, "from", "an edge of " + where);
+			final String to = string(edge, "to", "an edge of " + where);
+			final ILocation edgeLoc = range(edge);
+			for (final String end : List.of(from, to)) {
+				if (!locations.containsKey(end)) {
+					throw new CfgSmtException(Kind.SYNTAX, edgeLoc,
+							where + ": edge to or from unknown location " + end);
+				}
+			}
+			if (locations.get(from).has("error")) {
+				throw new CfgSmtException(Kind.SYNTAX, edgeLoc, where + ": edge leaves error location " + from);
+			}
+			successors.computeIfAbsent(from, x -> new ArrayList<>()).add(to);
+		}
+		final Set<String> loopHeads = new HashSet<>();
+		final Set<String> reachable = explore(initial, successors, loopHeads);
+		for (final Map.Entry<String, JsonObject> entry : locations.entrySet()) {
+			final JsonElement hint = entry.getValue().get("loopHead");
+			if (hint != null && hint.isJsonPrimitive() && hint.getAsJsonPrimitive().isBoolean()
+					&& hint.getAsBoolean()) {
+				loopHeads.add(entry.getKey());
+			}
+		}
+
+		final Map<String, IcfgLocation> icfgLocations = new HashMap<>();
+		for (final Map.Entry<String, JsonObject> entry : locations.entrySet()) {
+			final String id = entry.getKey();
+			final JsonObject error = entry.getValue().has("error") ? object(entry.getValue(), "error", id) : null;
+			final IcfgLocation loc = new IcfgLocation(new StringDebugIdentifier(id), proc);
+			if (error == null) {
+				fileLocation().annotate(loc);
+			} else {
+				range(error).annotate(loc);
+				check(error, where).annotate(loc);
+			}
+			if (!reachable.contains(id)) {
+				if (error != null) {
+					unreachableErrors.add(loc);
+				}
+				continue;
+			}
+			icfgLocations.put(id, loc);
+			final boolean isInitial = id.equals(initial);
+			icfg.addLocation(loc, isInitial, error != null, isInitial, false, loopHeads.contains(id), false);
+		}
+		// procedures of an ICFG have an exit location; this one has no edges
+		String exitId = "$exit";
+		for (int i = 1; locations.containsKey(exitId); i++) {
+			exitId = "$exit" + i;
+		}
+		final IcfgLocation exit = new IcfgLocation(new StringDebugIdentifier(exitId), proc);
+		fileLocation().annotate(exit);
+		icfg.addLocation(exit, false, false, false, true, false, false);
+
+		final Map<String, IProgramVar> byName = new HashMap<>();
+		for (final Variable var : vars) {
+			byName.put(var.name(), var.programVar());
+		}
+		for (final JsonObject edge : edges) {
+			final String from = string(edge, "from", where);
+			if (!reachable.contains(from)) {
+				continue;
+			}
+			final ILocation edgeLoc = range(edge);
+			final UnmodifiableTransFormula tf = transFormula(edge, vars, byName, symbols, edgeLoc, where);
+			final IcfgLocation source = icfgLocations.get(from);
+			final IcfgLocation target = icfgLocations.get(string(edge, "to", where));
+			final IcfgInternalTransition transition = edgeFactory.createInternalTransition(source, target, null, tf);
+			source.addOutgoing(transition);
+			target.addIncoming(transition);
+			edgeLoc.annotate(transition);
+			if (edge.has("abstraction")) {
+				new Overapprox(string(edge, "abstraction", "an edge of " + where), edgeLoc).annotate(transition);
+			}
+		}
+	}
+
+	private UnmodifiableTransFormula transFormula(final JsonObject edge, final List<Variable> vars,
+			final Map<String, IProgramVar> byName, final DefaultIcfgSymbolTable symbols, final ILocation edgeLoc,
+			final String where) throws CfgSmtException {
+		final int operations =
+				(edge.has("assume") ? 1 : 0) + (edge.has("assign") ? 1 : 0) + (edge.has("havoc") ? 1 : 0);
+		if (operations != 1) {
+			throw new CfgSmtException(Kind.SYNTAX, edgeLoc,
+					where + ": an edge needs exactly one of assume, assign and havoc");
+		}
+		if (edge.has("assume")) {
+			final Term formula = parseTerm(string(edge, "assume", where), vars, mScript.sort("Bool"), edgeLoc);
+			final Set<IProgramVar> used = new LinkedHashSet<>();
+			for (final TermVariable tv : formula.getFreeVars()) {
+				used.add(symbols.getProgramVar(tv));
+			}
+			return TransFormulaBuilder.constructTransFormulaFromTerm(formula, used, mMgdScript);
+		}
+		if (edge.has("assign")) {
+			final JsonObject assign = object(edge, "assign", where);
+			final IProgramVar lhs = variable(byName, string(assign, "variable", where), edgeLoc, where);
+			final Term rhs = parseTerm(string(assign, "term", where), vars, lhs.getSort(), edgeLoc);
+			return TransFormulaBuilder.constructAssignment(List.of(lhs), List.of(rhs), symbols, mMgdScript);
+		}
+		final Set<IProgramVar> havocked = new LinkedHashSet<>();
+		for (final JsonElement name : array(edge, "havoc", where)) {
+			if (!name.isJsonPrimitive() || !name.getAsJsonPrimitive().isString()) {
+				throw new CfgSmtException(Kind.SYNTAX, edgeLoc, where + ": havoc needs a list of variable names");
+			}
+			havocked.add(variable(byName, name.getAsString(), edgeLoc, where));
+		}
+		return TransFormulaUtils.constructHavoc(havocked, mMgdScript);
+	}
+
+	private static IProgramVar variable(final Map<String, IProgramVar> byName, final String name,
+			final ILocation edgeLoc, final String where) throws CfgSmtException {
+		final IProgramVar pv = byName.get(name);
+		if (pv == null) {
+			throw new CfgSmtException(Kind.SYNTAX, edgeLoc, where + ": unknown variable " + name);
+		}
+		return pv;
+	}
+
+	/**
+	 * The locations reachable from {@code initial}; adds the targets of back edges of a depth-first search to
+	 * {@code loopHeads}.
+	 */
+	private static Set<String> explore(final String initial, final Map<String, List<String>> successors,
+			final Set<String> loopHeads) {
+		final Set<String> visited = new HashSet<>();
+		final Set<String> onStack = new HashSet<>();
+		// iterative DFS: a frame is a location and the index of its next successor
+		final Deque<Object[]> stack = new ArrayDeque<>();
+		visited.add(initial);
+		onStack.add(initial);
+		stack.push(new Object[] { initial, 0 });
+		while (!stack.isEmpty()) {
+			final Object[] frame = stack.peek();
+			final String loc = (String) frame[0];
+			final List<String> succs = successors.getOrDefault(loc, List.of());
+			final int next = (Integer) frame[1];
+			if (next == succs.size()) {
+				stack.pop();
+				onStack.remove(loc);
+				continue;
+			}
+			frame[1] = next + 1;
+			final String succ = succs.get(next);
+			if (onStack.contains(succ)) {
+				loopHeads.add(succ);
+			} else if (visited.add(succ)) {
+				onStack.add(succ);
+				stack.push(new Object[] { succ, 0 });
+			}
+		}
+		return visited;
+	}
+
+	/**
+	 * The check of an error location; its message names the kind and the label of the property.
+	 */
+	private Check check(final JsonObject error, final String where) throws CfgSmtException {
+		final String kind = string(error, "kind", "an error location of " + where);
+		final String label = string(error, "label", "an error location of " + where);
+		final Spec spec = switch (kind) {
+		case "requires" -> Spec.PRE_CONDITION;
+		case "ensures" -> Spec.POST_CONDITION;
+		case "invariant" -> Spec.INVARIANT;
+		// assert, measure, lemma, and kinds of later versions
+		default -> Spec.ASSERT;
+		};
+		final CheckMessageProvider messages = new CheckMessageProvider();
+		final String property = String.format(" (%s [%s])", kind, label);
+		messages.registerPositiveMessageOverride(spec, () -> spec.getDefaultPositiveMessage() + property);
+		messages.registerNegativeMessageOverride(spec, () -> spec.getDefaultNegativeMessage() + property);
+		return new Check(spec, messages);
+	}
+
+	/**
+	 * Parses a term over the variables of a graph. The term is wrapped as {@code (forall ((r S) vars) (= r term))}, so
+	 * that it may be of any sort and the variables are bound; the bound variables are then replaced by the term
+	 * variables of the program variables.
+	 */
+	private Term parseTerm(final String text, final List<Variable> vars, final Sort sort, final ILocation loc)
+			throws CfgSmtException {
+		final String rewritten;
+		try {
+			rewritten = Smt27Rewriter.rewrite(text);
+		} catch (final IllegalArgumentException e) {
+			throw new CfgSmtException(Kind.SYNTAX, loc, "Malformed term " + text + ": " + e.getMessage(), e);
+		}
+		final StringBuilder sb = new StringBuilder("(forall ((");
+		sb.append(PrintTerm.quoteIdentifier(RESULT_VARIABLE)).append(' ').append(sort).append(')');
+		for (final Variable var : vars) {
+			sb.append(" (").append(PrintTerm.quoteIdentifier(unquote(var.name()))).append(' ')
+					.append(var.programVar().getSort()).append(')');
+		}
+		sb.append(") (= ").append(PrintTerm.quoteIdentifier(RESULT_VARIABLE)).append(' ').append(rewritten)
+				.append("))");
+		final Term parsed;
+		try {
+			parsed = TermParseUtils.parseTerm(mScript, sb.toString());
+		} catch (final SMTLIBException | UnsupportedOperationException | ClassCastException e) {
+			throw new CfgSmtException(Kind.SYNTAX, loc,
+					"Cannot parse the term " + text + " as a term of sort " + sort + ": " + e.getMessage(), e);
+		}
+		if (!(parsed instanceof QuantifiedFormula)) {
+			throw new CfgSmtException(Kind.SYNTAX, loc, "Cannot parse the term " + text);
+		}
+		final QuantifiedFormula quantified = (QuantifiedFormula) parsed;
+		final TermVariable[] bound = quantified.getVariables();
+		final Term equality = new FormulaUnLet().unlet(quantified.getSubformula());
+		if (bound.length != vars.size() + 1 || !(equality instanceof ApplicationTerm)
+				|| ((ApplicationTerm) equality).getParameters().length != 2) {
+			throw new CfgSmtException(Kind.SYNTAX, loc, "Cannot parse the term " + text);
+		}
+		final Term term = ((ApplicationTerm) equality).getParameters()[1];
+		if (!term.getSort().equals(sort)) {
+			throw new CfgSmtException(Kind.SYNTAX, loc,
+					"The term " + text + " has sort " + term.getSort() + ", expected " + sort);
+		}
+		final Map<Term, Term> substitution = new HashMap<>();
+		for (int i = 0; i < vars.size(); i++) {
+			substitution.put(bound[i + 1], vars.get(i).programVar().getTermVariable());
+		}
+		return Substitution.apply(mMgdScript, substitution, term);
+	}
+
+	/** A sort in SMT-LIB syntax, such as {@code Int}, {@code (_ BitVec 8)} or {@code (Array Int Bool)}. */
+	private Sort parseSort(final String text, final String graph) throws CfgSmtException {
+		final List<String> tokens = new ArrayList<>();
+		int i = 0;
+		while (i < text.length()) {
+			final char c = text.charAt(i);
+			if (Character.isWhitespace(c)) {
+				i++;
+			} else if (c == '(' || c == ')') {
+				tokens.add(String.valueOf(c));
+				i++;
+			} else if (c == '|') {
+				final int end = text.indexOf('|', i + 1);
+				if (end < 0) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed sort " + text);
+				}
+				tokens.add(text.substring(i, end + 1));
+				i = end + 1;
+			} else {
+				int end = i;
+				while (end < text.length() && !Character.isWhitespace(text.charAt(end)) && text.charAt(end) != '('
+						&& text.charAt(end) != ')') {
+					end++;
+				}
+				tokens.add(text.substring(i, end));
+				i = end;
+			}
+		}
+		final int[] position = { 0 };
+		final Sort sort;
+		try {
+			sort = parseSort(tokens, position);
+		} catch (final SMTLIBException | IndexOutOfBoundsException | IllegalArgumentException e) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
+					"Malformed or unknown sort " + text + " in graph " + graph + ": " + e.getMessage(), e);
+		}
+		if (sort == null || position[0] != tokens.size()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed sort " + text + " in graph " + graph);
+		}
+		return sort;
+	}
+
+	private Sort parseSort(final List<String> tokens, final int[] position) {
+		final String token = tokens.get(position[0]++);
+		if (!"(".equals(token)) {
+			if (")".equals(token)) {
+				throw new IllegalArgumentException("unexpected )");
+			}
+			return mScript.sort(unquote(token));
+		}
+		final String head = tokens.get(position[0]++);
+		if ("_".equals(head)) {
+			// an indexed sort such as (_ BitVec 8)
+			final String name = unquote(tokens.get(position[0]++));
+			final List<String> indices = new ArrayList<>();
+			while (!")".equals(tokens.get(position[0]))) {
+				indices.add(tokens.get(position[0]++));
+			}
+			position[0]++;
+			return mScript.sort(name, indices.toArray(String[]::new));
+		}
+		final List<Sort> arguments = new ArrayList<>();
+		while (!")".equals(tokens.get(position[0]))) {
+			arguments.add(parseSort(tokens, position));
+		}
+		position[0]++;
+		return mScript.sort(unquote(head), arguments.toArray(Sort[]::new));
+	}
+
+	/** The symbol without the bars of a quoted symbol. */
+	private static String unquote(final String symbol) {
+		if (symbol.length() >= 2 && symbol.startsWith("|") && symbol.endsWith("|")) {
+			return symbol.substring(1, symbol.length() - 1);
+		}
+		return symbol;
+	}
+
+	private ILocation fileLocation() {
+		return new DefaultLocation(mFileName, -1, -1, -1, -1);
+	}
+
+	/** The location of the {@code range} of an edge or error, or the file only if it has none. */
+	private ILocation range(final JsonObject owner) throws CfgSmtException {
+		if (!owner.has("range")) {
+			return fileLocation();
+		}
+		final JsonObject range = object(owner, "range", "a range");
+		return new DefaultLocation(mFileName, integer(range, "startLine"), integer(range, "endLine"),
+				integer(range, "startColumn"), integer(range, "endColumn"));
+	}
+
+	private int integer(final JsonObject range, final String field) throws CfgSmtException {
+		final JsonElement value = range.get(field);
+		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "A range has no number " + field);
+		}
+		return value.getAsInt();
+	}
+
+	private String string(final JsonObject owner, final String field, final String where) throws CfgSmtException {
+		final JsonElement value = owner.get(field);
+		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), where + " has no string " + field);
+		}
+		return value.getAsString();
+	}
+
+	private JsonArray array(final JsonObject owner, final String field, final String where) throws CfgSmtException {
+		final JsonElement value = owner.get(field);
+		if (value == null || !value.isJsonArray()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), where + " has no list " + field);
+		}
+		return value.getAsJsonArray();
+	}
+
+	private JsonObject object(final JsonObject owner, final String field, final String where) throws CfgSmtException {
+		final JsonElement value = owner.get(field);
+		if (value == null || !value.isJsonObject()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), where + " has no object " + field);
+		}
+		return value.getAsJsonObject();
+	}
+
+	private List<JsonObject> objects(final JsonArray array, final String field) throws CfgSmtException {
+		final List<JsonObject> result = new ArrayList<>();
+		for (final JsonElement element : array) {
+			if (!element.isJsonObject()) {
+				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "An element of " + field + " is no object");
+			}
+			result.add(element.getAsJsonObject());
+		}
+		return result;
+	}
+}
