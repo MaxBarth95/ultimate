@@ -689,7 +689,7 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "for a conjunct that is not inductive, what must hold before the steps into its location; for "
 					+ "the steps into an error, what keeps them from being taken; and a rejected equality as two "
 					+ "inequalities. Houdini keeps what is inductive. On integers, reals and bit-vectors.";
-	private static final boolean DEF_INVARIANT_ABDUCTION = true;
+	private static final boolean DEF_INVARIANT_ABDUCTION = false;
 
 	public static final String LABEL_ABDUCTION_TIME_LIMIT = "Time limit per abduction of invariant candidates (ms)";
 	private static final String DESC_ABDUCTION_TIME_LIMIT =
@@ -705,7 +705,7 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "its transition system that need another letter, and goes on at the same k. An error that trace "
 					+ "abstraction has proven unreachable then no longer keeps k-induction from proving the others. "
 					+ "Stops shrinking after a refinement with an error automaton.";
-	private static final boolean DEF_KINDUCTION_SHRINK = false;
+	private static final boolean DEF_KINDUCTION_SHRINK = true;
 
 	public static final String LABEL_KINDUCTION_LAST_STEP_CASE_K =
 			"Last k with a k-induction step case in Parallel Trace Abstraction";
