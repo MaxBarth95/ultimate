@@ -1,0 +1,2 @@
+exit: 1
+{"kind":"syntax","message":"expected token","range":{"endColumn":10,"endLine":6,"startColumn":10,"startLine":6},"severity":"error"}

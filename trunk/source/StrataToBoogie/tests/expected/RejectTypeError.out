@@ -1,0 +1,2 @@
+exit: 1
+{"kind":"type","message":"Procedure 'P': Impossible to unify int with bool.","range":{"endColumn":13,"endLine":6,"startColumn":3,"startLine":6},"severity":"error"}

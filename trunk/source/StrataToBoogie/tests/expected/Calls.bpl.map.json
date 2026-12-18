@@ -1,0 +1,17 @@
+{
+  "1": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":3},
+  "2": {"endColumn":55,"endLine":5,"label":"double_correct","startColumn":3,"startLine":5},
+  "4": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":8},
+  "5": {"endColumn":39,"endLine":10,"label":"bigger","startColumn":3,"startLine":10},
+  "7": {"endColumn":3,"endLine":21,"startColumn":1,"startLine":14},
+  "8": {"endColumn":40,"endLine":16,"label":"four","startColumn":3,"startLine":16},
+  "9": {"endColumn":3,"endLine":21,"startColumn":1,"startLine":14},
+  "10": {"endColumn":25,"endLine":19,"startColumn":3,"startLine":19},
+  "11": {"endColumn":25,"endLine":20,"startColumn":3,"startLine":20},
+  "12": {"endColumn":3,"endLine":21,"startColumn":1,"startLine":14},
+  "14": {"endColumn":3,"endLine":30,"startColumn":1,"startLine":24},
+  "15": {"endColumn":40,"endLine":26,"label":"next","startColumn":3,"startLine":26},
+  "16": {"endColumn":3,"endLine":30,"startColumn":1,"startLine":24},
+  "17": {"endColumn":25,"endLine":29,"startColumn":3,"startLine":29},
+  "18": {"endColumn":3,"endLine":30,"startColumn":1,"startLine":24}
+}

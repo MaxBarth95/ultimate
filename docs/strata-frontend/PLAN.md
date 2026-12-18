@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **step 0 done** (this plan). Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-1 done.** Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -98,7 +98,22 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
 - Parse and type-check with Strata's API.
 - A Boogie printer for procedures, `requires`/`ensures`, `int`/`bool` operators, assignment, `assume`, `assert`, `if`,
   `while` with invariants, and `cfg` bodies. Writes the source map and the exit codes.
-- Tests:
+- **Done.** Result:
+  - 717 lines of Lean in `StrataToBoogie/{Names,Export,Driver}.lean`; usage and identifier renaming are in the
+    package README.
+  - A clean build compiles only these files (about 30 s), because `.lake/packages` is seeded with Strata-CLI's built
+    dependencies at the same revisions. The package README explains this.
+  - `tests/run_tests.sh` checks 11 golden cases: 7 exports and 4 rejections (exit 4 for `function` and `cover`, exit 1
+    for a parse and a type error).
+  - Automizer (deployed build, `AutomizerBpl.xml`) agreed with `strata verify` on every exported program:
+    SimpleProc SAFE, LoopSimple SAFE (with both settings), CFGSimple SAFE, Features SAFE, Names SAFE, SimpleProcBroken
+    UNSAFE, Calls UNSAFE (`Weak`), with `Strong` alone SAFE.
+  - Changes against the plan:
+    - `inout` was pulled forward from step 3, because `SimpleProc` needs it.
+    - Ultimate reports a failing `ensures` on the procedure's header line, because its parser starts a clause's
+      location at the empty `free` symbol. The source map has the clause's line; step 2 must use the clause's end line.
+    - Rerunning the study's probes on this branch needs a build of it, so it moves to step 2.
+- Tests as planned:
   - golden `.bpl` outputs for `SimpleProc`, `LoopSimple`, `CFGSimple`;
   - each output run through the deployed Automizer (`AutomizerBpl.xml`). Expected: SAFE, SAFE (with FPandBP
     settings), SAFE;
@@ -114,6 +129,8 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
   - a `StrataRegressionTestSuite`, since `.core.st` is not among the default input types;
   - the suite skips with a message when the exporter is missing.
 - Full build (`makeFresh.sh`). `Ultimate -tc AutomizerBpl.xml -i SimpleProc.core.st` reports SAFE on Strata lines.
+- Rerun the study's probes on this build: the branch starts from a newer `upstream/dev`.
+- Map a failing `ensures` to its clause, not to the procedure header (see step 1).
 
 ### Step 3: core subset A, procedures and control flow
 - `inout`, `out`, `old`; calls and `free requires` order; `opaque` split; bodyless procedures.
@@ -160,4 +177,4 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
   functions and must establish their preconditions itself, for example by rejecting polymorphic procedures before
   `monomorphizeFunctions`.
 - **Ultimate behaviours to re-check on this branch:** the probes ran on `c47cc6e229`, and this branch starts from a
-  newer `upstream/dev`. Step 1 reruns the relevant probes.
+  newer `upstream/dev`. Step 2 reruns the relevant probes.
