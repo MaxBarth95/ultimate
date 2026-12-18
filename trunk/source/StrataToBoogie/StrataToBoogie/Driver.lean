@@ -44,6 +44,78 @@ def sourceMap (lines : Array Line) : String := Id.run do
   if entries.isEmpty then return "{}\n"
   return "{\n" ++ ",\n".intercalate entries.toList ++ "\n}\n"
 
+/-- Each `@[loopInvariant = (e)]` of a CFG block becomes `assert [loopInvariant]: e` at the start
+    of the block, which is how the exporter writes it anyway. Precondition elimination refuses a
+    block that still has the annotation, and checks the asserted expression like any other. -/
+def hoistCfgInvariants (prog : Core.Program) : Core.Program :=
+  { prog with decls := prog.decls.map fun d => match d with
+    | .proc p md =>
+      match p.body with
+      | .cfg g o =>
+        let uri := (Imperative.getFileRange md).map (·.file)
+        let blocks := g.blocks.map fun (l, blk) =>
+          let invs := loopInvariants blk.md
+          if invs.isEmpty then (l, blk) else
+          let asserts : List Core.Command := invs.map fun inv =>
+            let imd : Imperative.MetaData Core.Expression :=
+              match uri with
+              | some u => if inv.metadata.isSynthesized then .empty
+                          else Imperative.MetaData.ofSourceRange u inv.metadata.range
+              | none => .empty
+            .cmd (.event .assert "loopInvariant" inv imd)
+          let md' := blk.md.filter fun e => match e.fld with
+            | .label "loopInvariant" => false
+            | _ => true
+          (l, { blk with cmds := asserts ++ blk.cmds, md := md' })
+        .proc { p with body := .cfg { g with blocks } o } md
+      | _ => d
+    | d => d }
+
+inductive PassErr where
+  | unsupported (msg : String) (range : Option Range)
+  | user (msg : String) (range : Option Range)
+  | internal (msg : String)
+
+/-- Strata's passes that the exporter runs on the type-checked program, in Strata's own order
+    (`Core.passiveVCGenMiddle`): termination lemmas for `rec` functions, precondition
+    elimination (function `requires` and safe operators become asserts and lemmas, a recursive
+    body is guarded by its `requires`), then monomorphization of polymorphic functions. Calls
+    and loops are kept. -/
+def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) :
+    IO (Except PassErr (Core.Program × @Lambda.Factory Core.CoreLParams)) := do
+  -- `monomorphizeFunctions` requires monomorphic procedures and lemmas.
+  let polyCheck (p : Core.Program) : Option PassErr := p.decls.findSome? fun d =>
+    match d with
+    | .proc q md => if q.header.typeArgs.isEmpty then none else
+        some (.unsupported "polymorphic procedure" (mdRangeOf fm md))
+    | .lemma l md => if l.typeArgs.isEmpty then none else
+        some (.unsupported "polymorphic lemma" (mdRangeOf fm md))
+    | _ => none
+  if let some e := polyCheck prog then return .error e
+  let prog := hoistCfgInvariants prog
+  let init := { Core.Transform.CoreTransformState.emp with factory := Core.Factory }
+  let phases := [Core.eraseAscriptionsPipelinePhase, Core.termCheckPipelinePhase,
+                 Core.precondElimPipelinePhase .lemmas]
+  let r ← (Core.runTransforms prog phases (initState := init)).toBaseIO
+  let (prog, st) ← match r with
+    | .ok r => pure r
+    | .error m =>
+      return .error (.user m.message (Range.ofSourceRange fm m.fileRange.range))
+  -- The well-formedness lemmas of a polymorphic function are polymorphic.
+  if let some e := polyCheck prog then
+    let e := match e with
+      | .unsupported _ r =>
+        .unsupported ("polymorphic `rec` function, or polymorphic function with partial " ++
+          "operators in its body: Strata's termination or well-formedness lemmas for it are " ++
+          "polymorphic, and only functions are monomorphized") r
+      | e => e
+    return .error e
+  let r ← (Core.runTransforms prog [Core.monomorphizeFunctionsPipelinePhase]
+    (initState := st)).toBaseIO
+  match r with
+  | .ok (prog, st) => return .ok (prog, st.factory)
+  | .error m => return .error (.unsupported m.message (Range.ofSourceRange fm m.fileRange.range))
+
 def run (inFile outFile : String) : IO UInt32 := do
   let text ← IO.FS.readFile inFile
   let inputCtx := Lean.Parser.mkInputContext text inFile
@@ -74,8 +146,23 @@ def run (inFile outFile : String) : IO UInt32 := do
     | .error m =>
       diagnostic "type" m.message (Range.ofSourceRange fm m.fileRange.range)
       return exitUserError
+  -- Strata's own passes, as Lean functions (see README.md, "Strata passes").
+  let (prog, factory) ← match ← runPasses prog fm with
+    | .ok p => pure p
+    | .error (.unsupported msg r) =>
+      diagnostic "unsupported" s!"unsupported: {msg}" r
+      return exitUnsupported
+    | .error (.internal msg) =>
+      diagnostic "internal" s!"internal error: {msg}" none
+      return exitInternal
+    | .error (.user msg r) =>
+      diagnostic "type" msg r
+      return exitUserError
+  -- Debugging aid: the program as the Strata passes leave it, which is what gets exported.
+  if let some path := (← IO.getEnv "STRATA_TO_BOOGIE_DUMP") then
+    IO.FS.writeFile path (toString (Std.format prog) ++ "\n")
   -- Export.
-  match exportProgram fm prog with
+  match exportProgram fm factory prog with
   | .error (.unsupported msg r) =>
     diagnostic "unsupported" s!"unsupported: {msg}" r
     return exitUnsupported

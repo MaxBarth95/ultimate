@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: axiom after the first procedure or lemma (check `wf_body_calls_Int.SafeDiv_0` that Strata generates, line 5): Strata applies it only to later declarations, Boogie to all of them; declare it before every procedure and lemma","range":{"endColumn":26,"endLine":6,"startColumn":1,"startLine":6},"severity":"error"}

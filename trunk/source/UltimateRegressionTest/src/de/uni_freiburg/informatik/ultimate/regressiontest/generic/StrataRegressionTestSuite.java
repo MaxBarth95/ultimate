@@ -43,7 +43,11 @@ import de.uni_freiburg.informatik.ultimate.test.util.TestUtil;
  */
 public class StrataRegressionTestSuite extends AbstractRegressionTestSuite {
 
-	private static final long DEFAULT_TIMEOUT = 60 * 1000L;
+	/**
+	 * Recursive functions become quantified definitional axioms, for which z3 often cannot find models, so some queries
+	 * run to the solver timeout. The rec-function tests (s39c, s39d) need up to about 140 s.
+	 */
+	private static final long DEFAULT_TIMEOUT = 240 * 1000L;
 	private static final boolean UNKNOWN_IS_SUCCESS = false;
 
 	private final boolean mExporterFound;

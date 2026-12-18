@@ -3,8 +3,9 @@
 A Lean exporter from Strata Core (`.core.st`) to Boogie (`.bpl`), for Ultimate Automizer. It parses and type-checks
 the input with Strata's own code, so it accepts and rejects the same programs as `strata verify --type-check`. It then
 writes Boogie in the dialect of Ultimate's parser (`BoogiePLParser`), together with a source map back to the Strata
-file. The plan is in `docs/strata-frontend/PLAN.md`. This covers steps 1 and 3: procedures, contracts, control flow,
-and the top-level declarations they need.
+file. The plan is in `docs/strata-frontend/PLAN.md`. This covers steps 1, 3 and 4: procedures, contracts, control
+flow, the top-level declarations they need, functions (also `rec` and polymorphic ones), `int`/`real`/bit-vector
+arithmetic, maps and quantifiers.
 
 ## Build
 
@@ -81,7 +82,12 @@ Diagnostics go to stdout, one JSON object per line:
 | 3 | internal error |
 | 4 | construct outside the supported subset (`unsupported`), with its range |
 
-## Translation (steps 1 and 3)
+### Debugging
+
+If the environment variable `STRATA_TO_BOOGIE_DUMP` names a file, the exporter writes the Strata program to it as
+Strata's passes (`precondElim`, `monomorphizeFunctions`, ...) leave it, that is, the program that is then exported.
+
+## Translation (steps 1, 3 and 4)
 
 The exporter follows the execution semantics: calls enter the callee's body and loops are iterated. Ultimate's library
 mode checks every procedure with a body, with its `requires` assumed.
@@ -114,10 +120,9 @@ mode checks every procedure with a body, with its `requires` assumed.
   **Axiom scope.** Strata applies an axiom or `distinct` only to the procedures and lemmas declared after it, Ultimate
   to the whole program. An axiom or `distinct` after the first procedure or lemma is therefore rejected (exit 4, at
   the axiom). Programs that declare every axiom first are exported as they are.
-- **Expressions.** `int` and `bool` literals and variables, constants, and applications of declared functions.
-  `int.add/sub/mul/neg/le/lt/ge/gt` become operators. `int.div` and `int.mod` become `/` and `%`, which have the same
-  Euclidean SMT meaning. `==`, `!=`, `!`, `&&`, `||`, `==>` and `<==>` are kept. `if c then a else b` is kept.
-  `forall` and `exists` over `int`, `bool` and declared types are kept, and their triggers dropped. Anything else is
+- **Expressions.** `int`, `bool`, `real` and bit-vector literals and variables, constants, and applications of
+  declared functions. `==`, `!=`, `!`, `&&`, `||`, `==>` and `<==>` are kept. `if c then a else b` is kept. The
+  operators of each type are described in [Step 4](#step-4-functions-arithmetic-maps-quantifiers). Anything else is
   rejected.
 - **Locals.** All locals are hoisted to the top of the body, each with its own name. In its place, a declaration
   with a value becomes an assignment, and one without a value becomes `havoc`, so a declaration inside a loop gets a
@@ -133,10 +138,93 @@ mode checks every procedure with a body, with its `requires` assumed.
 - **`cfg` bodies.** A block becomes a label. `goto l` stays `goto l`. `branch c goto a else goto b` becomes
   `goto B$tN, B$fN;`, with `B$tN: assume c; goto a;` and `B$fN: assume !c; goto b;`. A `@[loopInvariant = (e)]`
   becomes an `assert` at the start of its block, and `return` stays `return`.
-- **Rejected (exit 4).** Functions with a body, `rec` functions, polymorphic functions and lemmas, functions with
-  `requires`, types with parameters, type synonyms and datatypes (all step 4 or later); axioms after a procedure or
-  lemma; `cover` (study S7), lambdas, and types other than `int`, `bool` and declared abstract types. A top-level
-  block command is rejected as well.
+- **Rejected (exit 4).** Polymorphic procedures and lemmas, types with parameters, datatypes (step 6); axioms after
+  a procedure or lemma (also after a check that Strata generates, see below); `cover` (study S7); lambdas and
+  function-typed values; strings, regular expressions, sequences, sets and the heap API; `bvN.toInt` and `as_bvN`. A
+  top-level block command is rejected as well.
+
+### Step 4: functions, arithmetic, maps, quantifiers
+
+**Strata's passes.** After type checking, the exporter runs Strata's own passes, in the order of `strata verify`:
+`eraseAscriptions`, `termCheck`, `precondElim` and `monomorphizeFunctions`. What they generate is exported like the
+rest of the program:
+- `precondElim` turns the preconditions of partial operators (`int.safeDiv`, `bv8.safeAdd`, …) and of functions with
+  `requires` into `assert`s before the statement that uses them. A check inside `&&`, `||`, `==>` or `if` is guarded
+  by the condition that makes it reachable (study U3). For each function body and axiom it adds a well-formedness
+  lemma (`f_body_calls_…`), which becomes a lemma procedure.
+- `termCheck` adds the termination lemmas of each `rec` function (`f_terminates_0`, …), also lemma procedures.
+- `monomorphizeFunctions` copies each polymorphic function for the types it is used at (`$__mono#id#int`). A
+  polymorphic function that still has a polymorphic lemma afterwards (a `rec` one, or one with partial operators in
+  its body) is rejected.
+- A `cfg` block's `@[loopInvariant]` is turned into an `assert` before `precondElim`, which refuses them.
+
+Strata's lemmas count for the axiom scope rule: an axiom after a function with a generated lemma is rejected.
+
+**Functions.**
+- A function with a body becomes a Boogie function with that body; `requires` is checked at the call sites (above),
+  not emitted. A function without parameters becomes a constant with a defining axiom.
+- A `rec` block (also mutual) becomes, for each function `f` of the block, `function f(params): T;` and
+
+  ```
+  axiom (TC1 && … && TCk) ==> (forall params :: f(params) == body);
+  ```
+
+  where `TC1 … TCk` are the termination lemmas of the block and `body` is the one `precondElim` writes: for `f` with
+  `requires pre`, `if pre then body else f$unguarded(params)`, with a bodyless `f$unguarded` (so the axiom says
+  nothing outside the precondition, study S5). The lemmas are also emitted as lemma procedures and checked.
+
+  Soundness: the axiom never makes the program inconsistent. If the lemmas hold, the measure decreases along every
+  recursive call, so well-founded recursion gives functions that satisfy every equation of the block. If they do not
+  hold, the axiom is vacuous. The lemmas are closed formulas that mention no function of the block (otherwise the
+  function is rejected), so the axiom cannot help to prove them. Rejected: `rec` functions without a body or without
+  parameters, `@[unverified]` ones (Strata does not check their termination), and polymorphic ones.
+- Ultimate expands a function with a body at each use, so a recursive Boogie function body is never emitted (study
+  C2).
+
+**Integers and reals.** `int.add/sub/mul/neg/le/lt/ge/gt` and their `real` counterparts become operators, and
+`real.div` becomes `/`. `int.div`/`int.mod` and `int.safeDiv`/`int.safeMod` become `/` and `%` (Euclidean in both).
+Truncating division uses helper functions with Strata's SMT encoding (`divT(a,b) = ite(a*b >= 0, q, -q)` with
+`q = div(|a|,|b|)`, `modT(a,b) = a - b*divT(a,b)`), written without the product:
+
+```
+function $abs($x: int): int { if $x >= 0 then $x else -$x }
+function $divT($x: int, $y: int): int { if ($x >= 0 && $y >= 0) || ($x <= 0 && $y <= 0) then $abs($x) / $abs($y) else -($abs($x) / $abs($y)) }
+function $modT($x: int, $y: int): int { if $y == 0 then $x else if $x >= 0 then $abs($x) % $abs($y) else -($abs($x) % $abs($y)) }
+```
+
+A `real` literal becomes a decimal (`2.5`) if it has one, else a quotient (`(1.0 / 3.0)`).
+
+**Bit-vectors.** `bvN` stays `bvN`; literals become `5bv8`. Each operator becomes a function with Ultimate's
+`{:builtin}` attribute (never `{:bvbuiltin}`, which Ultimate ignores, study U2), declared once per width:
+
+```
+function {:builtin "bvadd"} $bvadd8($x: bv8, $y: bv8): bv8;
+function {:builtin "bvslt"} $bvslt8($x: bv8, $y: bv8): bool;
+function {:builtin "sign_extend"} {:indices 8} $sign_extend8($x: bv8): bv16;
+```
+
+The `safe` forms map to the plain operator (their checks are `assert`s). `sMod` and `safeSMod` become `bvsrem`, which
+is what Strata's SMT encoding uses (study E4). `bvN.concat` becomes `++`. `bvN.extract_hi_lo` becomes `e[hi+1:lo]`:
+Boogie's upper bound is exclusive, Strata's inclusive (study s44). The overflow predicates (`bv8.sAddOverflow`, …)
+become helper functions with a body written with these builtins (`$bvSAddOverflow8`, …). `bvN.toUInt` becomes
+`{:builtin "bv2nat"} $bv2natN`. `bvN.toInt` and `as_bvN` are rejected.
+
+**Maps.** `Map K V` becomes `[K]V`, `select` `m[k]`, `update` `m[k := v]`, and `n[k] := v` `n := n[k := v]`.
+`const(v)` becomes a function with Ultimate's `{:const_array}` attribute, one per map type:
+
+```
+function {:const_array} $mapConst2($x: int): [int]int;
+```
+
+Strata's SMT encoding does not use the array theory by default, so it cannot prove map extensionality; Ultimate can
+(study s37a).
+
+**Quantifiers.** `forall` and `exists` are kept, with their triggers as `{ … }` groups. A trigger group is dropped
+unless each of its terms applies a function without a Boogie body or selects from a map, and it mentions the
+quantifier's own variable: Ultimate expands functions with a body, and a pattern must mention the variable it binds.
+Dropping a trigger never changes the meaning.
+
+**Types.** Type synonyms are expanded. Declared abstract types are kept.
 
 ## Identifiers
 
@@ -163,6 +251,14 @@ cannot clash with a Strata name:
 | `l$exit1`, … | end of the labelled block `l` |
 | `B$t1`, `B$f1` | the two targets of a `branch` in CFG block `B` |
 | `x$q0`, … | variable bound by a quantifier (number = nesting depth) |
+| `$abs`, `$divT`, `$modT` | helpers for truncating division |
+| `$bvadd8`, `$bvslt8`, `$sign_extend8`, `$bv2nat8`, … | bit-vector builtins, one per operator and width |
+| `$bvSAddOverflow8`, … | bit-vector overflow predicates |
+| `$mapConst1`, … | constant map of one map type |
+
+Strata's passes generate names too, which are escaped like any other: `f$24unguarded` (`f$unguarded`, the value of `f`
+outside its precondition), `$24__mono$23id$23int` (`$__mono#id#int`, a monomorphized copy), and the lemmas
+`f_body_calls_Int.SafeDiv_0`, `f_terminates_0` and `init_calls_…` labels.
 
 To undo the rewriting: drop a generated suffix (`$in`, `$vN`, `$exitN`, `$tN`, `$fN`, `$qN`, `$body`, `$k`) or the
 prefix `lemma$`, then replace each `$HH` and `$UHHHHHH` by its character.
@@ -194,7 +290,15 @@ non-zero on any difference.
 | `Locals` (study s31a, s31b, s36a) | `.bpl` | UNSAFE (`fresh_is_zero`) | `keeps_value` unknown, 2 fail, 3 pass |
 | `Decls` (types, constants, functions, axioms, `distinct`, lemmas) | `.bpl` | SAFE | 5/5 pass |
 | `Shadowing` (parameter or local named like a constant) | `.bpl` | SAFE | no goals |
-| `RejectFunction` (function with a body), `RejectTypeParams`, `RejectCover` | exit 4 | | |
+| `Functions` (bodies, `requires`, polymorphic functions, nullary function) | `.bpl` | UNSAFE (`set_y_calls_Int.SafeDiv_0`) | 5 pass, `set_y_calls_Int.SafeDiv_0` fail |
+| `Arith` (`int`, `divT`/`modT`, `real`) | `.bpl` | SAFE | 4/4 pass |
+| `Bitvectors` (every operator, overflow predicates, `toUInt`, extract, concat) | `.bpl` | UNSAFE (`init_calls_Bv32.SafeAdd_0`) | 2 pass, `init_calls_Bv32.SafeAdd_0` fail |
+| `Maps` (select, update, `const`, nested maps, map assignment) | `.bpl` | SAFE | 1/1 pass |
+| `RecFunctions` (`rec`, `requires`, mutual block) | `.bpl` | timeout (400 s; each function alone SAFE) | 13/13 pass |
+| `Quantifiers` (triggers kept and dropped) | `.bpl` | SAFE | `ex` unknown, 1 pass |
+| `RejectTypeParams`, `RejectCover`, `RejectPolyProc` (study s07), `RejectDatatype` (study s39c) | exit 4 | | |
+| `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda`, `RejectBvToInt`, `RejectAsBv` | exit 4 | | |
+| `RejectAxiomAfterCheck` (axiom after a generated well-formedness lemma) | exit 4 | | |
 | `RejectAxiomAfterProc`, `RejectDistinctAfterProc`, `RejectAxiomAfterLemma` (study s30a-s30c) | exit 4 | | |
 | `RejectOldInParam`, `RejectOldOutParam`, `RejectOldLocal`, `RejectOldRequires` (study s35b-s35e) | exit 1 | | |
 | `RejectLabelNested`, `RejectLabelCfg` (study s32b, s32c) | exit 1 | | |

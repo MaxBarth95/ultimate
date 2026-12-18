@@ -62,6 +62,8 @@ structure ProcInfo where
 
 structure St where
   fm : Lean.FileMap
+  /-- Strata's function factory after monomorphization. -/
+  factory : @Lambda.Factory Core.CoreLParams
   out : Array Line := #[]
   indent : Nat := 0
   procs : Std.HashMap String ProcInfo := {}
@@ -86,17 +88,31 @@ structure St where
   globalVars : Std.HashSet String := {}
   /-- The first procedure or lemma declared so far, if any (its range). After it, an axiom
       would no longer have Strata's scope. -/
-  firstProcOrLemma : Option (Option Range) := none
+  firstProcOrLemma : Option (Option Range × String) := none
+  /-- Type synonyms: name to parameters and right-hand side. -/
+  synonyms : Std.HashMap String (List String × LMonoTy) := {}
+  /-- Helper declarations, in order of first use (see `requireHelper`). -/
+  helpers : Array Line := #[]
+  helperNames : Std.HashSet String := {}
+  /-- `{:const_array}` functions, by printed map type. -/
+  constArrays : Std.HashMap String String := {}
+  /-- Strata names of the functions that have no Boogie body; they may appear in triggers. -/
+  uninterp : Std.HashSet String := {}
+  /-- The termination lemmas declared so far, by the function they belong to. -/
+  termLemmas : Std.HashMap String (Array Expr) := {}
 
 abbrev M := StateT St (Except Err)
 
 def unsupported (msg : String) (r : Option Range) : M α := throw (.unsupported msg r)
 def internal (msg : String) : M α := throw (.internal msg)
 
-def mdRange (md : MetaData Core.Expression) : M (Option Range) := do
+def mdRangeOf (fm : Lean.FileMap) (md : MetaData Core.Expression) : Option Range :=
   match getFileRange md with
-  | some fr => return Range.ofSourceRange (← get).fm fr.range
-  | none => return none
+  | some fr => Range.ofSourceRange fm fr.range
+  | none => none
+
+def mdRange (md : MetaData Core.Expression) : M (Option Range) := do
+  return mdRangeOf (← get).fm md
 
 /-- The range of an expression, or `dflt` when it has none. -/
 def exprRange (e : Expr) (dflt : Option Range) : M (Option Range) := do
@@ -182,24 +198,186 @@ def freshLabels (bases : List String) : M (List String) := do
 def freshLabel (base : String) : M String := do
   return (← freshLabels [base]).headD base
 
+/-! ## Helper declarations
+
+Operators without Boogie syntax become functions declared once, at the top of the output, when
+first used. Their names contain `$` followed by a lower-case letter, so they cannot clash with an
+escaped Strata name. -/
+
+/-- Declare the helper `name` with the declaration `decl`, unless it is declared already. -/
+def requireHelper (name decl : String) : M Unit :=
+  modify fun st =>
+    if st.helperNames.contains name then st
+    else { st with helperNames := st.helperNames.insert name,
+                   helpers := st.helpers.push { text := decl } }
+
+/-- `|x|` on `int`. -/
+def absHelper : M String := do
+  requireHelper "$abs" "function $abs($x: int): int { if $x >= 0 then $x else -$x }"
+  return "$abs"
+
+/-- Truncating division, as Strata's SMT encoding defines it:
+    `ite(a * b >= 0, q, -q)` with `q = div(|a|, |b|)`. `a * b >= 0` is written without the
+    product, which would be nonlinear. -/
+def divTHelper : M String := do
+  let abs ← absHelper
+  requireHelper "$divT" (s!"function $divT($x: int, $y: int): int \{ " ++
+    s!"if ($x >= 0 && $y >= 0) || ($x <= 0 && $y <= 0) then {abs}($x) / {abs}($y) " ++
+    s!"else -({abs}($x) / {abs}($y)) }")
+  return "$divT"
+
+/-- Truncating remainder, as Strata's SMT encoding defines it: `a - b * divT(a, b)`, so
+    `modT(a, 0) = a`. For `b != 0` this is `|a| mod |b|` with the sign of `a`, written without
+    the product. -/
+def modTHelper : M String := do
+  let abs ← absHelper
+  requireHelper "$modT" (s!"function $modT($x: int, $y: int): int \{ " ++
+    s!"if $y == 0 then $x else if $x >= 0 then {abs}($x) % {abs}($y) " ++
+    s!"else -({abs}($x) % {abs}($y)) }")
+  return "$modT"
+
+/-- A bit-vector operation of width `n` as a function with `{:builtin "op"}`. Ultimate ignores
+    `{:bvbuiltin}` (study U2). `arity` is 1 or 2; `pred` says whether the result is `bool`. -/
+def bvBuiltin (op : String) (n : Nat) (arity : Nat := 2) (pred := false) : M String := do
+  let name := s!"${op}{n}"
+  let params := if arity == 1 then s!"$x: bv{n}" else s!"$x: bv{n}, $y: bv{n}"
+  let res := if pred then "bool" else s!"bv{n}"
+  requireHelper name s!"function \{:builtin \"{op}\"} {name}({params}): {res};"
+  return name
+
+/-- `sign_extend` or `zero_extend` (`kind`) of a bit vector of width `n` by `n` bits. -/
+def bvExtend (kind : String) (n : Nat) : M String := do
+  let name := s!"${kind}{n}"
+  requireHelper name
+    s!"function \{:builtin \"{kind}\"} \{:indices {n}} {name}($x: bv{n}): bv{2 * n};"
+  return name
+
+def bvLit (v n : Nat) : String := s!"{v % 2 ^ n}bv{n}"
+
+/-- Strata's overflow predicate `kind` on width `n`, defined by a Boogie body from builtin
+    operations, as Strata's SMT encoding defines it (`bvsaddo`, ..., `bvumulo`). -/
+def bvOverflowHelper (kind : Core.BvOpKind) (n : Nat) : M String := do
+  let name := s!"$bv{kind}{n}"
+  if (← get).helperNames.contains name then return name
+  let zero := bvLit 0 n
+  let minS := bvLit (2 ^ (n - 1)) n
+  let ones := bvLit (2 ^ n - 1) n
+  let binary := s!"($x: bv{n}, $y: bv{n}): bool"
+  let decl ← match kind with
+    | .SNegOverflow => pure s!"($x: bv{n}): bool \{ $x == {minS} }"
+    | .UNegOverflow => pure s!"($x: bv{n}): bool \{ $x != {zero} }"
+    | .SAddOverflow | .SSubOverflow =>
+      let slt ← bvBuiltin "bvslt" n (pred := true)
+      let op ← bvBuiltin (if kind == .SAddOverflow then "bvadd" else "bvsub") n
+      let sameSign := if kind == .SAddOverflow then "==" else "!="
+      pure (binary ++ s!" \{ ({slt}($x, {zero}) {sameSign} {slt}($y, {zero})) && " ++
+        s!"({slt}({op}($x, $y), {zero}) != {slt}($x, {zero})) }")
+    | .SMulOverflow =>
+      let ext ← bvExtend "sign_extend" n
+      let mul ← bvBuiltin "bvmul" (2 * n)
+      let sle ← bvBuiltin "bvsle" (2 * n) (pred := true)
+      let lo := bvLit (2 ^ (2 * n) - 2 ^ (n - 1)) (2 * n)
+      let hi := bvLit (2 ^ (n - 1) - 1) (2 * n)
+      let p := s!"{mul}({ext}($x), {ext}($y))"
+      pure (binary ++ s!" \{ !({sle}({lo}, {p}) && {sle}({p}, {hi})) }")
+    | .SDivOverflow => pure (binary ++ s!" \{ $x == {minS} && $y == {ones} }")
+    | .UAddOverflow =>
+      let ult ← bvBuiltin "bvult" n (pred := true)
+      let add ← bvBuiltin "bvadd" n
+      pure (binary ++ s!" \{ {ult}({add}($x, $y), $x) }")
+    | .USubOverflow =>
+      let ult ← bvBuiltin "bvult" n (pred := true)
+      pure (binary ++ s!" \{ {ult}($x, $y) }")
+    | .UMulOverflow =>
+      let ext ← bvExtend "zero_extend" n
+      let mul ← bvBuiltin "bvmul" (2 * n)
+      let ugt ← bvBuiltin "bvugt" (2 * n) (pred := true)
+      pure (binary ++ s!" \{ {ugt}({mul}({ext}($x), {ext}($y)), {bvLit (2 ^ n - 1) (2 * n)}) }")
+    | _ => internal s!"no overflow predicate {kind}"
+  requireHelper name s!"function {name}{decl}"
+  return name
+
+/-- `bvN.toUInt` (SMT `ubv_to_int`) as `{:builtin "bv2nat"}`, which Ultimate supports. -/
+def bv2natHelper (n : Nat) : M String := do
+  let name := s!"$bv2nat{n}"
+  requireHelper name s!"function \{:builtin \"bv2nat\"} {name}($x: bv{n}): int;"
+  return name
+
 /-! ## Types and expressions -/
 
-def printTy (t : LMonoTy) (r : Option Range) : M String := do
+partial def substTy (s : List (String × LMonoTy)) (t : LMonoTy) : LMonoTy :=
+  match t with
+  | .ftvar a => (s.lookup a).getD t
+  | .tcons n args => .tcons n (args.map (substTy s))
+  | .bitvec n => .bitvec n
+
+def bvWidths : List (String × Nat) :=
+  [("W1", 1), ("W8", 8), ("W16", 16), ("W32", 32), ("W64", 64), ("W128", 128)]
+
+partial def printTy (t : LMonoTy) (r : Option Range) : M String := do
   match t with
   | .tcons "int" [] => return "int"
   | .tcons "bool" [] => return "bool"
-  | .tcons n [] =>
-    if (← get).types.contains n then return escapeIdent n
-    else unsupported s!"type `{Std.format t}`" r
-  | _ => unsupported s!"type `{Std.format t}`" r
+  | .tcons "real" [] => return "real"
+  | .bitvec n => if n == 0 then unsupported "type `bv0`" r else return s!"bv{n}"
+  | .tcons "bv" [.tcons w []] =>
+    match bvWidths.lookup w with
+    | some n => return s!"bv{n}"
+    | none => unsupported s!"type `{Std.format t}`" r
+  | .tcons "Map" [k, v] => return s!"[{← printTy k r}]{← printTy v r}"
+  | .tcons n args =>
+    if let some (ps, rhs) := (← get).synonyms[n]? then
+      if ps.length == args.length then return ← printTy (substTy (ps.zip args) rhs) r
+    if args.isEmpty && (← get).types.contains n then return escapeIdent n
+    let why := match n with
+      | "Sequence" => " (sequences are not supported)"
+      | "Set" => " (sets are not supported)"
+      | "arrow" => " (function-typed values and lambdas are not supported)"
+      | "regex" => " (regular expressions are not supported)"
+      | "Heap" | "Ref" | "Field" | "FieldId" | "Locs" | "Tag" => " (the heap API is not supported)"
+      | _ => if n.endsWith "string" || n.endsWith "String" then " (strings are not supported)"
+             else if args.isEmpty then "" else " (types with parameters are not supported)"
+    unsupported s!"type `{Std.format t}`{why}" r
+  | .ftvar a => unsupported s!"type variable `{a}`" r
+
+def unOps : List (String × String) := [("Int.Neg", "-"), ("Real.Neg", "-"), ("Bool.Not", "!")]
 
 def binOps : List (String × String) :=
   [("Int.Add", "+"), ("Int.Sub", "-"), ("Int.Mul", "*"), ("Int.Div", "/"),
-   ("Int.Mod", "%"), ("Int.Lt", "<"), ("Int.Le", "<="), ("Int.Gt", ">"),
-   ("Int.Ge", ">="), ("Bool.And", "&&"), ("Bool.Or", "||"),
-   ("Bool.Implies", "==>"), ("Bool.Equiv", "<==>")]
+   ("Int.SafeDiv", "/"), ("Int.Mod", "%"), ("Int.SafeMod", "%"), ("Int.Lt", "<"),
+   ("Int.Le", "<="), ("Int.Gt", ">"), ("Int.Ge", ">="),
+   ("Real.Add", "+"), ("Real.Sub", "-"), ("Real.Mul", "*"), ("Real.Div", "/"),
+   ("Real.Lt", "<"), ("Real.Le", "<="), ("Real.Gt", ">"), ("Real.Ge", ">="),
+   ("Bool.And", "&&"), ("Bool.Or", "||"), ("Bool.Implies", "==>"), ("Bool.Equiv", "<==>")]
 
-def unOps : List (String × String) := [("Int.Neg", "-"), ("Bool.Not", "!")]
+/-- The SMT-LIB operation of a bit-vector operator: the name, its arity, and whether its result is
+    `bool`. A safe operator is its unsafe one; precondition elimination has added its checks. -/
+def bvSmtOp : Core.BvOpKind → Option (String × Nat × Bool)
+  | .Neg | .SafeNeg | .SafeUNeg => some ("bvneg", 1, false)
+  | .Not => some ("bvnot", 1, false)
+  | .Add | .SafeAdd | .SafeUAdd => some ("bvadd", 2, false)
+  | .Sub | .SafeSub | .SafeUSub => some ("bvsub", 2, false)
+  | .Mul | .SafeMul | .SafeUMul => some ("bvmul", 2, false)
+  | .UDiv => some ("bvudiv", 2, false)
+  | .UMod => some ("bvurem", 2, false)
+  | .SDiv | .SafeSDiv => some ("bvsdiv", 2, false)
+  -- Strata's `sMod` is SMT-LIB's `bvsrem`, not `bvsmod` (study E4).
+  | .SMod | .SafeSMod => some ("bvsrem", 2, false)
+  | .And => some ("bvand", 2, false)
+  | .Or => some ("bvor", 2, false)
+  | .Xor => some ("bvxor", 2, false)
+  | .Shl => some ("bvshl", 2, false)
+  | .UShr => some ("bvlshr", 2, false)
+  | .SShr => some ("bvashr", 2, false)
+  | .ULt => some ("bvult", 2, true)
+  | .ULe => some ("bvule", 2, true)
+  | .UGt => some ("bvugt", 2, true)
+  | .UGe => some ("bvuge", 2, true)
+  | .SLt => some ("bvslt", 2, true)
+  | .SLe => some ("bvsle", 2, true)
+  | .SGt => some ("bvsgt", 2, true)
+  | .SGe => some ("bvsge", 2, true)
+  | _ => none
 
 partial def spine (e : Expr) (acc : List Expr) : Expr × List Expr :=
   match e with
@@ -222,6 +400,63 @@ def stripParens (s : String) : String := Id.run do
     i := i + 1
   return String.ofList (cs.drop 1 |>.dropLast)
 
+/-- A Boogie `real` literal: a decimal when the value has one, else a quotient. -/
+def realLit (q : Rat) : String :=
+  let neg := q.num < 0
+  let n := q.num.natAbs
+  let d := q.den
+  -- d = 2^a * 5^b has a finite decimal expansion with max(a, b) digits.
+  let rec strip (d p : Nat) (fuel : Nat) : Nat :=
+    match fuel with
+    | 0 => d
+    | f + 1 => if d % p == 0 && d > 1 then strip (d / p) p f else d
+  let s := if d == 1 then s!"{n}.0"
+    else if strip (strip d 2 d) 5 d == 1 then
+      let k := (List.range (d + 1)).find? (fun k => (10 ^ k) % d == 0) |>.getD 0
+      let scaled := n * (10 ^ k / d)
+      let ip := scaled / 10 ^ k
+      let fp := toString (scaled % 10 ^ k)
+      s!"{ip}." ++ "".pushn '0' (k - fp.length) ++ fp
+    else s!"({n}.0 / {d}.0)"
+  if neg then s!"(-{s})" else s
+
+/-- Whether `e` mentions the bound variable `k` levels out. -/
+partial def mentionsBVar (e : Expr) (k : Nat) : Bool :=
+  match e with
+  | .bvar _ i => i == k
+  | .app _ f a => mentionsBVar f k || mentionsBVar a k
+  | .ite _ c t f => mentionsBVar c k || mentionsBVar t k || mentionsBVar f k
+  | .eq _ a b => mentionsBVar a k || mentionsBVar b k
+  | .abs _ _ _ b => mentionsBVar b (k + 1)
+  | .quant _ _ _ _ tr b => mentionsBVar tr (k + 1) || mentionsBVar b (k + 1)
+  | _ => false
+
+/-- The trigger groups of a quantifier (`LExpr.noTrigger`, or a `Triggers.addGroup` spine), each
+    a list of terms. -/
+partial def triggerGroups (tr : Expr) : Option (List (List Expr)) :=
+  let rec group (g : Expr) (acc : List Expr) : Option (List Expr) :=
+    match g with
+    | .op _ o _ => if o.name == "TriggerGroup.empty" then some acc else none
+    | .app _ (.app _ (.op _ o _) t) rest =>
+      if o.name == "TriggerGroup.addTrigger" then group rest (t :: acc) else none
+    | _ => none
+  let rec groups (t : Expr) (acc : List (List Expr)) : Option (List (List Expr)) :=
+    match t with
+    | .bvar _ _ => some acc
+    | .op _ o _ => if o.name == "Triggers.empty" then some acc else none
+    | .app _ (.app _ (.op _ o _) g) rest =>
+      if o.name == "Triggers.addGroup" then do
+        let ts ← group g []
+        groups rest (ts :: acc)
+      else none
+    | _ => none
+  match tr with
+  | .bvar _ _ => some []
+  | _ => match groups tr [] with
+    | some gs => some gs
+    | none => some [[tr]]
+
+mutual
 /-- Print an expression. Compound expressions are parenthesised. `bvs` names
     the bound variables, innermost first. `ctx` is the range of the enclosing
     construct, used when the expression has none of its own. -/
@@ -232,7 +467,12 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
     match c with
     | .intConst i => return if i < 0 then s!"(-{i.natAbs})" else s!"{i}"
     | .boolConst b => return if b then "true" else "false"
-    | _ => unsupported "literal of a type other than int and bool" r
+    | .rationalConst q => return realLit q
+    | .bitvecConst n b => return bvLit b.toNat n
+    | .strConst .. => unsupported "string literal" r
+    | .mapConst .. => unsupported "map literal" r
+    | .sequenceConst .. => unsupported "sequence literal" r
+    | _ => unsupported "literal" r
   | .bvar _ i =>
     match bvs[i]? with
     | some n => return n
@@ -241,42 +481,120 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
   | .eq _ a b => return s!"({← printExpr bvs a r} == {← printExpr bvs b r})"
   | .ite _ c t f =>
     return s!"(if {← printExpr bvs c r} then {← printExpr bvs t r} else {← printExpr bvs f r})"
-  | .quant _ k name ty _trigger body =>
-    -- Triggers are hints only; they are dropped.
+  | .quant _ k name ty tr body =>
     let some ty := ty | unsupported "quantifier without a type annotation" r
     let tyS ← printTy ty r
     let base := if name.isEmpty then "" else escapeIdent name
     let n := s!"{base}$q{bvs.length}"
     let kw := match k with | .all => "forall" | .exist => "exists"
-    return s!"({kw} {n}: {tyS} :: {← printExpr (n :: bvs) body r})"
+    let trs ← printTriggers (n :: bvs) tr r
+    return s!"({kw} {n}: {tyS} :: {trs}{← printExpr (n :: bvs) body r})"
   | .abs .. => unsupported "lambda expression" r
-  | .op _ o _ =>
-    match (← get).consts[o.name]? with
-    | some b => return b
-    | none => unsupported s!"function or constant `{o.name}`" r
+  | .op _ o oty => printApp bvs o.name oty [] r
   | .app .. =>
     let (f, args) := spine e []
-    if let .op _ o _ := f then
-      if let some (b, arity) := (← get).funcs[o.name]? then
-        if args.length != arity then
-          unsupported s!"partial application of function `{o.name}`" r
-        let as ← args.mapM fun a => do return stripParens (← printExpr bvs a r)
-        return s!"{b}({", ".intercalate as})"
-    match f, args with
-    | .op _ o _, [.eq _ a b] =>
-      if o.name == "Bool.Not" then
-        return s!"({← printExpr bvs a r} != {← printExpr bvs b r})"
-      else unsupported s!"function `{o.name}`" r
-    | .op _ o _, [a] =>
-      match unOps.lookup o.name with
-      | some op => return s!"({op}{← printExpr bvs a r})"
-      | none => unsupported s!"function `{o.name}`" r
-    | .op _ o _, [a, b] =>
-      match binOps.lookup o.name with
-      | some op => return s!"({← printExpr bvs a r} {op} {← printExpr bvs b r})"
-      | none => unsupported s!"function `{o.name}`" r
-    | .op _ o _, _ => unsupported s!"function `{o.name}`" r
-    | _, _ => unsupported "application of a non-function" r
+    match f with
+    | .op _ o oty => printApp bvs o.name oty args r
+    | _ => unsupported "application of a non-function (a lambda or a function-typed value)" r
+
+/-- An operator or function `name` of type `oty` applied to `args`. -/
+partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
+    (args : List Expr) (r : Option Range) : M String := do
+  let st ← get
+  if args.isEmpty then
+    if let some b := st.consts[name]? then return b
+  if let some (b, arity) := st.funcs[name]? then
+    if args.length != arity then unsupported s!"partial application of function `{name}`" r
+    let as ← args.mapM fun a => do return stripParens (← printExpr bvs a r)
+    return s!"{b}({", ".intercalate as})"
+  -- `!(a == b)` reads better as `a != b`.
+  if let ("Bool.Not", [.eq _ a b]) := (name, args) then
+    return s!"({← printExpr bvs a r} != {← printExpr bvs b r})"
+  -- A monomorphized copy of a built-in operator (`select` at `int`, say) is that operator.
+  let name := ((st.factory[name]?).bind (Strata.DL.Util.FuncAttr.findMonoCopyOf ·.attr)).getD name
+  let as ← args.mapM (printExpr bvs · r)
+  let call (f : String) : String := s!"{f}({", ".intercalate (as.map stripParens)})"
+  match as with
+  | [a] => if let some op := unOps.lookup name then return s!"({op}{a})"
+  | [a, b] => if let some op := binOps.lookup name then return s!"({a} {op} {b})"
+  | _ => pure ()
+  match Core.CoreOp.ofString name, as with
+  | .numeric ⟨.int, .DivT⟩, [_, _] | .numeric ⟨.int, .SafeDivT⟩, [_, _] =>
+    return call (← divTHelper)
+  | .numeric ⟨.int, .ModT⟩, [_, _] | .numeric ⟨.int, .SafeModT⟩, [_, _] =>
+    return call (← modTHelper)
+  | .bv ⟨n, .Concat⟩, [a, b] =>
+    let _ := n
+    return s!"({a} ++ {b})"
+  | .bv ⟨n, .ToUInt⟩, [_] => return call (← bv2natHelper n)
+  | .bv ⟨n, .ToInt⟩, _ =>
+    unsupported (s!"`bv{n}.toInt` (signed conversion to `int`): no conversion known to work " ++
+      "in Ultimate besides `bv2nat`") r
+  | .bv ⟨n, k⟩, _ =>
+    match bvSmtOp k with
+    | some (op, arity, pred) =>
+      if as.length != arity then unsupported s!"partial application of `{name}`" r
+      return call (← bvBuiltin op n arity pred)
+    | none =>
+      if (Core.BvOpKind.names.lookup k).isSome && (toString k).endsWith "Overflow" then
+        return call (← bvOverflowHelper k n)
+      unsupported s!"bit-vector operator `{name}`" r
+  | .bvExtract _ hi lo, [a] =>
+    -- Strata's upper bound is inclusive (SMT-LIB `extract`), Boogie's exclusive.
+    let ident := !a.front.isDigit && a.all (fun c => c.isAlphanum || c == '$' || c == '_')
+    let a := if ident || stripParens a != a then a else s!"({a})"
+    return s!"{a}[{hi + 1}:{lo}]"
+  | .intToBv n, _ =>
+    unsupported s!"`as_bv{n}` (conversion from `int`): no conversion known to work in Ultimate" r
+  | .map .Select, [m, k] => return s!"{m}[{stripParens k}]"
+  | .map .Update, [m, k, v] => return s!"{m}[{stripParens k} := {stripParens v}]"
+  | .map .Const, [v] =>
+    let some (.tcons "arrow" [vt, mt]) := oty
+      | internal s!"`mapConst` without its type"
+    let mS ← printTy mt r
+    let vS ← printTy vt r
+    let key := s!"{mS}"
+    let f ← match (← get).constArrays[key]? with
+      | some f => pure f
+      | none =>
+        let f := s!"$mapConst{(← get).constArrays.size + 1}"
+        modify fun st => { st with constArrays := st.constArrays.insert key f }
+        requireHelper f s!"function \{:const_array} {f}($x: {vS}): {mS};"
+        pure f
+    return s!"{f}({stripParens v})"
+  | .str _, _ | .re _, _ => unsupported s!"string operation `{name}`" r
+  | .seq _, _ => unsupported s!"sequence operation `{name}`" r
+  | .set _, _ => unsupported s!"set operation `{name}`" r
+  | .map _, _ => unsupported s!"map operation `{name}`" r
+  | _, _ =>
+    if args.isEmpty then unsupported s!"function or constant `{name}`" r
+    else unsupported s!"function `{name}`" r
+
+/-- The triggers of a quantifier, as Boogie trigger groups followed by a space. A group is kept
+    only if each of its terms applies a function that Boogie does not expand (one without a
+    Boogie body) or selects from a map, and the group mentions the quantifier's variable: Ultimate
+    expands a function with a body at each use, which would leave a trigger that is not a
+    pattern, and a pattern must mention the variable it binds. (A Strata quantifier over several
+    variables is nested quantifiers over one each; its triggers are on the innermost.) Triggers
+    only guide the solver, so dropping one does not change the meaning. -/
+partial def printTriggers (bvs : List String) (tr : Expr) (r : Option Range) : M String := do
+  let some groups := triggerGroups tr | return ""
+  let mut out := ""
+  for g in groups do
+    if g.isEmpty then continue
+    let ok ← g.allM fun t => do
+      match spine t [] with
+      | (.op _ o _, _ :: _) =>
+        let st ← get
+        let base := ((st.factory[o.name]?).bind
+          (Strata.DL.Util.FuncAttr.findMonoCopyOf ·.attr)).getD o.name
+        return st.uninterp.contains o.name || base == "select"
+      | _ => return false
+    if !ok || !g.any (mentionsBVar · 0) then continue
+    let ts ← g.mapM fun t => do return stripParens (← printExpr bvs t r)
+    out := out ++ s!"\{ {", ".intercalate ts} } "
+  return out
+end
 
 def printTop (e : Expr) (ctx : Option Range) : M String := do
   return stripParens (← printExpr [] e ctx)
@@ -595,19 +913,41 @@ def emitLemma (l : Core.Lemma) (r : Option Range) : M Unit := do
 /-- Strata applies an axiom only to the procedures and lemmas declared after it, Boogie to all
     of them. An axiom after the first procedure or lemma is therefore rejected. -/
 def checkAxiomScope (what : String) (r : Option Range) : M Unit := do
-  if let some pr := (← get).firstProcOrLemma then
-    let at_ := match pr with | some pr => s!" (line {pr.startLine})" | none => ""
-    unsupported (s!"{what} after the first procedure or lemma{at_}: Strata applies it only to " ++
-      "later declarations, Boogie to all of them; declare it before every procedure and lemma") r
+  if let some (pr, kind) := (← get).firstProcOrLemma then
+    let at_ := match pr with | some pr => s!", line {pr.startLine}" | none => ""
+    unsupported (s!"{what} after the first procedure or lemma ({kind}{at_}): Strata applies it " ++
+      "only to later declarations, Boogie to all of them; declare it before every procedure " ++
+      "and lemma") r
 
-/-- A function without a body. Without parameters it is a constant, which may have a value. -/
-def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
+/-- Checks every function declaration needs. After precondition elimination no function has
+    `requires`; after monomorphization none has type parameters. -/
+def checkFunc (f : Core.Function) (r : Option Range) : M Unit := do
   let name := f.name.name
   if !f.typeArgs.isEmpty then unsupported "polymorphic function" r
-  if f.isRecursive then unsupported "`rec` function" r
-  if !f.preconditions.isEmpty then unsupported "function with `requires`" r
-  if f.isConstr || !f.axioms.isEmpty || f.measure.isSome then
-    unsupported s!"function `{name}`" r
+  if !f.preconditions.isEmpty then
+    internal s!"function `{name}` still has `requires` after precondition elimination"
+  if f.isConstr || !f.axioms.isEmpty then unsupported s!"function `{name}`" r
+
+/-- The parameters of `f`: Strata name, Boogie name and Boogie type. They avoid the names of the
+    global constants. -/
+def funcParams (f : Core.Function) (r : Option Range) : M (List (String × String × String)) := do
+  let globals := (← get).globalVars
+  f.inputs.toList.mapM fun (x, ty) => do
+    let tyS ← printTy ty r
+    let px := escapeIdent x.name
+    let px := if globals.contains px then s!"{px}$v2" else px
+    return (x.name, px, tyS)
+
+def paramList (ps : List (String × String × String)) : String :=
+  ", ".intercalate (ps.map fun (_, b, t) => s!"{b}: {t}")
+
+/-- A function that is not recursive. Without parameters it is a constant, which may have a
+    value. With parameters and a body it is a Boogie function with that body, which Ultimate
+    expands at each use. -/
+def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
+  let name := f.name.name
+  checkFunc f r
+  if f.isRecursive || f.measure.isSome then unsupported s!"function `{name}`" r
   let outTy ← printTy f.output r
   let b := escapeIdent name
   if f.inputs.isEmpty then
@@ -620,28 +960,93 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
     modify fun st => { st with consts := st.consts.insert name b,
                                globalVars := st.globalVars.insert b }
   else
-    if f.body.isSome then unsupported "function with a body" r
-    let globals := (← get).globalVars
-    let mut params : Array String := #[]
-    for (x, ty) in f.inputs.toList do
-      let tyS ← printTy ty r
-      let px := escapeIdent x.name
-      let px := if globals.contains px then s!"{px}$v2" else px
-      params := params.push s!"{px}: {tyS}"
-    emit s!"function {b}({", ".intercalate params.toList}): {outTy};" r
+    let ps ← funcParams f r
+    match f.body with
+    | none =>
+      emit s!"function {b}({paramList ps}): {outTy};" r
+      modify fun st => { st with uninterp := st.uninterp.insert name }
+    | some body =>
+      let br ← exprRange body r
+      let bs ← withEnv (ps.map fun (x, px, _) => (x, px)) (printTop body br)
+      emit s!"function {b}({paramList ps}): {outTy} \{ {bs} }" r
     modify fun st => { st with funcs := st.funcs.insert name (b, f.inputs.length) }
+
+/-- The names of the operators `e` applies. -/
+partial def opNames (e : Expr) : List String :=
+  match e with
+  | .op _ o _ => [o.name]
+  | .app _ f a => opNames f ++ opNames a
+  | .ite _ c t f => opNames c ++ opNames t ++ opNames f
+  | .eq _ a b => opNames a ++ opNames b
+  | .abs _ _ _ b => opNames b
+  | .quant _ _ _ _ tr b => opNames tr ++ opNames b
+  | _ => []
+
+/-- A block of `rec` functions. Each becomes a Boogie function without a body, which Ultimate
+    does not expand (expanding a recursive body overflows its stack, study C2), and a defining
+    axiom `G ==> (forall x̄ :: f(x̄) == body)`.
+
+    - `body` is the body after precondition elimination, which guards it by the function's
+      `requires`: `if pre(x̄) then body else f$unguarded(x̄)`. So the axiom states the equation
+      only where `requires` holds, as Strata means it (study S5, s39b).
+    - `G` is the conjunction of the block's termination lemmas, which Strata's termination check
+      generates and which the exporter also emits as `lemma$…` procedures. They are closed and
+      do not mention the block's functions. Where they hold, the equations have a solution, by
+      well-founded recursion on the measure. Where they do not, the axiom says nothing. So the
+      axiom is consistent whether or not the function terminates; an unguarded axiom for a
+      function that does not terminate (`f(n) == f(n) + 1`) would let Ultimate prove anything
+      (study S5, s39a, s39e). A failing termination lemma is reported by its procedure. -/
+def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
+  let names := funcs.map (·.name.name)
+  for f in funcs do
+    checkFunc f r
+    if f.attr.contains .unverified then
+      unsupported (s!"`rec` function `{f.name.name}` marked unverified: Strata checks no " ++
+        "termination for it, so its defining axiom could be contradictory") r
+    if f.inputs.isEmpty then unsupported "`rec` function without parameters" r
+    if f.body.isNone then unsupported "`rec` function without a body" r
+  -- Declarations first: the bodies may call any function of the block.
+  for f in funcs do
+    let ps ← funcParams f r
+    let b := escapeIdent f.name.name
+    emit s!"function {b}({paramList ps}): {← printTy f.output r};" r
+    modify fun st => { st with funcs := st.funcs.insert f.name.name (b, f.inputs.length),
+                               uninterp := st.uninterp.insert f.name.name }
+  let tl := (← get).termLemmas
+  let lemmas := names.flatMap fun n => (tl[n]?.getD #[]).toList
+  if lemmas.any (fun l => (opNames l).any names.contains) then
+    unsupported "termination lemma that mentions a function of its own `rec` block" r
+  let gs ← lemmas.mapM fun l => do return s!"({← printTop l r})"
+  let guard := " && ".intercalate gs
+  for f in funcs do
+    let ps ← funcParams f r
+    let some body := f.body | internal "rec function without a body"
+    let br ← exprRange body r
+    let bs ← withEnv (ps.map fun (x, px, _) => (x, px)) (printTop body br)
+    let lhs := s!"{escapeIdent f.name.name}({", ".intercalate (ps.map (·.2.1))})"
+    let defn := s!"(forall {paramList ps} :: {lhs} == ({bs}))"
+    emit (if gs.isEmpty then s!"axiom {defn};" else s!"axiom ({guard}) ==> {defn};") r
 
 def emitDecl (d : Core.Decl) : M Unit := do
   let r ← mdRange d.metadata
-  let markProcOrLemma : M Unit := modify fun st =>
-    if st.firstProcOrLemma.isSome then st else { st with firstProcOrLemma := some r }
+  let markProcOrLemma (kind : String) : M Unit := modify fun st =>
+    if st.firstProcOrLemma.isSome then st else { st with firstProcOrLemma := some (r, kind) }
   match d with
   | .proc p md =>
     emitProc p md
-    markProcOrLemma
-  | .lemma l _ =>
+    markProcOrLemma s!"procedure `{p.header.name.name}`"
+  | .lemma l md =>
     emitLemma l r
-    markProcOrLemma
+    -- Strata's termination and well-formedness checks are lemmas too, and have its scope.
+    let generated := md.isGeneratedBy "termCheck" || md.isGeneratedBy "precondElim" ||
+      md.terminationObligation?.isSome
+    markProcOrLemma (if generated then s!"check `{l.name}` that Strata generates"
+      else s!"lemma `{l.name}`")
+    -- A termination lemma of a `rec` function guards that function's defining axiom.
+    if let some (f, _, _) := md.terminationObligation? then
+      modify fun st =>
+        let ls := (st.termLemmas[f]?.getD #[]).push l.e
+        { st with termLemmas := st.termLemmas.insert f ls }
   | .ax a _ =>
     checkAxiomScope "axiom" r
     emit s!"axiom {← printTop a.e r};" r (some a.name)
@@ -655,10 +1060,12 @@ def emitDecl (d : Core.Decl) : M Unit := do
     if !tc.params.isEmpty then unsupported "type with parameters" r
     emit s!"type {escapeIdent tc.name};" r
     modify fun st => { st with types := st.types.insert tc.name }
-  | .type (.syn _) _ => unsupported "type synonym" r
-  | .type (.data _) _ => unsupported "datatype" r
+  | .type (.syn s) _ =>
+    -- Type checking has expanded the synonym everywhere; it is kept to expand any type left.
+    modify fun st => { st with synonyms := st.synonyms.insert s.name (s.typeArgs, s.type) }
+  | .type (.data _) _ => unsupported "datatype (not supported yet)" r
   | .func f _ => emitFunc f r
-  | .recFuncBlock _ _ => unsupported "`rec` function" r
+  | .recFuncBlock fs _ => emitRecBlock fs r
 
 def procInfo (p : Core.Procedure) : ProcInfo :=
   { bname := escapeIdent p.header.name.name
@@ -668,7 +1075,8 @@ def procInfo (p : Core.Procedure) : ProcInfo :=
       match c.attr with | .Free => some c.expr | .Default => none
     polymorphic := !p.header.typeArgs.isEmpty }
 
-def exportProgram (fm : Lean.FileMap) (prog : Core.Program) : Except Err (Array Line) := do
+def exportProgram (fm : Lean.FileMap) (factory : @Lambda.Factory Core.CoreLParams)
+    (prog : Core.Program) : Except Err (Array Line) := do
   let go : M Unit := do
     for d in prog.decls do
       if let .proc p _ := d then
@@ -680,7 +1088,9 @@ def exportProgram (fm : Lean.FileMap) (prog : Core.Program) : Except Err (Array 
       if !(← get).out.isEmpty && (big || prevBig) then blankLine
       prevBig := big
       emitDecl d
-  let ((), st) ← go.run { fm }
-  return st.out
+  let ((), st) ← go.run { fm, factory }
+  -- The helper declarations go first.
+  if st.helpers.isEmpty then return st.out
+  return st.helpers.push { text := "" } ++ st.out
 
 end StrataToBoogie

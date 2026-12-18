@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: function with a body","range":{"endColumn":44,"endLine":4,"startColumn":1,"startLine":4},"severity":"error"}

@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: type `(arrow int int)` (function-typed values and lambdas are not supported)","range":{"endColumn":58,"endLine":4,"startColumn":1,"startLine":4},"severity":"error"}

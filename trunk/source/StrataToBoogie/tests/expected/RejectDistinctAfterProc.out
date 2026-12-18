@@ -1,2 +1,2 @@
 exit: 4
-{"kind":"unsupported","message":"unsupported: `distinct` after the first procedure or lemma (line 6): Strata applies it only to later declarations, Boogie to all of them; declare it before every procedure and lemma","range":{"endColumn":24,"endLine":7,"startColumn":1,"startLine":7},"severity":"error"}
+{"kind":"unsupported","message":"unsupported: `distinct` after the first procedure or lemma (procedure `Before`, line 6): Strata applies it only to later declarations, Boogie to all of them; declare it before every procedure and lemma","range":{"endColumn":24,"endLine":7,"startColumn":1,"startLine":7},"severity":"error"}

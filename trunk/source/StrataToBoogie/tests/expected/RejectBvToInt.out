@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: `bv8.toInt` (signed conversion to `int`): no conversion known to work in Ultimate besides `bv2nat`","range":{"endColumn":61,"endLine":6,"startColumn":49,"startLine":6},"severity":"error"}

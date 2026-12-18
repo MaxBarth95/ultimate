@@ -69,13 +69,13 @@ rejected with exit code 4 and a Strata position.
 | `lemma L` | Procedure `lemma$L` asserting the formula, never an axiom | S6 |
 | `cover` | Rejected | S7 |
 | Function with a body, not recursive | Boogie function with a body | |
-| `rec function` | `{:inline false}` function plus a definitional axiom guarded by its `requires` | Contradictory axioms (S5), stack overflow (C2) |
+| `rec function` | Uninterpreted function plus a definitional `forall` axiom that holds only if Strata's termination lemmas hold; the lemmas are checked as `lemma$` procedures. With `requires`, arguments outside it map to an unconstrained `f$unguarded`. Rejected: unverified, bodyless, parameterless or polymorphic | Contradictory axioms (S5), stack overflow (C2) |
 | Function `requires`, safe operators | Strata's `precondElim` pass, which turns them into asserts | S4, short-circuit guards (U3) |
 | `int.div`, `int.mod` | `/`, `%` (the same Euclidean SMT meaning) | |
-| `int.divT`, `int.modT` | `{:smtdefined}` functions with truncating semantics, `modT(a, 0) = a` | E5 |
+| `int.divT`, `int.modT` | Functions `$divT`, `$modT` with bodies, as in Strata's SMT encoding (truncating, `modT(a, 0) = a`) | E5 |
 | `bvN.op` | Functions with **`{:builtin}`**, never `{:bvbuiltin}`; `sMod` → `bvsrem`; extract `hi` + 1 | U2, E4, extract upper bound |
 | `bvN.toUInt` | `{:builtin "bv2nat"}` | |
-| `toInt`, `as_bvN` | Rejected; no working conversion found in Ultimate | |
+| `bvN.toInt`, `as_bvN` | Rejected; no working conversion found in Ultimate | |
 | `Map K V`, `mapConst` | `[K]V`; `{:const_array}` function | |
 | Polymorphic functions | Strata's `monomorphizeFunctions`, called from Lean. Polymorphic procedures and parameterised types are rejected | C1 |
 | Datatypes (last step) | Abstract type plus constructor, tester and selector functions and axioms | C4 |
