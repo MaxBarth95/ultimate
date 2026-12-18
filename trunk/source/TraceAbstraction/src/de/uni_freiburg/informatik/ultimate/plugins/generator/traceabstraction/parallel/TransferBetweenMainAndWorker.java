@@ -36,6 +36,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -180,6 +181,17 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 		final NestedRun<LETTER, ?> workerCounterexample =
 				new NestedRun<>(currentWord, oldCounterexample.getStateSequence());
 		return workerCounterexample;
+	}
+
+	/**
+	 * A transferred letter is a copy, a different object from its original. Only to be called by the thread that
+	 * transfers, since the cache is not thread-safe.
+	 *
+	 * @return the copy {@code letter} was transferred to, or the original it was transferred from, if it was
+	 *         transferred at all
+	 */
+	public Optional<LETTER> getTransferredLetter(final LETTER letter) {
+		return Optional.ofNullable(mEdgeCache.get(letter));
 	}
 
 	// Caches every transferred Edge bidirectional

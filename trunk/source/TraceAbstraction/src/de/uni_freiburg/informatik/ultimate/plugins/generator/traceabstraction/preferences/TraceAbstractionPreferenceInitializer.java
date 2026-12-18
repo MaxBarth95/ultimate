@@ -697,6 +697,26 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "included. One that takes longer gives no candidate; the supplier goes on with the next.";
 	private static final int DEF_ABDUCTION_TIME_LIMIT = 5_000;
 
+	public static final String LABEL_KINDUCTION_SHRINK =
+			"Shrink k-induction transition system with the abstraction in Parallel Trace Abstraction";
+	private static final String DESC_KINDUCTION_SHRINK =
+			"After each refinement, the main thread tells the k-induction workers which letters its abstraction still "
+					+ "uses. Every feasible error path stays in the abstraction, so k-induction leaves out the edges of "
+					+ "its transition system that need another letter, and goes on at the same k. An error that trace "
+					+ "abstraction has proven unreachable then no longer keeps k-induction from proving the others. "
+					+ "Stops shrinking after a refinement with an error automaton.";
+	private static final boolean DEF_KINDUCTION_SHRINK = false;
+
+	public static final String LABEL_KINDUCTION_LAST_STEP_CASE_K =
+			"Last k with a k-induction step case in Parallel Trace Abstraction";
+	private static final String DESC_KINDUCTION_LAST_STEP_CASE_K =
+			"The k-induction workers ask the step case only up to this k. After that they only do bounded model "
+					+ "checking: the base case and the forward condition, one more step at a time, without the "
+					+ "invariants of the invariant supplier, which then stops. With the shrinking of the transition "
+					+ "system, it shrinks before every step, and the forward condition proves the program as soon as "
+					+ "what is left of it is bounded. 0 asks the step case at every k.";
+	private static final int DEF_KINDUCTION_LAST_STEP_CASE_K = 0;
+
 	public static final String LABEL_VALUE_ANALYSIS_WORKER = "Value analysis worker in Parallel Trace Abstraction";
 	private static final String DESC_VALUE_ANALYSIS_WORKER =
 			"Runs an additional worker that executes the program concretely, without SMT solver calls, to find "
@@ -1080,6 +1100,11 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						DESC_INVARIANT_ABDUCTION, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_ABDUCTION_TIME_LIMIT, DEF_ABDUCTION_TIME_LIMIT,
 						DESC_ABDUCTION_TIME_LIMIT, PreferenceType.Integer, IUltimatePreferenceItemValidator.ONLY_POSITIVE),
+				new UltimatePreferenceItem<>(LABEL_KINDUCTION_SHRINK, DEF_KINDUCTION_SHRINK, DESC_KINDUCTION_SHRINK,
+						PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_KINDUCTION_LAST_STEP_CASE_K, DEF_KINDUCTION_LAST_STEP_CASE_K,
+						DESC_KINDUCTION_LAST_STEP_CASE_K, PreferenceType.Integer,
+						new IUltimatePreferenceItemValidator.IntegerValidator(0, 1_000_000)),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_WORKER, DEF_VALUE_ANALYSIS_WORKER,
 						DESC_VALUE_ANALYSIS_WORKER, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_VALUE_ANALYSIS_SEARCH, DEF_VALUE_ANALYSIS_SEARCH,
