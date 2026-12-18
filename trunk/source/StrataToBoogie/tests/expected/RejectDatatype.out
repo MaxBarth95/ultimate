@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: datatype (not supported yet)","range":{"endColumn":34,"endLine":4,"startColumn":1,"startLine":4},"severity":"error"}

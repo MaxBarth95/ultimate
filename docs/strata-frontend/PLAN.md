@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-5 done.** Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-6 done.** Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -78,7 +78,7 @@ rejected with exit code 4 and a Strata position.
 | `bvN.toInt`, `as_bvN` | Rejected; no working conversion found in Ultimate | |
 | `Map K V`, `mapConst` | `[K]V`; `{:const_array}` function | |
 | Polymorphic functions | Strata's `monomorphizeFunctions`, called from Lean. Polymorphic procedures and parameterised types are rejected | C1 |
-| Datatypes (last step) | Abstract type plus constructor, tester and selector functions and axioms | C4 |
+| Datatypes | Abstract type, uninterpreted constructors, testers, selectors, a tag and a size function; ground facts about each datatype term the program mentions, assumed where it is used. Parametric datatypes rejected | C4 |
 | Lambdas, `have`, Sequence, Set, strings, regex, heap API, `spec separation` | Rejected | C4 |
 
 **Known semantic difference that stays.** Ultimate's maps are extensional. Strata's are not by default, but are with
@@ -244,7 +244,35 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
 ### Step 6: datatypes
 - Axiomatisation of constructors, testers, selectors, injectivity and exhaustiveness. Recursive and mutual datatypes.
 - Tests from Strata's datatype examples.
+- **Done.** Result:
+  - **Measured first.** Ultimate's Boogie has no datatypes. Quantified axioms for constructors, testers and selectors
+    failed in the same way as `rec` functions: an injective constructor forces an infinite sort, so z3 builds no
+    model. On small programs they gave timeouts, z3 out of memory, or `unknown`, after 60-300 s.
+  - **Chosen encoding: ground facts.** Constructors, testers, selectors, a `tag` and a `size` function are
+    uninterpreted. For each datatype term the program mentions, the exporter assumes facts that hold for real values:
+    - the tag range;
+    - each tester ⇔ its tag;
+    - `isC(t) ==> t == C(sel(t)…)`;
+    - selectors of a constructor term;
+    - `size(C(…a…)) > size(a)`, which refutes cycles;
+    - for enums, `t == Red || t == Green`, also for fields of finite datatypes.
 
+    The facts go before the statement that uses the term, at loop heads, and into contracts as
+    `free requires F; requires F ==> P`, quantifiers and axioms. They are hidden in traces.
+  - **Sound.** Every fact is true in the term algebra (tag = constructor index, size = height), so assuming one cannot
+    prove a false claim.
+  - **Rejected, by your decision:** a quantifier over a datatype that needs a witness to be proved, such as `exists`
+    in an `assert`, `ensures`, invariant or lemma, or a negated `forall` there. Any datatype quantifier in a function
+    body is rejected too, and so are parametric datatypes. `rec` functions stay rejected.
+  - **Remaining false UNSAFE** (`dt_assume_vacuous`): an assumption that is false only because of a value the program
+    never mentions, e.g. `assume forall k :: isCons(k) ==> head!(k) != x`, which `Cons(x, Nil)` refutes. The code
+    after it is unreachable, yet Automizer reports a counterexample there. Closing this would mean also rejecting
+    datatype `forall`s in `assume`, axioms and `requires`.
+  - **Tests:** 23 datatype regression files, including 4 copied from Strata's tests; each takes 2.5-8 s. Two differ
+    from `strata verify`:
+    - `dt_list_wrong` is UNSAFE where Strata says `unknown`, because Strata cuts the loop;
+    - `dt_assume_vacuous` is UNSAFE where Strata says `unknown` (the gap above).
+  - **Counts:** golden tests 50 of 50. `StrataRegressionTestSuite`: 168 run, 0 failures.
 ### Step 7: evaluation
 - Run all `.core.st` programs of Strata's examples and tests through Automizer and `strata verify`.
 - A table of agreements and differences, each explained; this file updated.

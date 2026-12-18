@@ -6,7 +6,8 @@ writes Boogie in the dialect of Ultimate's parser (`BoogiePLParser`), together w
 file. The plan is in `docs/strata-frontend/PLAN.md`. This covers steps 1, 3 and 4: procedures, contracts, control
 flow, the top-level declarations they need, functions (also polymorphic ones; `rec` functions are rejected for now), `int`/`real`/bit-vector
 arithmetic, maps and quantifiers. For step 5, the source map also carries what Ultimate needs to report results in
-Strata terms: the obligation of each check, and the Strata names of the Boogie identifiers.
+Strata terms: the obligation of each check, and the Strata names of the Boogie identifiers. Step 6 adds datatypes
+(also recursive and mutually recursive ones, without type parameters).
 
 ## Build
 
@@ -90,15 +91,15 @@ may also carry:
 
   Free clauses are not checked and have none. Strata names unlabelled clauses itself (`Test_ensures_1`).
 - `generated`: the statement on this line has no Strata counterpart, and Ultimate leaves it out of counterexamples:
-  `inoutEntry` (`g := g$in` at the start of a body) or `measure` (`$dec1 := m`, the measure at the start of an
-  iteration).
+  `inoutEntry` (`g := g$in` at the start of a body), `measure` (`$dec1 := m`, the measure at the start of an
+  iteration) or `datatypeFacts` (the `assume` of the [datatype facts](#step-6-datatypes) of the next statement).
 
 `procedures` maps each Boogie procedure to the Strata procedure or lemma it comes from (`kind` `procedure`,
 `opaqueBody` for `P$body`, or `lemma` for `lemma$L`), with the line of its declaration, and maps its parameters and
 local variables to their Strata names. `kind` is `in`, `out`, `inout` (the output of an `inout` parameter), `inoutEntry`
 (its input copy `g$in`, i.e. Strata's `old g`), `local`, or `measure` (`$decN`, Strata name `decreases`); `line` is the
 line of the declaration (the procedure's line for parameters). `globals` maps constants and functions (`kind`
-`constant`, `function`) to their Strata names. Names that Strata's passes generate (monomorphized copies) are there
+`constant`, `function`, and for datatypes `constructor`, `tester`, `selector`) to their Strata names. Names that Strata's passes generate (monomorphized copies) are there
 too, and the helpers of the exporter (`$abs`, `$bvadd8`, ...) are not.
 
 Diagnostics go to stdout, one JSON object per line:
@@ -124,7 +125,7 @@ Diagnostics go to stdout, one JSON object per line:
 If the environment variable `STRATA_TO_BOOGIE_DUMP` names a file, the exporter writes the Strata program to it as
 Strata's passes (`precondElim`, `monomorphizeFunctions`, ...) leave it, that is, the program that is then exported.
 
-## Translation (steps 1, 3 and 4)
+## Translation (steps 1, 3, 4 and 6)
 
 The exporter follows the execution semantics: calls enter the callee's body and loops are iterated. Ultimate's library
 mode checks every procedure with a body, with its `requires` assumed.
@@ -175,7 +176,8 @@ mode checks every procedure with a body, with its `requires` assumed.
 - **`cfg` bodies.** A block becomes a label. `goto l` stays `goto l`. `branch c goto a else goto b` becomes
   `goto B$tN, B$fN;`, with `B$tN: assume c; goto a;` and `B$fN: assume !c; goto b;`. A `@[loopInvariant = (e)]`
   becomes an `assert` at the start of its block, and `return` stays `return`.
-- **Rejected (exit 4).** Polymorphic procedures and lemmas, types with parameters, datatypes (step 6); axioms after
+- **Rejected (exit 4).** Polymorphic procedures and lemmas, types and datatypes with parameters; quantifiers over
+  datatypes that need a witness (step 6, below); axioms after
   a procedure or lemma (also after a check that Strata generates, see below); `cover` (study S7); lambdas and
   function-typed values; strings, regular expressions, sequences, sets and the heap API; `bvN.toInt` and `as_bvN`. A
   top-level block command is rejected as well.
@@ -256,6 +258,114 @@ Dropping a trigger never changes the meaning.
 
 **Types.** Type synonyms are expanded. Declared abstract types are kept.
 
+### Step 6: datatypes
+
+Ultimate's Boogie has no datatypes, and its SMT layer (`Boogie2SMT`) does not declare SMT-LIB datatypes, although
+its SMT library could. A datatype becomes an abstract type with uninterpreted functions:
+
+```
+datatype List { Nil(), Cons(head : int, tail : List) };
+```
+```
+type List;
+function List$tag($x: List): int;
+const Nil: List;
+function Cons(head: int, tail: List): List;
+function List$2E$2EisNil($x: List): bool;
+function List$2E$2EisCons($x: List): bool;
+function List$2E$2Ehead($x: List): int;
+function List$2E$2Etail($x: List): List;
+function List$size($x: List): int;
+axiom List$tag(Nil) == 0 && List$2E$2EisNil(Nil) && !List$2E$2EisCons(Nil) && List$size(Nil) == 0;
+```
+
+A nullary constructor is a constant, the others are functions. The safe selector `List..head` and the unsafe
+`List..head!` are the same function: `precondElim` has already written the check of the safe one (`List..isCons(l)`)
+as an `assert` (study S4). `D$tag` numbers the constructors; a datatype with one constructor has none. `D$size` is
+the height of a value, counting the fields of the block's own types; only a block with such fields has it. A mutual
+block declares all its types first. Datatypes with type parameters are rejected: Strata's `monomorphizeFunctions`
+copies functions only.
+
+**No quantified axioms.** The obvious axiomatisation (`forall h, t :: head(Cons(h, t)) == h`, exhaustiveness for
+every value) makes the constructors injective, so it has no finite model, and z3 cannot answer a satisfiable query
+with it. Measured on hand-written Boogie (`PLAN.md`, step 6): apart from an enum, which has a finite model, every
+program with a counterexample ended with "unable to determine feasibility" after 60-90 s, and the correct ones ran
+z3 out of memory or into Ultimate's timeout.
+
+**Facts instead.** What the datatype means is assumed only for the terms the program mentions. While the exporter
+prints an expression, it collects a fact about each datatype term `t` (not built by a constructor), and about each
+constructor application:
+
+| Term | Fact |
+|---|---|
+| `t` of datatype `D` with constructors `C0`, ..., `Ck` | `0 <= D$tag(t) && D$tag(t) < k+1`, and for each `i`: `(isCi(t) <==> D$tag(t) == i)` and `(isCi(t) ==> t == Ci(sel1(t), ...) && D$size(t) > E$size(selj(t)) && ...)` for each field `selj` of a type `E` of the block; and `D$size(t) >= 0` |
+| `t` of a datatype with one constructor `C` | `isC(t) && t == C(sel1(t), ...)`, and the sizes as above |
+| `t` of an enum `D` (no constructor has fields) | `t == C0 \|\| ... \|\| t == Ck`; the axioms give the constants' tags, testers and sizes |
+| `t` as above, with a field `f` of a finite datatype (an enum, or fields of `bool`, bit vectors and finite datatypes) | also the facts about `f(t)`, and so on: a claim can need that `f(t)` is one of its values without mentioning it (`b == MkBox(Red) \|\| b == MkBox(Green)`). Fields with infinitely many values are not followed; following them made the facts of a record with 20 `Option` fields take 12 s instead of 3 s |
+| `C(a1, ..., an)`, the `i`th constructor | `D$tag(C(...)) == i && isC(C(...)) && !isC'(C(...)) && ... && sel1(C(...)) == a1 && ...`, and `D$size(C(...)) >= 0 && D$size(C(...)) > E$size(aj)` for each `aj` of a type `E` of the block |
+
+For a list:
+
+```
+assume 0 <= List$tag(l) && List$tag(l) < 2 && (List..isNil(l) <==> List$tag(l) == 0) && (List..isCons(l) <==> List$tag(l) == 1)
+  && (List..isNil(l) ==> l == Nil) && (List..isCons(l) ==> l == Cons(List..head(l), List..tail(l)) && List$size(l) > List$size(List..tail(l)))
+  && List$size(l) >= 0
+  && List$tag(Cons(1, l)) == 1 && !List..isNil(Cons(1, l)) && List..isCons(Cons(1, l)) && List..head(Cons(1, l)) == 1
+  && List..tail(Cons(1, l)) == l && List$size(Cons(1, l)) >= 0 && List$size(Cons(1, l)) > List$size(l);
+assert l != Cons(1, l);
+```
+
+(on one line in the output, and with escaped names). The facts of a constructor application imply those of a term, so
+the application can be the witness of an `exists` or instantiate a quantified assumption.
+
+The facts are placed where the terms are evaluated:
+- before a statement (assignment, `assume`, `assert`, call, `if`, a CFG `branch`): `assume <facts>;`, a line with
+  `generated: datatypeFacts`, which Ultimate leaves out of counterexamples;
+- a loop's guard, invariants and measure: before the loop and at the end of its body, the two ways to the loop head;
+- a contract clause `P` with facts `F`: `free requires F; requires F ==> P;` (the same for `ensures`), so the clause
+  is assumed with its facts and checked under them; a free clause becomes `free requires F && P`;
+- a term that mentions a quantified variable `x`: the facts guard the quantifier's body, `forall x :: F ==> B` and
+  `exists x :: F && B`;
+- `axiom`, `distinct` and a constant's value: an `axiom` with the facts;
+- a call of a function with a body: the facts of the body, with the arguments for the parameters, because Ultimate
+  expands the body there.
+
+The facts are written out, not functions with a body: Ultimate expands those, and the expanded statements would no
+longer be hidden in counterexamples.
+
+**Soundness.** Each fact holds in Strata's semantics, where a datatype is SMT-LIB's term algebra (a selector of another
+constructor has an arbitrary value, as in SMT-LIB), `D$tag` is the index of the constructor and `D$size` the height.
+Assuming a true formula, or guarding a checked formula by it, keeps the program's meaning in that model. So a program
+that Automizer proves correct is correct in Strata's semantics. The axioms of the nullary constructors belong to the
+type, not to the user's axioms: they hold in every model, and only declarations after the datatype can mention its
+constructors, so Strata's axiom scope does not apply to them.
+
+**Completeness.** Acyclicity follows from the sizes for every cycle among the terms a statement mentions:
+`l == Cons(1, l)`, `l == Cons(1, Cons(2, l))`, `List..tail(l) == l` and cycles through a mutual block all give
+`size(t) > size(t)` (regressions `dt_acyclic`, `dt_acyclic_deep`). Also covered (`dt_claims`, `dt_nested_enum`,
+`dt_quant_allowed`): quantified claims over all values, distinct constructor applications with free arguments,
+selectors of selectors, values in maps, results of uninterpreted functions, functions with a body, instances of
+quantified assumptions, `exists` in assumptions, and a field of a finite datatype that no statement mentions.
+Counterexamples do not show values of datatype variables.
+
+**Quantifiers that need a witness: rejected.** To prove `exists k :: List..isCons(k) && List..head!(k) == x`, the
+solver needs a witness, `Cons(x, Nil)`, but the facts say nothing about terms the program does not mention, so
+Automizer would report a counterexample that no real list has (`strata verify` says unknown). A quantifier whose bound
+variable's type mentions a datatype is therefore rejected where it has *existential force*: an `exists` in positive
+or a `forall` in negative polarity, in a formula that is proved. Polarity starts positive in `assert`, a checked
+`requires` (proved at the calls) or `ensures`, a loop invariant and a lemma; it flips under `!` and on the left of
+`==>`, stays under `&&`, `||`, the right of `==>` and a quantifier, and becomes *both* (either quantifier is rejected)
+under `<==>`, `==`, the condition of an `if`, and as an argument of a function. Positions whose value later claims
+can depend on either way start at *both*: assigned values, call arguments, branch and loop conditions, measures,
+constant values, and function bodies (Ultimate expands a body at each use, in formulas of either polarity). Not
+checked: `assume`, `free` clauses and axioms; an assumption only adds a witness (`exists`) or instances (`forall`).
+The check runs on the Strata program after its passes (so it also sees the checks `precondElim` adds, which are
+`forall`s in positive polarity), not on the facts the exporter adds. The rule is syntactic: an `exists` is rejected
+even when the program mentions a witness (`RejectDatatypeExistsMentioned`). One gap remains: an assumption that no
+real value satisfies, false only because of a term the program does not mention, does not cut off what follows:
+after `assume forall k : List :: List..isCons(k) ==> List..head!(k) != x` (false because of `Cons(x, Nil)`),
+`assert false` gives a false counterexample (`dt_assume_vacuous`; `strata verify` says unknown).
+
 ## Identifiers
 
 Strata names may contain characters that Boogie does not allow, such as `'`, `!`, `@`, or anything in `|…|`. They
@@ -285,6 +395,8 @@ cannot clash with a Strata name:
 | `$bvadd8`, `$bvslt8`, `$sign_extend8`, `$bv2nat8`, … | bit-vector builtins, one per operator and width |
 | `$bvSAddOverflow8`, … | bit-vector overflow predicates |
 | `$mapConst1`, … | constant map of one map type |
+| `D$tag` | number of the constructor of a value of datatype `D` |
+| `D$size` | height of a value of datatype `D` of a recursive block |
 
 Strata's passes generate names too, which are escaped like any other: `f$24unguarded` (`f$unguarded`, the value of `f`
 outside its precondition), `$24__mono$23id$23int` (`$__mono#id#int`, a monomorphized copy), and the lemmas
@@ -327,7 +439,10 @@ non-zero on any difference.
 | `Bitvectors` (every operator, overflow predicates, `toUInt`, extract, concat) | `.bpl` | UNSAFE (`init_calls_Bv32.SafeAdd_0`) | 2 pass, `init_calls_Bv32.SafeAdd_0` fail |
 | `Maps` (select, update, `const`, nested maps, map assignment) | `.bpl` | SAFE | 1/1 pass |
 | `Quantifiers` (triggers kept and dropped) | `.bpl` | SAFE | `ex` unknown, 1 pass |
-| `RejectTypeParams`, `RejectCover`, `RejectPolyProc` (study s07), `RejectDatatype` (study s39c) | exit 4 | | |
+| `Datatypes` (enum, record, list, mutual block; testers, selectors, `head!`) | `.bpl` | SAFE | 9/9 pass |
+| `DatatypeFacts` (where the facts go: statements, contracts, quantifiers, axioms, loops, CFG, function bodies) | `.bpl` | SAFE | 15 pass (`--vcgen symexec`) |
+| `RejectTypeParams`, `RejectCover`, `RejectPolyProc` (study s07), `RejectDatatypeParams` | exit 4 | | |
+| `RejectDatatypeExists` (was regression `dt_exists_fresh`), `RejectDatatypeExistsMentioned` (was `dt_exists`), `RejectDatatypeNotForall`, `RejectDatatypeExistsEnsures`, `RejectDatatypeExistsInvariant`, `RejectDatatypeQuantInFunction` | exit 4 | | |
 | `RejectRecFunction` (`rec`, `requires`, mutual block; 13/13 pass in `strata verify`) | exit 4 | | |
 | `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda`, `RejectBvToInt`, `RejectAsBv` | exit 4 | | |
 | `RejectAxiomAfterCheck` (axiom after a generated well-formedness lemma) | exit 4 | | |

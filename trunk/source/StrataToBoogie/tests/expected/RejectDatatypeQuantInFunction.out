@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: `forall` over `List` in a function body, which Ultimate expands in formulas of either polarity (the exporter's datatype facts cover only the terms the program mentions, so a witness that it does not mention is missed, which could give a false UNSAFE)","range":{"endColumn":50,"endLine":7,"startColumn":42,"startLine":7},"severity":"error"}

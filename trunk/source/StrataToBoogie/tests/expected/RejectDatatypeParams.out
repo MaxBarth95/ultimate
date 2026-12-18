@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: datatype `Pair` with type parameters","range":{"endColumn":55,"endLine":4,"startColumn":1,"startLine":4},"severity":"error"}

@@ -90,6 +90,89 @@ inductive Err where
 
 abbrev Expr := Core.Expression.Expr
 
+/-- A datatype fact (see `emitDatatypes`): a formula about a term, true for every value of
+    Strata's datatypes, and the bound variables the term mentions. -/
+structure Fact where
+  text : String
+  deps : List String
+
+/-- A term as an operand of `==`: parenthesised unless it is an identifier or a number. -/
+def operand (t : String) : String :=
+  if t.all (fun c => c.isAlphanum || c == '$' || c == '_') then t else s!"({t})"
+
+/-- A constructor of a datatype: Boogie names of the constructor, its tester and its
+    selectors. -/
+structure CtorInfo where
+  bname : String
+  tester : String
+  sels : List String
+  /-- The fields whose type is a datatype of the same block: their index, and the size
+      function of their type. -/
+  recFields : List (Nat × String) := []
+  /-- The fields whose type is a datatype: their index, and the Strata name of their type. -/
+  dtFields : List (Nat × String) := []
+deriving Inhabited
+
+/-- A datatype: its Strata name, Boogie names of the type, of its tag function and, if its block
+    is recursive, of its size function, and its constructors. -/
+structure DtInfo where
+  name : String
+  bname : String
+  tag : String
+  size : Option String
+  /-- Whether the datatype has finitely many values (`Color`, or a record of `bool`s). -/
+  hasFiniteValues : Bool := false
+  ctors : List CtorInfo
+
+/-- `C(s1(t), ..., sn(t))`, the constructor `c` applied to the fields of `t`. -/
+def CtorInfo.rebuild (c : CtorInfo) (t : String) : String :=
+  if c.sels.isEmpty then c.bname
+  else s!"{c.bname}({", ".intercalate (c.sels.map (s!"{·}({t})"))})"
+
+/-- The fact that `t` (printed without enclosing parentheses) is built by exactly one of the
+    constructors, from its own fields. With one constructor `C`: `isC(t) && t == C(s(t))`. With
+    more, the tag says which tester holds:
+    `0 <= D$tag(t) && D$tag(t) < 2 && (isNil(t) <==> D$tag(t) == 0) && (isCons(t) <==> D$tag(t) == 1)
+    && (isNil(t) ==> t == Nil) && (isCons(t) ==> t == Cons(head(t), tail(t)) && List$size(t) >
+    List$size(tail(t))) && List$size(t) >= 0`. For an enum, `(t == Red || t == Green)`: the axioms
+    of the constants say the rest. -/
+def DtInfo.wf (d : DtInfo) (t : String) : String := Id.run do
+  -- In a recursive block, the size of `t` is not negative and greater than that of each field of
+  -- the block's types (`size` is the height).
+  let sizeNonneg := match d.size with | some sz => [s!"{sz}({t}) >= 0"] | none => []
+  let shape (c : CtorInfo) : String :=
+    let smaller := c.recFields.map fun (k, fsz) =>
+      s!"{d.size.getD ""}({t}) > {fsz}({c.sels.getD k ""}({t}))"
+    " && ".intercalate (s!"{operand t} == {c.rebuild t}" :: smaller)
+  -- An enum: one of its constants, whose tag, testers and size the axioms give.
+  if d.ctors.all (·.sels.isEmpty) then
+    return "(" ++ " || ".intercalate (d.ctors.map fun c => s!"{operand t} == {c.bname}") ++ ")"
+  match d.ctors with
+  | [c] => " && ".intercalate ([s!"{c.tester}({t})", shape c] ++ sizeNonneg)
+  | cs =>
+    let tagT := s!"{d.tag}({t})"
+    let iffs := cs.zipIdx.map fun (c, i) => s!"({c.tester}({t}) <==> {tagT} == {i})"
+    let eqs := cs.map fun c => s!"({c.tester}({t}) ==> {shape c})"
+    " && ".intercalate ([s!"0 <= {tagT}", s!"{tagT} < {cs.length}"] ++ iffs ++ eqs ++ sizeNonneg)
+
+/-- The fact about `C(args)` for the `i`th constructor `C`: its tag is `i` (so that it satisfies
+    `DtInfo.wf`, which matters for the witness of an `exists`), its tester holds, the others do
+    not, and its selectors give `args`. -/
+def DtInfo.con (d : DtInfo) (i : Nat) (args : List String) : String :=
+  let c := d.ctors.getD i default
+  let app := s!"{c.bname}({", ".intercalate args})"
+  let tag := if d.ctors.length > 1 then [s!"{d.tag}({app}) == {i}"] else []
+  let testers := d.ctors.zipIdx.map fun (c', j) =>
+    if j == i then s!"{c'.tester}({app})" else s!"!{c'.tester}({app})"
+  let sels := (c.sels.zip args).map fun (sel, a) => s!"{sel}({app}) == {operand a}"
+  -- Acyclicity, for the terms the program mentions: `C(a)` is larger than its fields `a_k` of
+  -- the block's types, so `l == Cons(1, l)` gives `size(l) > size(l)`.
+  let sizes := match d.size with
+    | some sz => s!"{sz}({app}) >= 0" :: c.recFields.map fun (k, fsz) =>
+        s!"{sz}({app}) > {fsz}({args.getD k ""})"
+    | none => []
+  " && ".intercalate (tag ++ testers ++ sels ++ sizes)
+
 /-- What a caller needs to know about a procedure. -/
 structure ProcInfo where
   bname : String
@@ -144,6 +227,15 @@ structure St where
   globalNames : Array (String × NameInfo) := #[]
   /-- The CFG block being emitted, if any. -/
   block : Option String := none
+  /-- Datatype facts about the terms printed so far (see `withFacts`). -/
+  facts : Array Fact := #[]
+  /-- Datatypes by Strata name. -/
+  datatypes : Std.HashMap String DtInfo := {}
+  /-- Constructors by Strata name: their datatype and their index in it. -/
+  ctors : Std.HashMap String (DtInfo × Nat) := {}
+  /-- Functions with a Boogie body: Strata name to parameter names and body. Ultimate expands
+      them, so the facts of a call are those of the body. -/
+  bodies : Std.HashMap String (List String × Expr) := {}
 
 abbrev M := StateT St (Except Err)
 
@@ -512,6 +604,151 @@ partial def triggerGroups (tr : Expr) : Option (List (List Expr)) :=
     | some gs => some gs
     | none => some [[tr]]
 
+/-! ## Datatype facts
+
+Datatypes are uninterpreted in Boogie. Quantified axioms that define them (injectivity of the
+constructors, exhaustiveness) have no finite model, so z3 cannot answer a satisfiable query
+with them: it runs into the solver timeout or out of memory (PLAN.md, step 6). The exporter
+therefore states the definition of the datatypes only for the terms that the program mentions:
+while it prints an expression, it collects a `Fact` about each datatype term (`DtInfo.wf`) and
+about each constructor application (`DtInfo.con`). Each fact holds for every value of Strata's
+datatypes, so assuming it never proves a false claim. The facts of a statement are assumed
+before it, those of a contract clause `P` are `free` clauses and guard the clause (`F ==> P`),
+and those of a term under a quantifier guard the quantifier's body. -/
+
+/-- The bound variables of `bvs` (innermost first) that `e` mentions. -/
+def depsOf (bvs : List String) (e : Expr) : List String :=
+  (List.range bvs.length).filterMap fun k => if mentionsBVar e k then bvs[k]? else none
+
+def addFact (text : String) (deps : List String) : M Unit :=
+  modify fun st => { st with facts := st.facts.push { text, deps } }
+
+/-- The datatype `ty`, if it is one. -/
+def dtOf (ty : Option LMonoTy) : M (Option DtInfo) := do
+  match ty with
+  | some (.tcons n []) => return (← get).datatypes[n]?
+  | _ => return none
+
+/-- The result type of an operator of type `ty` applied to `n` arguments. -/
+def resultTy : Option LMonoTy → Nat → Option LMonoTy
+  | some t, 0 => some t
+  | some (.tcons "arrow" [_, b]), n + 1 => resultTy (some b) n
+  | _, _ => none
+
+/-- The fact `DtInfo.wf` about `t`, and the same about its fields of a finite datatype
+    (`Box..c(b)` for `datatype Box { MkBox(c : Color) }`), and so on: a claim may need that such a
+    field is one of the values of its type (`b == MkBox(Red()) || b == MkBox(Green())`) without
+    mentioning the field. A claim about a field with infinitely many values (`int`, a list) has
+    to mention the field, or a constructor application with it, to say anything about it, and
+    those terms have their own facts; following such fields as well made the facts of a record
+    with many fields slow for Ultimate's interpolation. `path` holds the types on the way. -/
+partial def addWf (d : DtInfo) (t : String) (deps : List String) (path : List String := []) :
+    M Unit := do
+  addFact (d.wf t) deps
+  let path := d.name :: path
+  for c in d.ctors do
+    for (k, n) in c.dtFields do
+      if path.contains n then continue
+      if let some fd := (← get).datatypes[n]? then
+        if !fd.hasFiniteValues then continue
+        addWf fd s!"{c.sels.getD k ""}({t})" deps path
+
+/-- Run `k` and return the facts collected meanwhile; the facts collected before are kept. -/
+def withFacts (k : M α) : M (α × Array Fact) := do
+  let saved := (← get).facts
+  modify fun st => { st with facts := #[] }
+  let a ← k
+  let fs := (← get).facts
+  modify fun st => { st with facts := saved }
+  return (a, fs)
+
+/-- The conjunction of the facts, each once, or `none` if there are none. -/
+def factConj (fs : Array Fact) : Option String := Id.run do
+  let mut seen : Std.HashSet String := {}
+  let mut parts : Array String := #[]
+  for f in fs do
+    if !seen.contains f.text then
+      seen := seen.insert f.text
+      parts := parts.push f.text
+  if parts.isEmpty then none else some (" && ".intercalate parts.toList)
+
+/-- `assume` the facts before a statement. Ultimate leaves the line out of counterexamples. -/
+def emitFacts (fs : Array Fact) (r : Option Range) : M Unit := do
+  if let some f := factConj fs then emit s!"assume {f};" r (generated := some "datatypeFacts")
+
+/-! ## Quantifiers that need a witness
+
+The facts describe only the terms the program mentions. To prove `exists k : List ::
+List..isCons(k) && List..head!(k) == x`, the solver needs a witness, `Cons(x, Nil)`, about which
+no fact says anything, so Automizer reports a counterexample that no real list has. A quantifier
+over a datatype is therefore rejected where it has existential force in a formula that is proved:
+an `exists` in positive polarity or a `forall` in negative polarity. -/
+
+/-- The polarity of a subformula: as the formula, negated, or both (under `<==>`, `==`, the
+    condition of an `if`, or as an argument of a function). -/
+inductive Pol where
+  | pos | neg | both
+deriving BEq
+
+def Pol.flip : Pol → Pol
+  | .pos => .neg
+  | .neg => .pos
+  | .both => .both
+
+/-- Whether the type mentions a datatype (`List`, `Map int List`). -/
+partial def tyMentionsDt (dts : Std.HashMap String DtInfo) (ty : LMonoTy) : Bool :=
+  match ty with
+  | .tcons n args => dts.contains n || args.any (tyMentionsDt dts)
+  | _ => false
+
+/-- Where a formula of polarity `both` is: the value of an assignment or call argument, a branch
+    condition or a measure, which later claims can depend on either way. -/
+def valuePlace : String :=
+  "in a value or condition that later claims can depend on either way"
+
+/-- Reject a quantifier over a datatype with existential force in `e`, a formula of polarity `p`
+    (`pos` for a formula that is proved) at the place `place` describes. The facts the exporter
+    adds are not Strata formulas and are not checked. -/
+partial def checkWitnesses (e : Expr) (p : Pol) (ctx : Option Range)
+    (place : String := "in a formula that is proved") : M Unit := do
+  let r ← exprRange e ctx
+  match e with
+  | .quant _ k _ ty _ body =>
+    let dts := (← get).datatypes
+    if let some ty := ty then
+      if tyMentionsDt dts ty then
+        let why := "the exporter's datatype facts cover only the terms the program mentions, so " ++
+          "a witness that it does not mention is missed, which could give a false UNSAFE"
+        let neg := if p == .neg then "under a negation " else ""
+        match k, p with
+        | .exist, .pos | .exist, .both =>
+          unsupported s!"`exists` over `{Std.format ty}` {place} ({why})" r
+        | .all, .neg | .all, .both =>
+          unsupported s!"`forall` over `{Std.format ty}` {neg}{place} ({why})" r
+        | _, _ => pure ()
+    checkWitnesses body p r place
+  | .eq _ a b =>
+    checkWitnesses a .both r place
+    checkWitnesses b .both r place
+  | .ite _ c t f =>
+    checkWitnesses c .both r place
+    checkWitnesses t p r place
+    checkWitnesses f p r place
+  | .abs _ _ _ b => checkWitnesses b .both r place
+  | .app .. =>
+    let (f, args) := spine e []
+    let name := match f with | .op _ o _ => o.name | _ => ""
+    match name, args with
+    | "Bool.Not", [a] => checkWitnesses a p.flip r place
+    | "Bool.And", [a, b] | "Bool.Or", [a, b] =>
+      checkWitnesses a p r place
+      checkWitnesses b p r place
+    | "Bool.Implies", [a, b] =>
+      checkWitnesses a p.flip r place
+      checkWitnesses b p r place
+    | _, _ => args.forM fun a => checkWitnesses a .both r place
+  | _ => pure ()
+
 mutual
 /-- Print an expression. Compound expressions are parenthesised. `bvs` names
     the bound variables, innermost first. `ctx` is the range of the enclosing
@@ -533,7 +770,10 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
     match bvs[i]? with
     | some n => return n
     | none => internal s!"unbound de Bruijn index {i}"
-  | .read _ x _ => lookupVar x.name r
+  | .read _ x ty =>
+    let s ← lookupVar x.name r
+    if let some d ← dtOf ty then addWf d (stripParens s) []
+    return s
   | .eq _ a b => return s!"({← printExpr bvs a r} == {← printExpr bvs b r})"
   | .ite _ c t f =>
     return s!"(if {← printExpr bvs c r} then {← printExpr bvs t r} else {← printExpr bvs f r})"
@@ -544,14 +784,40 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
     let n := s!"{base}$q{bvs.length}"
     let kw := match k with | .all => "forall" | .exist => "exists"
     let trs ← printTriggers (n :: bvs) tr r
-    return s!"({kw} {n}: {tyS} :: {trs}{← printExpr (n :: bvs) body r})"
+    -- The facts about terms that mention `n` guard the body.
+    let mark := (← get).facts.size
+    if let some d ← dtOf (some ty) then addWf d n [n]
+    let bodyS ← printExpr (n :: bvs) body r
+    let st ← get
+    let added : Array Fact := st.facts.extract mark st.facts.size
+    let mine := added.filter fun (f : Fact) => f.deps.contains n
+    let rest := added.filter fun (f : Fact) => !f.deps.contains n
+    set { st with facts := st.facts.extract 0 mark ++ rest }
+    let bodyS : String := match factConj mine, k with
+      | none, _ => bodyS
+      | some g, .all => s!"({g} ==> {bodyS})"
+      | some g, .exist => s!"({g} && {bodyS})"
+    return s!"({kw} {n}: {tyS} :: {trs}{bodyS})"
   | .abs .. => unsupported "lambda expression" r
-  | .op _ o oty => printApp bvs o.name oty [] r
+  | .op _ o oty =>
+    let s ← printApp bvs o.name oty [] r
+    noteTerm bvs e o.name (resultTy oty 0) s
+    return s
   | .app .. =>
     let (f, args) := spine e []
     match f with
-    | .op _ o oty => printApp bvs o.name oty args r
+    | .op _ o oty =>
+      let s ← printApp bvs o.name oty args r
+      noteTerm bvs e o.name (resultTy oty args.length) s
+      return s
     | _ => unsupported "application of a non-function (a lambda or a function-typed value)" r
+
+/-- The fact `DtInfo.wf` about the term `e`, printed as `s`, if it is of a datatype and not
+    built by a constructor (whose fact `DtInfo.con` says more). -/
+partial def noteTerm (bvs : List String) (e : Expr) (name : String) (ty : Option LMonoTy)
+    (s : String) : M Unit := do
+  if (← get).ctors.contains name then return
+  if let some d ← dtOf ty then addWf d (stripParens s) (depsOf bvs e)
 
 /-- An operator or function `name` of type `oty` applied to `args`. -/
 partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
@@ -562,6 +828,14 @@ partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
   if let some (b, arity) := st.funcs[name]? then
     if args.length != arity then unsupported s!"partial application of function `{name}`" r
     let as ← args.mapM fun a => do return stripParens (← printExpr bvs a r)
+    let deps := (args.flatMap (depsOf bvs)).eraseDups
+    if let some (d, i) := st.ctors[name]? then addFact (d.con i as) deps
+    -- Ultimate expands a function with a body, so its facts are those of the body.
+    if let some (ps, body) := st.bodies[name]? then
+      let env := ps.zip (as.map fun a =>
+        if a.all (fun c => c.isAlphanum || c == '$' || c == '_') then a else s!"({a})")
+      let (_, fs) ← withFacts (withEnv env (printExpr [] body r))
+      for f in fs do addFact f.text (f.deps ++ deps).eraseDups
     return s!"{b}({", ".intercalate as})"
   -- `!(a == b)` reads better as `a != b`.
   if let ("Bool.Not", [.eq _ a b]) := (name, args) then
@@ -647,7 +921,7 @@ partial def printTriggers (bvs : List String) (tr : Expr) (r : Option Range) : M
         return st.uninterp.contains o.name || base == "select"
       | _ => return false
     if !ok || !g.any (mentionsBVar · 0) then continue
-    let ts ← g.mapM fun t => do return stripParens (← printExpr bvs t r)
+    let ts ← g.mapM fun t => do return stripParens (← withFacts (printExpr bvs t r)).1
     out := out ++ s!"\{ {", ".intercalate ts} } "
   return out
 end
@@ -721,25 +995,30 @@ def emitCall (pname : String) (args : List (CallArg Core.Expression))
   let r ← mdRange md
   let some ci := (← get).procs[pname]? | unsupported s!"call of unknown procedure `{pname}`" r
   if ci.polymorphic then unsupported s!"call of polymorphic procedure `{pname}`" r
-  let mut ins : Array String := #[]
-  let mut outs : Array String := #[]
-  for a in args do
-    match a with
-    | .inArg e => ins := ins.push (← printTop e r)
-    | .inoutArg x =>
-      let v ← lookupVar x.name r
-      ins := ins.push v
-      outs := outs.push v
-    | .outArg x => outs := outs.push (← lookupVar x.name r)
-  if ins.size != ci.inputs.length || outs.size != ci.outputs.length then
-    internal s!"call of `{pname}`: argument count does not match its signature"
-  -- Strata's caller assumes the callee's free preconditions; Boogie's does not.
-  let env := (ci.inputs.zip ins.toList).flatMap fun (x, v) =>
-    let v := if v.all (fun c => c.isAlphanum || c == '$' || c == '_') then v else s!"({v})"
-    [(x, v), (Core.CoreIdent.oldStr ++ x, v)]
-  for fr in ci.freeRequires do
-    let s ← withEnv env (printTop fr r)
-    emit s!"assume {s};" r
+  let ((ins, outs, frees), fs) ← withFacts do
+    let mut ins : Array String := #[]
+    let mut outs : Array String := #[]
+    for a in args do
+      match a with
+      | .inArg e =>
+        checkWitnesses e .both r valuePlace
+        ins := ins.push (← printTop e r)
+      | .inoutArg x =>
+        let v ← lookupVar x.name r
+        ins := ins.push v
+        outs := outs.push v
+      | .outArg x => outs := outs.push (← lookupVar x.name r)
+    if ins.size != ci.inputs.length || outs.size != ci.outputs.length then
+      internal s!"call of `{pname}`: argument count does not match its signature"
+    -- Strata's caller assumes the callee's free preconditions; Boogie's does not.
+    let env := (ci.inputs.zip ins.toList).flatMap fun (x, v) =>
+      let v := if v.all (fun c => c.isAlphanum || c == '$' || c == '_') then v else s!"({v})"
+      [(x, v), (Core.CoreIdent.oldStr ++ x, v)]
+    let frees ← ci.freeRequires.mapM fun fr => withEnv env (printTop fr r)
+    return (ins, outs, frees)
+  emitFacts fs r
+  for f in frees do
+    emit s!"assume {f};" r
   let insS := ", ".intercalate ins.toList
   if outs.isEmpty then emit s!"call {ci.bname}({insS});" r
   else emit s!"call {", ".intercalate outs.toList} := {ci.bname}({insS});" r
@@ -751,8 +1030,10 @@ def emitCmd (c : Core.Command) : M Unit := do
     let r ← mdRange md
     match e with
     | .det e =>
+      checkWitnesses e .both r valuePlace
       -- The initialiser is read before the new name is in scope.
-      let s ← printTop e r
+      let (s, fs) ← withFacts (printTop e r)
+      emitFacts fs r
       let b ← declareLocal x.name ty r
       emit s!"{b} := {s};" r
     | .nondet =>
@@ -762,14 +1043,23 @@ def emitCmd (c : Core.Command) : M Unit := do
     let r ← mdRange md
     let b ← lookupVar x.name r
     match e with
-    | .det e => emit s!"{b} := {← printTop e r};" r
+    | .det e =>
+      checkWitnesses e .both r valuePlace
+      let (s, fs) ← withFacts (printTop e r)
+      emitFacts fs r
+      emit s!"{b} := {s};" r
     | .nondet => emit s!"havoc {b};" r
   | .cmd (.event .assert lbl b md) =>
     let r ← mdRange md
-    emit s!"assert {labelAttr lbl}{← printTop b r};" r (some lbl) (some (← assertCheck lbl md))
+    checkWitnesses b .pos r
+    let (s, fs) ← withFacts (printTop b r)
+    emitFacts fs r
+    emit s!"assert {labelAttr lbl}{s};" r (some lbl) (some (← assertCheck lbl md))
   | .cmd (.event .assume _ b md) =>
     let r ← mdRange md
-    emit s!"assume {← printTop b r};" r
+    let (s, fs) ← withFacts (printTop b r)
+    emitFacts fs r
+    emit s!"assume {s};" r
   | .cmd (.event .cover _ _ md) => unsupported "`cover`" (← mdRange md)
 
 /-- Whether `ss` contains `exit lbl` that leaves the block labelled `lbl`
@@ -784,7 +1074,7 @@ partial def exitsTo (lbl : String) (ss : List Core.Statement) : Bool :=
 
 def printGuard (g : ExprOrNondet Core.Expression) (r : Option Range) : M String :=
   match g with
-  | .det e => printTop e r
+  | .det e => do checkWitnesses e .both r valuePlace; printTop e r
   | .nondet => return "*"
 
 mutual
@@ -806,7 +1096,9 @@ partial def emitStmt (s : Core.Statement) : M Unit := do
       withScope (emitStmts ss)
   | .ite c t e md =>
     let r ← mdRange md
-    emit s!"if ({← printGuard c r}) \{" r
+    let (cs, fs) ← withFacts (printGuard c r)
+    emitFacts fs r
+    emit s!"if ({cs}) \{" r
     indented (withScope (emitStmts t))
     if e.isEmpty then emit "}" r
     else
@@ -815,20 +1107,33 @@ partial def emitStmt (s : Core.Statement) : M Unit := do
       emit "}" r
   | .loop g measure invs body md =>
     let r ← mdRange md
-    emit s!"while ({← printGuard g r})" r
-    for (lbl, inv) in invs do
-      let ir ← exprRange inv r
-      let lbl := if lbl.isEmpty then none else some lbl
-      let chk := match lbl with | some l => s!"loop invariant {l}" | none => "loop invariant"
-      emit s!"  invariant {← printTop inv ir};" ir lbl (some chk)
+    -- The guard, the invariants and the measure are read at the loop head. Their facts are
+    -- assumed on both ways there: before the loop and at the end of the body.
+    let ((gs, invLines, ms), fs) ← withFacts do
+      let gs ← printGuard g r
+      let invLines ← invs.mapM fun (lbl, inv) => do
+        let ir ← exprRange inv r
+        checkWitnesses inv .pos ir
+        let lbl := if lbl.isEmpty then none else some lbl
+        let chk := match lbl with | some l => s!"loop invariant {l}" | none => "loop invariant"
+        return (s!"  invariant {← printTop inv ir};", ir, lbl, chk)
+      -- The measure is read in the scope of the loop, before the body's locals.
+      let ms ← measure.mapM fun m => do
+        let mr ← exprRange m r
+        checkWitnesses m .both mr valuePlace
+        return (← printExpr [] m mr, mr)
+      return (gs, invLines, ms)
+    emitFacts fs r
+    emit s!"while ({gs})" r
+    for (text, ir, lbl, chk) in invLines do
+      emit text ir lbl (some chk)
     emit "{" r
     indented do
-      match measure with
-      | none => withScope (emitStmts body)
-      | some m =>
-        let mr ← exprRange m r
-        -- The measure is read in the scope of the loop, before the body's locals.
-        let ms ← printExpr [] m mr
+      match ms with
+      | none =>
+        withScope (emitStmts body)
+        emitFacts fs r
+      | some (ms, mr) =>
         let d ← freshGenVar "$dec"
         let l : Line := { text := s!"  var {d}: int;", range := mr }
         modify fun st => { st with decls := st.decls.push l }
@@ -837,6 +1142,7 @@ partial def emitStmt (s : Core.Statement) : M Unit := do
         emit s!"assert {d} >= 0;" mr (some "measure_lb")
           (some "check measure_lb (the decreases measure of the loop is not negative)")
         withScope (emitStmts body)
+        emitFacts fs r
         emit s!"assert {ms} < {d};" mr (some "measure_decrease")
           (some "check measure_decrease (the decreases measure of the loop decreases)")
     emit "}" r
@@ -870,7 +1176,9 @@ def emitTransfer (blk : String) (t : TransferCmd String Core.Expression) : M Uni
     if lt == lf && isTrueLit c then
       emit s!"goto {← cfgLabel lt r};" r
     else
-      let cs ← printExpr [] c r
+      checkWitnesses c .both r valuePlace
+      let (cs, fs) ← withFacts (printExpr [] c r)
+      emitFacts fs r
       let (tl, fl) ← match ← freshLabels [s!"{blk}$t", s!"{blk}$f"] with
         | [tl, fl] => pure (tl, fl)
         | _ => internal "freshLabels"
@@ -928,11 +1236,19 @@ def emitContract (p : Core.Procedure) (reqEnv ensEnv : List (String × String))
     let cr ← mdRange chk.md
     let cr := if cr.isSome then cr else r
     let env := if isReq then reqEnv else ensEnv
-    let e ← withEnv env (printTop chk.expr cr)
     let (free, checked) := match chk.attr with | .Free => ("free ", false) | .Default => ("", true)
+    -- A checked `requires` is proved at the calls, a checked `ensures` in the body.
+    if checked then checkWitnesses chk.expr .pos cr
+    let (e, fs) ← withFacts (withEnv env (printExpr [] chk.expr cr))
     let kw := if isReq then "requires" else "ensures"
     let text := if isReq then s!"precondition {lbl} of {p.header.name.name}"
       else s!"postcondition {lbl}"
+    -- Datatype facts: assumed where the clause is assumed, and a hypothesis where it is checked.
+    let e := match factConj fs with
+      | some f => if checked then s!"{f} ==> {e}" else s!"{f} && {e}"
+      | none => stripParens e
+    if let some f := factConj fs then
+      if checked then emit s!"  free {kw} {f};" cr
     emit s!"  {free}{kw} {e};" cr (some lbl) (if checked then some text else none)
 
 def blankLine : M Unit := modify fun st => { st with out := st.out.push { text := "" } }
@@ -1033,7 +1349,8 @@ def emitLemma (l : Core.Lemma) (md : MetaData Core.Expression) (r : Option Range
   if !l.typeArgs.isEmpty then unsupported "polymorphic lemma" r
   resetProcState
   let er ← exprRange l.e r
-  let e ← printTop l.e er
+  checkWitnesses l.e .pos er
+  let (e, fs) ← withFacts (printTop l.e er)
   let bname := s!"lemma${escapeIdent l.name}"
   let st ← get
   let isFunc f := st.factory[f]?.isSome || st.funcs.contains f || st.consts.contains f
@@ -1041,6 +1358,7 @@ def emitLemma (l : Core.Lemma) (md : MetaData Core.Expression) (r : Option Range
     else s!"lemma {l.name}"
   emit s!"procedure {bname}()" r
   emit "{" r
+  if let some f := factConj fs then emit s!"  assume {f};" er (generated := some "datatypeFacts")
   emit s!"  assert {labelAttr l.name}{e};" er (some l.name) (some chk)
   emit "}" r
   recordProc bname l.name "lemma" r
@@ -1091,7 +1409,11 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
     match f.body with
     | some v =>
       let vr ← exprRange v r
-      emit s!"axiom {b} == {← printExpr [] v vr};" vr
+      -- A use of the constant can be in a formula of either polarity.
+      checkWitnesses v .both vr "in the value of a constant, which claims can use either way"
+      let (vs, fs) ← withFacts (printExpr [] v vr)
+      if let some f := factConj fs then emit s!"axiom {f};" vr
+      emit s!"axiom {b} == {vs};" vr
     | none => pure ()
     modify fun st => { st with consts := st.consts.insert name b,
                                globalVars := st.globalVars.insert b }
@@ -1103,8 +1425,13 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
       modify fun st => { st with uninterp := st.uninterp.insert name }
     | some body =>
       let br ← exprRange body r
-      let bs ← withEnv (ps.map fun (x, px, _) => (x, px)) (printTop body br)
+      -- Ultimate expands the body at each use, which can be in a formula of either polarity.
+      checkWitnesses body .both br
+        "in a function body, which Ultimate expands in formulas of either polarity"
+      -- The facts of the body's terms are assumed where the function is applied (`printApp`).
+      let (bs, _) ← withFacts (withEnv (ps.map fun (x, px, _) => (x, px)) (printTop body br))
       emit s!"function {b}({paramList ps}): {outTy} \{ {bs} }" r
+      modify fun st => { st with bodies := st.bodies.insert name (ps.map (·.1), body) }
     modify fun st => { st with funcs := st.funcs.insert name (b, f.inputs.length) }
 
 /-- A block of `rec` functions: rejected for now. A defining axiom (guarded by Strata's termination
@@ -1113,6 +1440,122 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
 def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
   let names := ", ".intercalate (funcs.map fun f => s!"`{f.name.name}`")
   unsupported s!"`rec` function {names} (recursive functions are not supported yet)" r
+
+/-- A block of (mutually recursive) datatypes. For `datatype List { Nil(), Cons(head : int,
+    tail : List) }`:
+
+    ```
+    type List;
+    function List$tag($x: List): int;
+    const Nil: List;
+    function Cons(head: int, tail: List): List;
+    function List$2E$2EisNil($x: List): bool;
+    function List$2E$2EisCons($x: List): bool;
+    function List$2E$2Ehead($x: List): int;
+    function List$2E$2Etail($x: List): List;
+    function List$size($x: List): int;
+    axiom List$tag(Nil) == 0 && List$2E$2EisNil(Nil) && !List$2E$2EisCons(Nil) && List$size(Nil) == 0;
+    ```
+
+    Constructors, testers and selectors are uninterpreted. What they mean is stated by the facts
+    `DtInfo.wf` (a value is built by exactly one constructor, from its own fields) and
+    `DtInfo.con` (tester and selector values of a constructor application), which the exporter
+    assumes for the terms the program mentions (see "Datatype facts"), and by the axiom about the
+    nullary constructors. They hold for every value of Strata's datatypes, a term algebra, with any
+    value for a selector of another constructor (as in SMT-LIB), for `D$tag` the number of the
+    constructor and for `D$size` the height (counting the fields of the block's types; only a
+    recursive block has sizes). The sizes give acyclicity for the terms the program mentions:
+    `l == Cons(1, l)` implies `size(l) > size(l)`.
+    The safe selector `List..head` and the unsafe `List..head!` are the same function; the check of
+    the safe one is an `assert` that `precondElim` added. The facts are written out rather than
+    being functions with a body, because Ultimate expands those, and the expanded statements would
+    no longer be hidden in counterexamples. -/
+def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit := do
+  for d in block do
+    if !d.typeArgs.isEmpty then unsupported s!"datatype `{d.name}` with type parameters" r
+  for d in block do
+    emit s!"type {escapeIdent d.name};" r
+    modify fun st => { st with types := st.types.insert d.name }
+  -- A field of one of the block's types makes the block recursive; its values then get a size.
+  let inBlock (ty : LMonoTy) : Option String := match ty with
+    | .tcons n [] => if block.any (·.name == n) then some s!"{escapeIdent n}$size" else none
+    | _ => none
+  let recursive := block.any fun d => d.constrs.any fun c => c.args.any fun (_, ty) =>
+    (inBlock ty).isSome
+  let st0 ← get
+  -- Finite datatypes: those whose fields are `bool`, bit vectors or finite datatypes, of an
+  -- earlier block or of this one (the least fixed point, so a recursive type is not finite).
+  let mut finiteTys : List String := []
+  for _ in block do
+    for d in block do
+      let fin := d.constrs.all fun c => c.args.all fun (_, ty) => match ty with
+        | .tcons "bool" [] | .bitvec _ => true
+        | .tcons n [] =>
+          finiteTys.contains n || (st0.datatypes[n]?.map (·.hasFiniteValues)).getD false
+        | _ => false
+      if fin && !finiteTys.contains d.name then finiteTys := d.name :: finiteTys
+  for d in block do
+    let bd := escapeIdent d.name
+    let tag := s!"{bd}$tag"
+    if d.constrs.length > 1 then emit s!"function {tag}($x: {bd}): int;" r
+    let size := if recursive then some s!"{bd}$size" else none
+    if let some sz := size then emit s!"function {sz}($x: {bd}): int;" r
+    let isFinite := finiteTys.contains d.name
+    let ctors : List CtorInfo := d.constrs.map fun c =>
+      { bname := escapeIdent c.name.name, tester := escapeIdent c.testerName,
+        sels := c.args.map fun (x, _) => escapeIdent (destructorFuncName d x),
+        recFields := c.args.zipIdx.filterMap fun ((_, ty), k) => (inBlock ty).map (k, ·),
+        dtFields := c.args.zipIdx.filterMap fun ((_, ty), k) => match ty with
+          | .tcons n [] =>
+            if (inBlock ty).isSome || st0.datatypes.contains n then some (k, n) else none
+          | _ => none }
+    let info : DtInfo :=
+      { name := d.name, bname := bd, tag, size, hasFiniteValues := isFinite, ctors }
+    modify fun st => { st with datatypes := st.datatypes.insert d.name info }
+    for (c, i) in d.constrs.zipIdx do
+      let bc := escapeIdent c.name.name
+      recordGlobal bc c.name.name "constructor" r
+      modify fun st => { st with ctors := st.ctors.insert c.name.name (info, i) }
+      if c.args.isEmpty then
+        emit s!"const {bc}: {bd};" r
+        modify fun st => { st with consts := st.consts.insert c.name.name bc,
+                                   globalVars := st.globalVars.insert bc }
+      else
+        let globals := (← get).globalVars
+        let ps ← c.args.mapM fun (x, ty) => do
+          let px := escapeIdent x.name
+          return s!"{if globals.contains px then s!"{px}$v2" else px}: {← printTy ty r}"
+        emit s!"function {bc}({", ".intercalate ps}): {bd};" r
+        modify fun st => { st with funcs := st.funcs.insert c.name.name (bc, c.args.length),
+                                   uninterp := st.uninterp.insert c.name.name }
+    for c in d.constrs do
+      let bt := escapeIdent c.testerName
+      emit s!"function {bt}($x: {bd}): bool;" r
+      recordGlobal bt c.testerName "tester" r
+      modify fun st => { st with funcs := st.funcs.insert c.testerName (bt, 1),
+                                 uninterp := st.uninterp.insert c.testerName }
+    for c in d.constrs do
+      for (x, ty) in c.args do
+        let sel := destructorFuncName d x
+        let bs := escapeIdent sel
+        if (← get).funcs.contains sel then
+          unsupported s!"datatype `{d.name}`: two constructors have a field `{x.name}`" r
+        emit s!"function {bs}($x: {bd}): {← printTy ty r};" r
+        recordGlobal bs sel "selector" r
+        -- `D..f!` has no precondition, and is the same function.
+        for n in [sel, unsafeDestructorFuncName d x] do
+          modify fun st => { st with funcs := st.funcs.insert n (bs, 1),
+                                     uninterp := st.uninterp.insert n }
+    -- The tester values of the nullary constructors. These axioms belong to the type: only the
+    -- declarations after it can mention its constructors, so Strata's axiom scope is no issue.
+    for (c, i) in d.constrs.zipIdx do
+      if c.args.isEmpty then
+        let bc := escapeIdent c.name.name
+        let testers := info.ctors.zipIdx.map fun (c', j) =>
+          if j == i then s!"{c'.tester}({bc})" else s!"!{c'.tester}({bc})"
+        let tagEq := if d.constrs.length > 1 then [s!"{tag}({bc}) == {i}"] else []
+        let sizeEq := match size with | some sz => [s!"{sz}({bc}) == 0"] | none => []
+        emit s!"axiom {" && ".intercalate (tagEq ++ testers ++ sizeEq)};" r
 
 def emitDecl (d : Core.Decl) : M Unit := do
   let r ← mdRange d.metadata
@@ -1131,10 +1574,13 @@ def emitDecl (d : Core.Decl) : M Unit := do
       else s!"lemma `{l.name}`")
   | .ax a _ =>
     checkAxiomScope "axiom" r
-    emit s!"axiom {← printTop a.e r};" r (some a.name)
+    let (e, fs) ← withFacts (printTop a.e r)
+    if let some f := factConj fs then emit s!"axiom {f};" r
+    emit s!"axiom {e};" r (some a.name)
   | .distinct n es _ =>
     checkAxiomScope "`distinct`" r
-    let ss ← es.toArray.mapM (printExpr [] · r)
+    let (ss, fs) ← withFacts (es.toArray.mapM (printExpr [] · r))
+    if let some f := factConj fs then emit s!"axiom {f};" r
     for hi : i in [0:ss.size] do
       for hj : j in [i+1:ss.size] do
         emit s!"axiom {ss[i]} != {ss[j]};" r (some n.name)
@@ -1145,7 +1591,7 @@ def emitDecl (d : Core.Decl) : M Unit := do
   | .type (.syn s) _ =>
     -- Type checking has expanded the synonym everywhere; it is kept to expand any type left.
     modify fun st => { st with synonyms := st.synonyms.insert s.name (s.typeArgs, s.type) }
-  | .type (.data _) _ => unsupported "datatype (not supported yet)" r
+  | .type (.data block) _ => emitDatatypes block r
   | .func f _ => emitFunc f r
   | .recFuncBlock fs _ => emitRecBlock fs r
 
