@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-6 done.** Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-7 done.** Open decisions are listed at the end of step 7. Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -276,6 +276,39 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
 ### Step 7: evaluation
 - Run all `.core.st` programs of Strata's examples and tests through Automizer and `strata verify`.
 - A table of agreements and differences, each explained; this file updated.
+- **Done.** Result in `evaluation.md`, scripts and raw results in `eval/`.
+  - **Corpus:** 2865 distinct Core programs from Strata `f4cb73261`.
+    - Full set (410): the `Examples`, the `.core.st` files under `StrataTest`, and the programs embedded in
+      `StrataTest/Languages/Core/Examples`.
+    - Coverage set (2455): every other embedded program, run through the exporter only.
+  - **Full set:** 205 exported, 137 unsupported, 35 heap API, 33 that Strata rejects itself.
+    - Automizer on the 205: 143 SAFE, 55 UNSAFE, 5 timeouts, 2 errors.
+    - Agreement with `strata verify`: 186 (91 %). **The tools never give opposite verdicts**, and every UNSAFE names
+      a check that Strata fails too.
+    - The 19 differences: 6 by design (calls, loops, map extensionality), 7 where Automizer is weaker (timeouts, an
+      Ultimate exception on alternating quantifiers), and 6 where Strata is weaker (`unknown` where Automizer is
+      right). No known gap was hit and no exporter bug was found.
+  - **Coverage set:** 1376 of 2455 exported (56 %). Leaving out the programs Strata rejects, 1581 of 2609 over both
+    sets (61 %).
+  - **Top rejected features:** strings/regex 184, lambdas 149, sequences 119, `cover` 90, datatype witness 89
+    (83 of them from the termination lemmas of `rec` functions), `rec` 80, parametric datatypes 75, polymorphic
+    procedures 70.
+  - **Findings, not fixed:**
+    1. heap-API programs get exit 1 with Strata's advice to use `--heap-api on`, rather than exit 4 "unsupported";
+    2. a string-valued `@[loopInvariant]` on an unreachable `cfg` block gives exit 1;
+    3. Ultimate throws on alternating quantifiers (not the frontend).
+  - **Open decisions:**
+    - **`rec` functions:** 164 programs are rejected only because of `rec`.
+      - The axiom encoding of `92ce61a1e3` decides 23 of them, but 26 of the 27 programs that apply the function time
+        out.
+      - Bounded unrolling would cover 118 by construction (84 never apply the function, 34 only to ground
+        arguments).
+      - Suggested: treat `rec` like datatypes. The function stays uninterpreted, Strata's termination lemmas are kept,
+        `adtRank` maps to `$size` (which removes the termination-lemma rejections), the values of ground applications
+        are assumed, symbolic applications in checked positions are rejected, and there is no defining axiom.
+    - **Datatype assumption gap** (`dt_assume_vacuous`, step 6):
+      - only 2 exported programs have a datatype quantifier in an assumed position, both in an `axiom`;
+      - the stricter rule would lose those 2 and change 3 step-6 regression files.
 
 ## Verification, per step
 - **Lean:** `lake build strataToBoogie` and golden tests; Automizer on the emitted `.bpl`.
