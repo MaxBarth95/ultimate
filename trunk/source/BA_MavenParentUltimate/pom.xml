@@ -331,6 +331,7 @@
 		<module>../SmtParser</module>
 		<module>../SMTSolverBridge</module>
 		<module>../SpaceExParser</module>
+		<module>../StrataCoreParser</module>
 		<module>../SyntaxChecker</module>
 		<module>../TraceAbstraction</module>
 		<module>../TraceAbstractionWithAFAs</module>

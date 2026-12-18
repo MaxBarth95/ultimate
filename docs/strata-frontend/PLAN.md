@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-1 done.** Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-2 done.** Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -131,6 +131,26 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
 - Full build (`makeFresh.sh`). `Ultimate -tc AutomizerBpl.xml -i SimpleProc.core.st` reports SAFE on Strata lines.
 - Rerun the study's probes on this build: the branch starts from a newer `upstream/dev`.
 - Map a failing `ensures` to its clause, not to the procedure header (see step 1).
+- **Done.** Result:
+  - Plugin `StrataCoreParser` (bundle `…source.stratacore`), about 770 lines of Java.
+    - Preferences for the exporter path and for keeping the generated `.bpl`.
+    - Spec clauses are looked up by their end line, all other nodes by their start line.
+    - `MANIFEST.MF` also needs `com.google.gson` and `com.github.jhoenicke.javacup`.
+  - Registered in the parent POM, in `BA_FeatureUltimateCommon` and in UltimateRegressionTest's manifest.
+  - `makeFresh.sh -o linux -p Automizer` builds it in 386 s.
+  - Manual runs on the new build give every expected verdict, on Strata lines:
+    - a failing `ensures` is reported on its clause;
+    - rejected input gives `UnsupportedSyntaxResult`, `SyntaxErrorResult` or `TypeErrorResult` at the Strata line;
+    - a missing exporter gives an error that explains how to install it.
+  - `StrataRegressionTestSuite` over `trunk/examples/programs/regression/strata/` passes 18 of 18. It skips when the
+    exporter is not on PATH.
+    - It needs the bundled z3 (4.15.4) first on PATH: with z3 5.1.0, LoopSimple fails with "out of memory".
+    - Unsupported constructs have no verdict keyword in Ultimate's test framework, so they are checked by hand.
+  - Probe rerun on this build: all 133 runs match the study, verdicts and reported lines (`probe-rerun.md`).
+  - Open issues:
+    - A missing exporter or an internal exporter error is an error result, which Ultimate counts as "no result".
+    - Non-ASCII exporter messages are garbled by the process wrapper.
+    - Traces show the generated Boogie (step 5).
 
 ### Step 3: core subset A, procedures and control flow
 - `inout`, `out`, `old`; calls and `free requires` order; `opaque` split; bodyless procedures.
