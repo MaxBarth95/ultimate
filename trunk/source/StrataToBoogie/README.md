@@ -4,7 +4,7 @@ A Lean exporter from Strata Core (`.core.st`) to Boogie (`.bpl`), for Ultimate A
 the input with Strata's own code, so it accepts and rejects the same programs as `strata verify --type-check`. It then
 writes Boogie in the dialect of Ultimate's parser (`BoogiePLParser`), together with a source map back to the Strata
 file. The plan is in `docs/strata-frontend/PLAN.md`. This covers steps 1, 3 and 4: procedures, contracts, control
-flow, the top-level declarations they need, functions (also `rec` and polymorphic ones), `int`/`real`/bit-vector
+flow, the top-level declarations they need, functions (also polymorphic ones; `rec` functions are rejected for now), `int`/`real`/bit-vector
 arithmetic, maps and quantifiers.
 
 ## Build
@@ -152,7 +152,8 @@ rest of the program:
   `requires` into `assert`s before the statement that uses them. A check inside `&&`, `||`, `==>` or `if` is guarded
   by the condition that makes it reachable (study U3). For each function body and axiom it adds a well-formedness
   lemma (`f_body_calls_…`), which becomes a lemma procedure.
-- `termCheck` adds the termination lemmas of each `rec` function (`f_terminates_0`, …), also lemma procedures.
+- `termCheck` adds the termination lemmas of each `rec` function (`f_terminates_0`, …). As `rec` functions are
+  rejected for now, these never reach the output.
 - `monomorphizeFunctions` copies each polymorphic function for the types it is used at (`$__mono#id#int`). A
   polymorphic function that still has a polymorphic lemma afterwards (a `rec` one, or one with partial operators in
   its body) is rejected.
@@ -163,23 +164,15 @@ Strata's lemmas count for the axiom scope rule: an axiom after a function with a
 **Functions.**
 - A function with a body becomes a Boogie function with that body; `requires` is checked at the call sites (above),
   not emitted. A function without parameters becomes a constant with a defining axiom.
-- A `rec` block (also mutual) becomes, for each function `f` of the block, `function f(params): T;` and
-
-  ```
-  axiom (TC1 && … && TCk) ==> (forall params :: f(params) == body);
-  ```
-
-  where `TC1 … TCk` are the termination lemmas of the block and `body` is the one `precondElim` writes: for `f` with
-  `requires pre`, `if pre then body else f$unguarded(params)`, with a bodyless `f$unguarded` (so the axiom says
-  nothing outside the precondition, study S5). The lemmas are also emitted as lemma procedures and checked.
-
-  Soundness: the axiom never makes the program inconsistent. If the lemmas hold, the measure decreases along every
-  recursive call, so well-founded recursion gives functions that satisfy every equation of the block. If they do not
-  hold, the axiom is vacuous. The lemmas are closed formulas that mention no function of the block (otherwise the
-  function is rejected), so the axiom cannot help to prove them. Rejected: `rec` functions without a body or without
-  parameters, `@[unverified]` ones (Strata does not check their termination), and polymorphic ones.
-- Ultimate expands a function with a body at each use, so a recursive Boogie function body is never emitted (study
-  C2).
+- A `rec` block (also mutual) is **rejected for now** (exit 4). Commit `92ce61a1e3` encoded it as a bodyless function
+  plus a defining axiom `(TC1 && … && TCk) ==> (forall params :: f(params) == body)`, guarded by Strata's termination
+  lemmas. That is sound and gave correct verdicts, but z3 cannot build a model for such an axiom, so every satisfiable
+  query runs into the solver timeout: the twins of study s39c and s39d took 90-220 s, and s39d under the FPandBP
+  settings ran z3 out of memory. A Dafny-style fuel encoding did not help (any finite model of the fuel sort has a
+  cycle). Bounded unrolling was fast but gives a false UNSAFE for claims that need more unfoldings. See `PLAN.md`,
+  step 4.
+- A recursive Boogie function body is never emitted: Ultimate expands a function with a body at each use, which
+  overflows its stack for a recursive one (study C2).
 
 **Integers and reals.** `int.add/sub/mul/neg/le/lt/ge/gt` and their `real` counterparts become operators, and
 `real.div` becomes `/`. `int.div`/`int.mod` and `int.safeDiv`/`int.safeMod` become `/` and `%` (Euclidean in both).
@@ -294,9 +287,9 @@ non-zero on any difference.
 | `Arith` (`int`, `divT`/`modT`, `real`) | `.bpl` | SAFE | 4/4 pass |
 | `Bitvectors` (every operator, overflow predicates, `toUInt`, extract, concat) | `.bpl` | UNSAFE (`init_calls_Bv32.SafeAdd_0`) | 2 pass, `init_calls_Bv32.SafeAdd_0` fail |
 | `Maps` (select, update, `const`, nested maps, map assignment) | `.bpl` | SAFE | 1/1 pass |
-| `RecFunctions` (`rec`, `requires`, mutual block) | `.bpl` | timeout (400 s; each function alone SAFE) | 13/13 pass |
 | `Quantifiers` (triggers kept and dropped) | `.bpl` | SAFE | `ex` unknown, 1 pass |
 | `RejectTypeParams`, `RejectCover`, `RejectPolyProc` (study s07), `RejectDatatype` (study s39c) | exit 4 | | |
+| `RejectRecFunction` (`rec`, `requires`, mutual block; 13/13 pass in `strata verify`) | exit 4 | | |
 | `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda`, `RejectBvToInt`, `RejectAsBv` | exit 4 | | |
 | `RejectAxiomAfterCheck` (axiom after a generated well-formedness lemma) | exit 4 | | |
 | `RejectAxiomAfterProc`, `RejectDistinctAfterProc`, `RejectAxiomAfterLemma` (study s30a-s30c) | exit 4 | | |

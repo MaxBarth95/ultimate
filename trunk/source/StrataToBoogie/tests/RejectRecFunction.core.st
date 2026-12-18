@@ -1,7 +1,7 @@
 program Core;
 
-// rec functions: a bodyless function and a defining axiom guarded by the termination lemmas;
-// a body guarded by `requires` (Strata's precondElim); a mutual block.
+// rec functions are rejected for now (README, Functions): a plain one, one with `requires`
+// (Strata's precondElim) and a mutual block. strata verify: 13/13 pass.
 rec function f (n : int) : int
   decreases n
 { if int.le(n, 0) then 0 else int.add(f(int.sub(n, 1)), 1) };

@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-3 done.** Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-4 done.** Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -69,7 +69,7 @@ rejected with exit code 4 and a Strata position.
 | `lemma L` | Procedure `lemma$L` asserting the formula, never an axiom | S6 |
 | `cover` | Rejected | S7 |
 | Function with a body, not recursive | Boogie function with a body | |
-| `rec function` | Uninterpreted function plus a definitional `forall` axiom that holds only if Strata's termination lemmas hold; the lemmas are checked as `lemma$` procedures. With `requires`, arguments outside it map to an unconstrained `f$unguarded`. Rejected: unverified, bodyless, parameterless or polymorphic | Contradictory axioms (S5), stack overflow (C2) |
+| `rec function` | **Rejected for now** (see step 4). Commit `92ce61a1e3` has a sound axiom encoding, guarded by Strata's termination lemmas, that is too slow for z3 | Contradictory axioms (S5), stack overflow (C2) |
 | Function `requires`, safe operators | Strata's `precondElim` pass, which turns them into asserts | S4, short-circuit guards (U3) |
 | `int.div`, `int.mod` | `/`, `%` (the same Euclidean SMT meaning) | |
 | `int.divT`, `int.modT` | Functions `$divT`, `$modT` with bodies, as in Strata's SMT encoding (truncating, `modT(a, 0) = a`) | E5 |
@@ -182,6 +182,30 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
 - Rejection messages for everything else.
 - Tests: twins of `s04c`, `s08a`, `s08b`, `s08g`, `s37a`, `s38a`, `s39a`-`s39e`, `s44`, `s07`, `s_lemma`,
   `s_inline_function`.
+- **Done.** Result:
+  - The exporter runs Strata's `eraseAscriptions`, `termCheck`, `precondElim` and `monomorphizeFunctions` passes.
+  - New:
+    - functions with bodies; `divT`/`modT` as functions `$divT`/`$modT` matching Strata's SMT encoding; `real`;
+    - safe operators and function `requires` as guarded asserts (the short-circuit guard survives, `s08g`);
+    - maps and constant maps (`{:const_array}`);
+    - quantifiers; triggers are kept only if every term is an uninterpreted function application or a map select;
+    - bitvectors through `{:builtin}`, with `sMod` as `bvsrem`, `extract` as `[hi+1:lo]`, and `toUInt` as `bv2nat`;
+    - type synonyms; polymorphic functions monomorphized.
+  - Rejected with a position: strings, sequences, sets, lambdas, datatypes, the heap API, polymorphic procedures,
+    parameterised types, `bvN.toInt`, `as_bvN`.
+  - **`rec` functions are rejected, by your decision.** Commit `92ce61a1e3` encoded them as a defining axiom guarded by
+    the termination lemmas. That gave correct verdicts, but z3 cannot build a model for such an axiom (checked
+    directly: the axiom for `sum` alone gives `unknown` after about 10 s). So every satisfiable query ran into the
+    12 s solver timeout: `s39c`/`s39d` took 90-220 s, and `s39d` under FPandBP ran z3 out of memory.
+    - A Dafny-style fuel encoding did not help.
+    - Bounded unrolling was fast, but gives a false UNSAFE for claims that need more unfoldings.
+    - Step 7 revisits this. Their twins `s39a`-`s39d` are in that commit; `s39e` (an unguarded recursive axiom)
+      stays.
+  - Strata's generated lemmas count for the axiom scope rule (`RejectAxiomAfterCheck`).
+  - Golden tests: 42 of 42 pass. Regression folder: 27 new files, each with its stated verdict. Two differ from
+    `strata verify` by design: `s37a_map_ext` (Ultimate's maps are extensional) and `s37b_map_const_wrong`
+    (UNSAFE, where Strata says `unknown`).
+  - `StrataRegressionTestSuite` (mvn, 60 s timeout): 112 run (56 files, two settings), 0 failures, in 111 s.
 
 ### Step 5: results
 - Obligation labels in result messages.

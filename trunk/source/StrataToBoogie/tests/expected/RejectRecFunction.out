@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: `rec` function `f` (recursive functions are not supported yet)","range":{"endColumn":62,"endLine":7,"startColumn":1,"startLine":5},"severity":"error"}

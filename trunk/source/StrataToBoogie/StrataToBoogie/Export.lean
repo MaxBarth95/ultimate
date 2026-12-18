@@ -98,8 +98,6 @@ structure St where
   constArrays : Std.HashMap String String := {}
   /-- Strata names of the functions that have no Boogie body; they may appear in triggers. -/
   uninterp : Std.HashSet String := {}
-  /-- The termination lemmas declared so far, by the function they belong to. -/
-  termLemmas : Std.HashMap String (Array Expr) := {}
 
 abbrev M := StateT St (Except Err)
 
@@ -971,61 +969,12 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
       emit s!"function {b}({paramList ps}): {outTy} \{ {bs} }" r
     modify fun st => { st with funcs := st.funcs.insert name (b, f.inputs.length) }
 
-/-- The names of the operators `e` applies. -/
-partial def opNames (e : Expr) : List String :=
-  match e with
-  | .op _ o _ => [o.name]
-  | .app _ f a => opNames f ++ opNames a
-  | .ite _ c t f => opNames c ++ opNames t ++ opNames f
-  | .eq _ a b => opNames a ++ opNames b
-  | .abs _ _ _ b => opNames b
-  | .quant _ _ _ _ tr b => opNames tr ++ opNames b
-  | _ => []
-
-/-- A block of `rec` functions. Each becomes a Boogie function without a body, which Ultimate
-    does not expand (expanding a recursive body overflows its stack, study C2), and a defining
-    axiom `G ==> (forall x̄ :: f(x̄) == body)`.
-
-    - `body` is the body after precondition elimination, which guards it by the function's
-      `requires`: `if pre(x̄) then body else f$unguarded(x̄)`. So the axiom states the equation
-      only where `requires` holds, as Strata means it (study S5, s39b).
-    - `G` is the conjunction of the block's termination lemmas, which Strata's termination check
-      generates and which the exporter also emits as `lemma$…` procedures. They are closed and
-      do not mention the block's functions. Where they hold, the equations have a solution, by
-      well-founded recursion on the measure. Where they do not, the axiom says nothing. So the
-      axiom is consistent whether or not the function terminates; an unguarded axiom for a
-      function that does not terminate (`f(n) == f(n) + 1`) would let Ultimate prove anything
-      (study S5, s39a, s39e). A failing termination lemma is reported by its procedure. -/
+/-- A block of `rec` functions: rejected for now. A defining axiom (guarded by Strata's termination
+    lemmas) gives correct verdicts, but z3 cannot build a model for it, so every satisfiable query
+    runs into the solver timeout (commit 92ce61a1e3 has that encoding; PLAN.md, step 4). -/
 def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
-  let names := funcs.map (·.name.name)
-  for f in funcs do
-    checkFunc f r
-    if f.attr.contains .unverified then
-      unsupported (s!"`rec` function `{f.name.name}` marked unverified: Strata checks no " ++
-        "termination for it, so its defining axiom could be contradictory") r
-    if f.inputs.isEmpty then unsupported "`rec` function without parameters" r
-    if f.body.isNone then unsupported "`rec` function without a body" r
-  -- Declarations first: the bodies may call any function of the block.
-  for f in funcs do
-    let ps ← funcParams f r
-    let b := escapeIdent f.name.name
-    emit s!"function {b}({paramList ps}): {← printTy f.output r};" r
-    modify fun st => { st with funcs := st.funcs.insert f.name.name (b, f.inputs.length),
-                               uninterp := st.uninterp.insert f.name.name }
-  let tl := (← get).termLemmas
-  let lemmas := names.flatMap fun n => (tl[n]?.getD #[]).toList
-  if lemmas.any (fun l => (opNames l).any names.contains) then
-    unsupported "termination lemma that mentions a function of its own `rec` block" r
-  let gs ← lemmas.mapM fun l => do return s!"({← printTop l r})"
-  let guard := " && ".intercalate gs
-  for f in funcs do
-    let ps ← funcParams f r
-    let some body := f.body | internal "rec function without a body"
-    let br ← exprRange body r
-    let bs ← withEnv (ps.map fun (x, px, _) => (x, px)) (printTop body br)
-    let lhs := s!"{escapeIdent f.name.name}({", ".intercalate (ps.map (·.2.1))})"
-    let defn := s!"(forall {paramList ps} :: {lhs} == ({bs}))"
-    emit (if gs.isEmpty then s!"axiom {defn};" else s!"axiom ({guard}) ==> {defn};") r
+  let names := ", ".intercalate (funcs.map fun f => s!"`{f.name.name}`")
+  unsupported s!"`rec` function {names} (recursive functions are not supported yet)" r
 
 def emitDecl (d : Core.Decl) : M Unit := do
   let r ← mdRange d.metadata
@@ -1042,11 +991,6 @@ def emitDecl (d : Core.Decl) : M Unit := do
       md.terminationObligation?.isSome
     markProcOrLemma (if generated then s!"check `{l.name}` that Strata generates"
       else s!"lemma `{l.name}`")
-    -- A termination lemma of a `rec` function guards that function's defining axiom.
-    if let some (f, _, _) := md.terminationObligation? then
-      modify fun st =>
-        let ls := (st.termLemmas[f]?.getD #[]).push l.e
-        { st with termLemmas := st.termLemmas.insert f ls }
   | .ax a _ =>
     checkAxiomScope "axiom" r
     emit s!"axiom {← printTop a.e r};" r (some a.name)
