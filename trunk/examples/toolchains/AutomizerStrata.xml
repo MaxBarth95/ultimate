@@ -3,6 +3,7 @@
 	<toolchain>
 
 	<!-- the input is a control-flow graph in the cfg-smt format (written by Strata's coreToCfg), read by the source plug-in de.uni_freiburg.informatik.ultimate.source.stratacfg; settings: settings/default/automizer/strata-Reach-Automizer_Default.epf -->
+	<!-- a Strata Core program (.core.st) is translated first by the Strata executable of the setting "Path to Strata executable" (command-line option stratacfg.path.to.strata.executable) -->
 	<plugin id="de.uni_freiburg.informatik.ultimate.plugins.blockencoding"/>
 	<plugin id="de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction"/>
 

@@ -1,5 +1,6 @@
 #Settings for Strata Core programs as control-flow graphs in the cfg-smt format (toolchain AutomizerStrata.xml)
 file_export_version=3.0
+#Strata Core programs (.core.st) need the Strata executable: set it on the command line with --stratacfg.path.to.strata.executable <path>
 \!/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=
 @de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=0.0.1
 #every error location gets its own verdict

@@ -30,19 +30,24 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 
+import de.uni_freiburg.informatik.ultimate.core.lib.results.ExceptionOrErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.PositiveResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.SyntaxErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.UnsupportedSyntaxResult;
+import de.uni_freiburg.informatik.ultimate.core.lib.util.MonitoredProcess;
+import de.uni_freiburg.informatik.ultimate.core.lib.util.MonitoredProcess.MonitoredProcessState;
 import de.uni_freiburg.informatik.ultimate.core.model.ISource;
 import de.uni_freiburg.informatik.ultimate.core.model.models.IElement;
 import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
@@ -67,13 +72,20 @@ import de.uni_freiburg.informatik.ultimate.source.stratacfg.CfgSmtException.Kind
  * ({@code strata coreToCfg}), into an ICFG. The toolchain {@code AutomizerStrata.xml} runs block encoding and
  * TraceAbstraction on it, with the settings {@code strata-Reach-Automizer_Default.epf}.
  *
- * A file is recognized by its start, <code>{"format": "cfg-smt"</code> (with any whitespace), not by its name.
+ * A {@code cfg-smt} file is recognized by its start, <code>{"format": "cfg-smt"</code> (with any whitespace), not by
+ * its name. A Strata Core program, a file whose name ends with {@code .core.st}, is first translated by the Strata
+ * executable of the setting {@link StrataCfgPreferenceInitializer#LABEL_STRATA_EXECUTABLE}, as
+ * {@code <executable> coreToCfg <file> --output <temporary file>}; locations then refer to the {@code .core.st} file.
  *
  * The SMT script is built like the IcfgBuilder's, from the IcfgBuilder's solver settings, but always with logic ALL.
  */
 public class StrataCfgSource implements ISource {
 
 	private static final String FILE_TYPE = ".cfg.json";
+	private static final String CORE_FILE_TYPE = ".core.st";
+	/** Exit codes of {@code coreToCfg}. */
+	private static final int EXIT_SYNTAX_ERROR = 1;
+	private static final int EXIT_UNSUPPORTED = 4;
 	private static final Pattern HEADER =
 			Pattern.compile("^\\uFEFF?\\{\\s*\"format\"\\s*:\\s*\"" + CfgSmtReader.FORMAT + "\"");
 	/** How many bytes of a file are read to recognize it. */
@@ -106,7 +118,11 @@ public class StrataCfgSource implements ISource {
 
 	@Override
 	public File[] parseable(final File[] files) {
-		return Arrays.stream(files).filter(StrataCfgSource::isCfgSmt).toArray(File[]::new);
+		return Arrays.stream(files).filter(f -> isCfgSmt(f) || isCore(f)).toArray(File[]::new);
+	}
+
+	private static boolean isCore(final File file) {
+		return file.isFile() && file.getName().endsWith(CORE_FILE_TYPE);
 	}
 
 	private static boolean isCfgSmt(final File file) {
@@ -128,17 +144,32 @@ public class StrataCfgSource implements ISource {
 		}
 		final File file = files[0];
 		mFileNames = List.of(file.getAbsolutePath());
+		if (isCore(file)) {
+			return parseCore(file);
+		}
+		return parseCfgSmt(file, file);
+	}
+
+	/**
+	 * Reads a {@code cfg-smt} file.
+	 *
+	 * @param file
+	 *            the {@code cfg-smt} file
+	 * @param input
+	 *            the file the user gave, for locations of errors
+	 */
+	private IElement parseCfgSmt(final File file, final File input) throws IOException {
 		final JsonObject root;
 		try {
 			root = new Gson().fromJson(Files.readString(file.toPath(), StandardCharsets.UTF_8), JsonObject.class);
 		} catch (final JsonParseException e) {
-			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, fileLocation(file),
+			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, fileLocation(input),
 					"The file is not valid JSON: " + e.getMessage()));
 		}
 		final CfgSmtReader.Result result;
 		try {
-			result = CfgSmtReader.read(new ManagedScript(mServices, constructScript(file.getName())), root,
-					file.getName());
+			result = CfgSmtReader.read(new ManagedScript(mServices, constructScript(input.getName())), root,
+					input.getName());
 		} catch (final CfgSmtException e) {
 			if (e.getKind() == Kind.UNSUPPORTED) {
 				return abort(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, e.getLocation(), e.getMessage()));
@@ -152,8 +183,79 @@ public class StrataCfgSource implements ISource {
 			mServices.getResultService().reportResult(Activator.PLUGIN_ID,
 					new PositiveResult<>(Activator.PLUGIN_NAME, error, mServices.getBacktranslationService()));
 		}
-		mLogger.info("Read %d graphs from %s", result.icfg().getProcedureEntryNodes().size(), file.getName());
+		mLogger.info("Read %d graphs from %s", result.icfg().getProcedureEntryNodes().size(), input.getName());
 		return result.icfg();
+	}
+
+	/**
+	 * Translates a Strata Core program with {@code coreToCfg} of the Strata executable into a temporary
+	 * {@code cfg-smt} file, and reads that. The program is given by its absolute path, which the exporter writes into
+	 * the file as the {@code source} of all locations.
+	 */
+	private IElement parseCore(final File file) throws IOException, InterruptedException {
+		final String executable = mServices.getPreferenceProvider(Activator.PLUGIN_ID)
+				.getString(StrataCfgPreferenceInitializer.LABEL_STRATA_EXECUTABLE).trim();
+		if (executable.isEmpty()) {
+			return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID, new StrataException(
+					"Reading a Strata Core program (" + CORE_FILE_TYPE + ") needs the Strata executable: set the "
+							+ "setting \"" + StrataCfgPreferenceInitializer.LABEL_STRATA_EXECUTABLE + "\" of "
+							+ Activator.PLUGIN_NAME + " (on the command line: --stratacfg.path.to.strata.executable)")));
+		}
+		final Path cfgFile = Files.createTempFile("strata", FILE_TYPE);
+		try {
+			final String[] command = { executable, "coreToCfg", file.getAbsolutePath(), "--output",
+					cfgFile.toAbsolutePath().toString() };
+			final int exitCode;
+			final String output;
+			final MonitoredProcess started;
+			try {
+				started = MonitoredProcess.exec(command, null, null, mServices);
+			} catch (final IOException e) {
+				return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID,
+						new StrataException("Cannot run the Strata executable (setting \""
+								+ StrataCfgPreferenceInitializer.LABEL_STRATA_EXECUTABLE + "\"): " + e.getMessage())));
+			}
+			try (MonitoredProcess process = started) {
+				// read both streams while the process runs, so that it does not block on full pipes
+				final CompletableFuture<String> stdout = readAsync(process.getInputStream());
+				final CompletableFuture<String> stderr = readAsync(process.getErrorStream());
+				final MonitoredProcessState state = process.waitfor();
+				output = (stderr.join() + System.lineSeparator() + stdout.join()).strip();
+				if (state.isRunning() || state.isKilled()) {
+					return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID,
+							new StrataException(String.join(" ", command) + " did not finish. " + output)));
+				}
+				exitCode = state.getReturnCode();
+			}
+			mLogger.info("%s coreToCfg %s: exit code %d", executable, file.getName(), exitCode);
+			if (!mServices.getProgressMonitorService().continueProcessing()) {
+				// timeout or cancellation, which Ultimate reports itself
+				return null;
+			}
+			switch (exitCode) {
+			case 0:
+				return parseCfgSmt(cfgFile.toFile(), file);
+			case EXIT_SYNTAX_ERROR:
+				return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, fileLocation(file), output));
+			case EXIT_UNSUPPORTED:
+				return abort(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, fileLocation(file), output));
+			default:
+				return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID, new StrataException(
+						String.join(" ", command) + " failed with exit code " + exitCode + ". " + output)));
+			}
+		} finally {
+			Files.deleteIfExists(cfgFile);
+		}
+	}
+
+	private static CompletableFuture<String> readAsync(final InputStream stream) {
+		return CompletableFuture.supplyAsync(() -> {
+			try {
+				return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+			} catch (final IOException e) {
+				return "";
+			}
+		});
 	}
 
 	private IElement abort(final IResult result) {
@@ -199,7 +301,7 @@ public class StrataCfgSource implements ISource {
 
 	@Override
 	public String[] getFileTypes() {
-		return new String[] { FILE_TYPE };
+		return new String[] { FILE_TYPE, CORE_FILE_TYPE };
 	}
 
 	@Override
@@ -209,11 +311,22 @@ public class StrataCfgSource implements ISource {
 
 	@Override
 	public IPreferenceInitializer getPreferences() {
-		return null;
+		return new StrataCfgPreferenceInitializer();
 	}
 
 	@Override
 	public void finish() {
 		// nothing to do
+	}
+
+	/**
+	 * A failure of the Strata executable. It has no stack trace: its message says all.
+	 */
+	private static final class StrataException extends Exception {
+		private static final long serialVersionUID = 1L;
+
+		private StrataException(final String message) {
+			super(message, null, false, false);
+		}
 	}
 }
