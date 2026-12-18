@@ -30,7 +30,6 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PipedInputStream;
@@ -690,26 +689,28 @@ public final class MonitoredProcess implements IStorable, AutoCloseable {
 		private void setUpStreamBuffer(final InputStream inputStream, final OutputStream outputStream,
 				final Semaphore endOfPumps, final String name) {
 			endOfPumps.acquireUninterruptibly();
-			final InputStreamReader streamReader = new InputStreamReader(inputStream, Charset.defaultCharset());
 			final String threadName = "MonitoredProcess " + mID + " StreamBuffer " + name;
-			new Thread(new PipePump(outputStream, streamReader, mEndOfSetup, endOfPumps, name), threadName).start();
+			new Thread(new PipePump(outputStream, inputStream, mEndOfSetup, endOfPumps, name), threadName).start();
 		}
 	}
 
 	/**
+	 * Copies the bytes of a stream of the process to a pipe, unchanged, so that readers of the pipe can decode them
+	 * with the charset the process writes (copying decoded characters as bytes would garble non-ASCII text).
+	 *
 	 * @author dietsch@informatik.uni-freiburg.de
 	 */
 	private final class PipePump implements Runnable {
 		private final OutputStream mOutputStream;
-		private final InputStreamReader mStreamReader;
+		private final InputStream mInputStream;
 		private final Semaphore mEndOfPumps;
 		private final Semaphore mEndOfSetup;
 		private final String mPumpName;
 
-		private PipePump(final OutputStream outputStream, final InputStreamReader streamReader,
-				final Semaphore endOfSetup, final Semaphore endOfPumps, final String pumpName) {
+		private PipePump(final OutputStream outputStream, final InputStream inputStream, final Semaphore endOfSetup,
+				final Semaphore endOfPumps, final String pumpName) {
 			mOutputStream = outputStream;
-			mStreamReader = streamReader;
+			mInputStream = inputStream;
 			mEndOfPumps = endOfPumps;
 			mPumpName = pumpName;
 			mEndOfSetup = endOfSetup;
@@ -720,7 +721,7 @@ public final class MonitoredProcess implements IStorable, AutoCloseable {
 			mEndOfSetup.release();
 			try {
 				int chunk = -1;
-				while ((chunk = mStreamReader.read()) != -1) {
+				while ((chunk = mInputStream.read()) != -1) {
 					mOutputStream.write(chunk);
 					mOutputStream.flush();
 				}

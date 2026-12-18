@@ -123,7 +123,10 @@ public final class ResultSummarizer {
 					final ToolchainResult newResult = translateRefereeResult((AnnotationCheckResult<?, ?>) result);
 					toolchainResult = updateIfLess(toolchainResult, newResult);
 				} else if (result instanceof ExceptionOrErrorResult) {
-					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.ERROR);
+					if (toolchainResult.isLess(ToolchainResult.ERROR)) {
+						toolchainResult = ToolchainResult.ERROR;
+						description = result.getShortDescription();
+					}
 				} else if (result instanceof TerminationAnalysisResult) {
 					final TerminationAnalysisResult tar = (TerminationAnalysisResult) result;
 					switch (tar.getTermination()) {
