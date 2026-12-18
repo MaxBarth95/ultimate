@@ -1,0 +1,12 @@
+#Settings for Strata Core programs as control-flow graphs in the cfg-smt format (toolchain AutomizerStrata.xml)
+file_export_version=3.0
+\!/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=
+@de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=0.0.1
+#every error location gets its own verdict
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Stop\ after\ first\ violation\ was\ found=false
+#bit-vector strategy (bitwuzla, Z3, MathSAT); also proves the integer examples
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ refinement\ strategy=WOLF
+\!/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding=
+@de.uni_freiburg.informatik.ultimate.plugins.blockencoding=0.0.1
+#keeps error locations whose edges are infeasible, so that they still get a verdict of their own
+/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding/Remove\ infeasible\ edges=false

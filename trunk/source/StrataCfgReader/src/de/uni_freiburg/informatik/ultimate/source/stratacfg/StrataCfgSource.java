@@ -40,20 +40,18 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 
-import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.DefaultLocation;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.PositiveResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.SyntaxErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.UnsupportedSyntaxResult;
-import de.uni_freiburg.informatik.ultimate.core.lib.translation.DefaultTranslator;
 import de.uni_freiburg.informatik.ultimate.core.model.ISource;
 import de.uni_freiburg.informatik.ultimate.core.model.models.IElement;
+import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
 import de.uni_freiburg.informatik.ultimate.core.model.models.ModelType;
 import de.uni_freiburg.informatik.ultimate.core.model.preferences.IPreferenceInitializer;
 import de.uni_freiburg.informatik.ultimate.core.model.preferences.IPreferenceProvider;
 import de.uni_freiburg.informatik.ultimate.core.model.results.IResult;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
-import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgEdge;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgLocation;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.SolverBuilder;
@@ -61,13 +59,13 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.SolverB
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.SolverBuilder.SolverSettings;
 import de.uni_freiburg.informatik.ultimate.logic.Logics;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
-import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.icfgbuilder.preferences.IcfgPreferenceInitializer;
 import de.uni_freiburg.informatik.ultimate.source.stratacfg.CfgSmtException.Kind;
 
 /**
  * Reads control-flow graphs in the {@code cfg-smt} format, which Strata writes for Strata Core programs
- * ({@code strata coreToCfg}), into an ICFG. The toolchain {@code AutomizerStrata.xml} runs TraceAbstraction on it.
+ * ({@code strata coreToCfg}), into an ICFG. The toolchain {@code AutomizerStrata.xml} runs block encoding and
+ * TraceAbstraction on it, with the settings {@code strata-Reach-Automizer_Default.epf}.
  *
  * A file is recognized by its start, <code>{"format": "cfg-smt"</code> (with any whitespace), not by its name.
  *
@@ -147,9 +145,8 @@ public class StrataCfgSource implements ISource {
 			}
 			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, e.getLocation(), e.getMessage()));
 		}
-		// results stay on the level of the ICFG: the edges carry the source ranges
-		mServices.getBacktranslationService()
-				.addTranslator(new DefaultTranslator<>(IcfgEdge.class, IcfgEdge.class, Term.class, Term.class));
+		// results stay on the level of the ICFG; traces are printed with the source ranges of the edges
+		mServices.getBacktranslationService().addTranslator(new StrataCfgTranslator());
 		for (final IcfgLocation error : result.unreachableErrorLocations()) {
 			mLogger.info("Error location %s of %s is not reachable in the graph", error, error.getProcedure());
 			mServices.getResultService().reportResult(Activator.PLUGIN_ID,
@@ -166,8 +163,8 @@ public class StrataCfgSource implements ISource {
 		return null;
 	}
 
-	private static DefaultLocation fileLocation(final File file) {
-		return new DefaultLocation(file.getName(), -1, -1, -1, -1);
+	private static ILocation fileLocation(final File file) {
+		return new CfgSmtLocation(file.getName());
 	}
 
 	/**

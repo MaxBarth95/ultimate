@@ -2,7 +2,8 @@
 	<name>Ultimate Toolchain</name>
 	<toolchain>
 
-	<!-- the input is a control-flow graph in the cfg-smt format (written by Strata's coreToCfg), read by the source plug-in de.uni_freiburg.informatik.ultimate.source.stratacfg -->
+	<!-- the input is a control-flow graph in the cfg-smt format (written by Strata's coreToCfg), read by the source plug-in de.uni_freiburg.informatik.ultimate.source.stratacfg; settings: settings/default/automizer/strata-Reach-Automizer_Default.epf -->
+	<plugin id="de.uni_freiburg.informatik.ultimate.plugins.blockencoding"/>
 	<plugin id="de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction"/>
 
 	</toolchain>

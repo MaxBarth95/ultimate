@@ -65,6 +65,7 @@ package_product() {
         "AutomizerCInline_WitnessPrinter.xml:AutomizerMemDerefMemtrack.xml"
         "LTLAutomizerC.xml:AutomizerLTL.xml"
         "BuchiAutomizerCInline.xml:AutomizerTerminationWitnessValidation.xml"
+        "AutomizerStrata.xml:AutomizerStrata.xml"
       )
       ;;
     DebugUI)

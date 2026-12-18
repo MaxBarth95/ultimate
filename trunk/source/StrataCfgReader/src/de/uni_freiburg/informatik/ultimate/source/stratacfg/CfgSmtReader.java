@@ -43,7 +43,6 @@ import com.google.gson.JsonObject;
 
 import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Check;
 import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.CheckMessageProvider;
-import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.DefaultLocation;
 import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Overapprox;
 import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
 import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
@@ -85,8 +84,8 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  * {@link BasicIcfg}.
  *
  * Each graph becomes a procedure without parameters whose local variables are the graph's variables. Its initial
- * location is an initial location and the entry of the procedure; the procedure gets an exit location without edges,
- * as procedures in an ICFG have one. Graphs are independent: there are no calls. Each error location gets a
+ * location is an initial location and the entry of the procedure; the procedure gets an exit location, as procedures in
+ * an ICFG have one, reached only by an infeasible edge. Graphs are independent: there are no calls. Each error location gets a
  * {@link Check} and becomes an error location of its procedure. Locations that are not reachable from the initial
  * location (in the graph, ignoring formulas) are left out, as an ICFG must not contain them; unreachable error
  * locations are returned separately so that the caller can report them as safe.
@@ -288,7 +287,8 @@ public final class CfgSmtReader {
 			final boolean isInitial = id.equals(initial);
 			icfg.addLocation(loc, isInitial, error != null, isInitial, false, loopHeads.contains(id), false);
 		}
-		// procedures of an ICFG have an exit location; this one has no edges
+		// procedures of an ICFG have an exit location; this one is reached only by an infeasible edge, which keeps it
+		// in copies of the ICFG that contain only what is reachable (as block encoding makes)
 		String exitId = "$exit";
 		for (int i = 1; locations.containsKey(exitId); i++) {
 			exitId = "$exit" + i;
@@ -296,6 +296,12 @@ public final class CfgSmtReader {
 		final IcfgLocation exit = new IcfgLocation(new StringDebugIdentifier(exitId), proc);
 		fileLocation().annotate(exit);
 		icfg.addLocation(exit, false, false, false, true, false, false);
+		final IcfgLocation entry = icfgLocations.get(initial);
+		final IcfgInternalTransition toExit = edgeFactory.createInternalTransition(entry, exit, null,
+				TransFormulaBuilder.constructTransFormulaFromTerm(mScript.term("false"), Set.of(), mMgdScript));
+		entry.addOutgoing(toExit);
+		exit.addIncoming(toExit);
+		fileLocation().annotate(toExit);
 
 		final Map<String, IProgramVar> byName = new HashMap<>();
 		for (final Variable var : vars) {
@@ -545,7 +551,7 @@ public final class CfgSmtReader {
 	}
 
 	private ILocation fileLocation() {
-		return new DefaultLocation(mFileName, -1, -1, -1, -1);
+		return new CfgSmtLocation(mFileName);
 	}
 
 	/** The location of the {@code range} of an edge or error, or the file only if it has none. */
@@ -554,7 +560,7 @@ public final class CfgSmtReader {
 			return fileLocation();
 		}
 		final JsonObject range = object(owner, "range", "a range");
-		return new DefaultLocation(mFileName, integer(range, "startLine"), integer(range, "endLine"),
+		return new CfgSmtLocation(mFileName, integer(range, "startLine"), integer(range, "endLine"),
 				integer(range, "startColumn"), integer(range, "endColumn"));
 	}
 
