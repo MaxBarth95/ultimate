@@ -9,8 +9,8 @@
     the suffix `$k`.
   An escaped name therefore never contains `$` followed by a lower-case letter.
   Names the exporter generates use exactly that form (`x$in`, `x$v2`,
-  `lbl$exit1`, `b$t1`, `$dec1`, `x$q0`), so they cannot clash with a Strata
-  name.
+  `lbl$exit1`, `b$t1`, `$dec1`, `x$q0`, `P$body`, `lemma$L`), so they cannot
+  clash with a Strata name.
 -/
 namespace StrataToBoogie
 

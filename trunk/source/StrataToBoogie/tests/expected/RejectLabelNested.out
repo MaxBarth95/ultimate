@@ -1,0 +1,2 @@
+exit: 1
+{"kind":"type","message":"Procedure 'P': Block label \"L\" shadows an enclosing block.","range":{"endColumn":36,"endLine":4,"startColumn":22,"startLine":4},"severity":"error"}

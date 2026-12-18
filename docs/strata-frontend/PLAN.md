@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-2 done.** Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-3 done.** Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -158,6 +158,22 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
 - Axioms with the scope check; `const` with a value; `distinct`; `lemma`.
 - Tests: regression twins of `s01a`, `s06a`, `s10a`, `s30a`-`s30c`, `s31a`, `s31b`, `s32a`-`s32c`, `s34a`, `s35a`-`s35e`,
   `s36a`. Expected verdicts follow the execution semantics, and each file states where they differ from `strata verify`.
+- **Done.** Result:
+  - New:
+    - `opaque` procedures: a contract-only `P`, plus `P$body` holding the body;
+    - arguments in Strata's parameter order: `call a, b, c, d := M(x, b, d)`;
+    - `type T;`, `const` with and without a value, functions without a body, `axiom`, `distinct` (pairwise `!=`);
+    - `lemma L` as `procedure lemma$L` asserting the formula;
+    - the axiom scope check.
+  - Parameters and locals now avoid the names of global constants.
+  - Golden tests: 28 of 28 pass. Regression folder: 29 files, each with its stated verdict.
+    `StrataRegressionTestSuite` (mvn): 58 run, 0 failures. No Java changes were needed.
+  - Where Automizer differs from `strata verify`, by design:
+    - `s06a_body_callee`: SAFE where Strata says `unknown`, because the call enters the body;
+    - `s31a_uninit_in_loop`: UNSAFE where Strata says `unknown`, because the loop is executed, not cut.
+  - Open issues:
+    - The scope rule also rejects an axiom that follows only bodyless procedures, though that would be safe to accept.
+    - Strata prints a Lean backtrace on stderr for a `distinct` over non-constants; the exit code is still 1.
 
 ### Step 4: core subset B, expressions and types
 - `int`/`real` operators incl. `divT`/`modT`; safe operators and function `requires` via `precondElim`.

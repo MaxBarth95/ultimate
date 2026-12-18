@@ -1,0 +1,2 @@
+exit: 1
+{"kind":"type","message":"Procedure 'P': [P]: Duplicate block labels in CFG: [done]","range":{"endColumn":3,"endLine":9,"startColumn":1,"startLine":4},"severity":"error"}

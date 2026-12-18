@@ -1,6 +1,6 @@
 /-
   Strata Core (type-checked `Core.Program`) to Boogie, as Ultimate's Boogie
-  parser reads it. Step 1 subset; see docs/strata-frontend/PLAN.md.
+  parser reads it. Subset of steps 1 and 3; see docs/strata-frontend/PLAN.md.
 
   Every emitted statement and specification clause is on a line of its own, and
   each line carries the Strata range it came from, so that the driver can write
@@ -76,6 +76,17 @@ structure St where
   /-- Labels of the current CFG body: Strata label to Boogie label. -/
   cfgLabels : List (String × String) := []
   counter : Nat := 0
+  /-- Declared abstract types (Strata names). -/
+  types : Std.HashSet String := {}
+  /-- Constants, i.e. nullary functions: Strata name to Boogie name. -/
+  consts : Std.HashMap String String := {}
+  /-- Functions with parameters: Strata name to Boogie name and arity. -/
+  funcs : Std.HashMap String (String × Nat) := {}
+  /-- Boogie names of the global constants. Parameters and locals avoid them. -/
+  globalVars : Std.HashSet String := {}
+  /-- The first procedure or lemma declared so far, if any (its range). After it, an axiom
+      would no longer have Strata's scope. -/
+  firstProcOrLemma : Option (Option Range) := none
 
 abbrev M := StateT St (Except Err)
 
@@ -173,10 +184,13 @@ def freshLabel (base : String) : M String := do
 
 /-! ## Types and expressions -/
 
-def printTy (t : LMonoTy) (r : Option Range) : M String :=
+def printTy (t : LMonoTy) (r : Option Range) : M String := do
   match t with
   | .tcons "int" [] => return "int"
   | .tcons "bool" [] => return "bool"
+  | .tcons n [] =>
+    if (← get).types.contains n then return escapeIdent n
+    else unsupported s!"type `{Std.format t}`" r
   | _ => unsupported s!"type `{Std.format t}`" r
 
 def binOps : List (String × String) :=
@@ -191,6 +205,22 @@ partial def spine (e : Expr) (acc : List Expr) : Expr × List Expr :=
   match e with
   | .app _ f a => spine f (a :: acc)
   | _ => (e, acc)
+
+/-- Drop one pair of parentheses enclosing the whole string. -/
+def stripParens (s : String) : String := Id.run do
+  let cs := s.toList
+  if cs.head? != some '(' || cs.getLast? != some ')' then return s
+  -- Boogie needs the parentheses around a quantifier.
+  if s.startsWith "(forall " || s.startsWith "(exists " then return s
+  let mut depth : Int := 0
+  let mut i := 0
+  for c in cs do
+    if c == '(' then depth := depth + 1
+    else if c == ')' then
+      depth := depth - 1
+      if depth == 0 && i + 1 < cs.length then return s
+    i := i + 1
+  return String.ofList (cs.drop 1 |>.dropLast)
 
 /-- Print an expression. Compound expressions are parenthesised. `bvs` names
     the bound variables, innermost first. `ctx` is the range of the enclosing
@@ -220,9 +250,18 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
     let kw := match k with | .all => "forall" | .exist => "exists"
     return s!"({kw} {n}: {tyS} :: {← printExpr (n :: bvs) body r})"
   | .abs .. => unsupported "lambda expression" r
-  | .op _ o _ => unsupported s!"function or constant `{o.name}`" r
+  | .op _ o _ =>
+    match (← get).consts[o.name]? with
+    | some b => return b
+    | none => unsupported s!"function or constant `{o.name}`" r
   | .app .. =>
     let (f, args) := spine e []
+    if let .op _ o _ := f then
+      if let some (b, arity) := (← get).funcs[o.name]? then
+        if args.length != arity then
+          unsupported s!"partial application of function `{o.name}`" r
+        let as ← args.mapM fun a => do return stripParens (← printExpr bvs a r)
+        return s!"{b}({", ".intercalate as})"
     match f, args with
     | .op _ o _, [.eq _ a b] =>
       if o.name == "Bool.Not" then
@@ -238,22 +277,6 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
       | none => unsupported s!"function `{o.name}`" r
     | .op _ o _, _ => unsupported s!"function `{o.name}`" r
     | _, _ => unsupported "application of a non-function" r
-
-/-- Drop one pair of parentheses enclosing the whole string. -/
-def stripParens (s : String) : String := Id.run do
-  let cs := s.toList
-  if cs.head? != some '(' || cs.getLast? != some ')' then return s
-  -- Boogie needs the parentheses around a quantifier.
-  if s.startsWith "(forall " || s.startsWith "(exists " then return s
-  let mut depth : Int := 0
-  let mut i := 0
-  for c in cs do
-    if c == '(' then depth := depth + 1
-    else if c == ')' then
-      depth := depth - 1
-      if depth == 0 && i + 1 < cs.length then return s
-    i := i + 1
-  return String.ofList (cs.drop 1 |>.dropLast)
 
 def printTop (e : Expr) (ctx : Option Range) : M String := do
   return stripParens (← printExpr [] e ctx)
@@ -468,6 +491,31 @@ def specLines (p : Core.Procedure) : List (Bool × String × Core.Procedure.Chec
   p.spec.preconditions.toList.map (fun (l, c) => (true, l, c)) ++
   p.spec.postconditions.toList.map (fun (l, c) => (false, l, c))
 
+/-- The contract of `p`, one clause per line. `requires` reads `reqEnv`, `ensures` reads
+    `ensEnv`. -/
+def emitContract (p : Core.Procedure) (reqEnv ensEnv : List (String × String))
+    (r : Option Range) : M Unit := do
+  for (isReq, lbl, chk) in specLines p do
+    let cr ← mdRange chk.md
+    let cr := if cr.isSome then cr else r
+    let env := if isReq then reqEnv else ensEnv
+    let e ← withEnv env (printTop chk.expr cr)
+    let free := match chk.attr with | .Free => "free " | .Default => ""
+    let kw := if isReq then "requires" else "ensures"
+    emit s!"  {free}{kw} {e};" cr (some lbl)
+
+def blankLine : M Unit := modify fun st => { st with out := st.out.push { text := "" } }
+
+/-- Start a new procedure: fresh variable and label sets. Parameters and locals avoid the
+    names of the global constants. -/
+def resetProcState : M Unit :=
+  modify fun st => { st with usedVars := st.globalVars, usedLabels := {}, decls := #[],
+                             exits := [], cfgLabels := [], counter := 0, scopes := [] }
+
+/-- A procedure. With a body, it is verified as an entry point (Ultimate's library mode), and
+    callers enter that body. Bodyless, it is a contract-only declaration. `opaque` with a body,
+    it is both: a contract-only `P` that callers use, and `P$body` with the same contract and
+    the body, verified on its own. -/
 def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   let r ← mdRange md
   let name := p.header.name.name
@@ -475,53 +523,53 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   if !p.header.typeArgs.isEmpty then unsupported "polymorphic procedure" r
   let ins := p.header.inputs.toList
   let outs := p.header.outputs.toList
-  let outNames := outs.map (·.1.name)
-  let isInout (x : String) := outNames.contains x
-  modify fun st => { st with usedVars := {}, usedLabels := {}, decls := #[], exits := [],
-                             cfgLabels := [], counter := 0, scopes := [] }
-  -- Parameters.
+  resetProcState
+  -- Parameters. `out y` is an output `y`; `inout x` is an input `x$in` and an output `x`.
+  let mut outParams : Array String := #[]
+  let mut outEnv : List (String × String) := []
+  for (y, ty) in outs do
+    let tyS ← printTy ty r
+    let b ← freshVar (escapeIdent y.name)
+    outParams := outParams.push s!"{b}: {tyS}"
+    outEnv := outEnv ++ [(y.name, b)]
   let mut inParams : Array String := #[]
   let mut reqEnv : List (String × String) := []
   let mut bodyEnv : List (String × String) := []
+  let mut inoutInits : Array (String × String) := #[]
   for (x, ty) in ins do
     let tyS ← printTy ty r
-    let base := escapeIdent x.name
-    let b := if isInout x.name then s!"{base}$in" else base
-    modify fun st => { st with usedVars := st.usedVars.insert b }
+    let mut b := ""
+    if let some o := outEnv.lookup x.name then
+      b ← freshVar s!"{o}$in"
+      inoutInits := inoutInits.push (o, b)
+      bodyEnv := bodyEnv ++ [(Core.CoreIdent.oldStr ++ x.name, b)]
+    else
+      b ← freshVar (escapeIdent x.name)
+      bodyEnv := bodyEnv ++ [(x.name, b), (Core.CoreIdent.oldStr ++ x.name, b)]
     inParams := inParams.push s!"{b}: {tyS}"
     reqEnv := reqEnv ++ [(x.name, b), (Core.CoreIdent.oldStr ++ x.name, b)]
-    if isInout x.name then bodyEnv := bodyEnv ++ [(Core.CoreIdent.oldStr ++ x.name, b)]
-    else bodyEnv := bodyEnv ++ [(x.name, b), (Core.CoreIdent.oldStr ++ x.name, b)]
-  let mut outParams : Array String := #[]
-  for (y, ty) in outs do
-    let tyS ← printTy ty r
-    let b := escapeIdent y.name
-    modify fun st => { st with usedVars := st.usedVars.insert b }
-    outParams := outParams.push s!"{b}: {tyS}"
-    bodyEnv := bodyEnv ++ [(y.name, b)]
+  bodyEnv := bodyEnv ++ outEnv
   let bname := escapeIdent name
-  let header := s!"procedure {bname}({", ".intercalate inParams.toList})" ++
+  let sig := s!"({", ".intercalate inParams.toList})" ++
     (if outParams.isEmpty then "" else s!" returns ({", ".intercalate outParams.toList})")
-  let isBody := !p.body.isAbstract
-  if p.body.isOpaqueWithBody then unsupported "`opaque` procedure" r
-  emit (if isBody then header else header ++ ";") r
-  -- Contract.
-  for (isReq, lbl, chk) in specLines p do
-    let cr ← mdRange chk.md
-    let cr := if cr.isSome then cr else r
-    let env := if isReq then reqEnv else bodyEnv
-    let e ← withEnv env (printTop chk.expr cr)
-    let free := match chk.attr with | .Free => "free " | .Default => ""
-    let kw := if isReq then "requires" else "ensures"
-    emit s!"  {free}{kw} {e};" cr (some lbl)
-  if !isBody then return
+  if p.body.isAbstract then
+    emit s!"procedure {bname}{sig};" r
+    emitContract p reqEnv bodyEnv r
+    return
+  if p.body.isOpaqueWithBody then
+    -- Callers know an opaque procedure only through its contract.
+    emit s!"procedure {bname}{sig};" r
+    emitContract p reqEnv bodyEnv r
+    blankLine
+    emit s!"procedure {bname}$body{sig}" r
+  else
+    emit s!"procedure {bname}{sig}" r
+  emitContract p reqEnv bodyEnv r
   -- Body: generate it first, then put the hoisted locals in front of it.
   let saved := (← get).out
   modify fun st => { st with out := #[], indent := 1, scopes := [bodyEnv] }
-  for (x, _) in ins do
-    if isInout x.name then
-      let base := escapeIdent x.name
-      emit s!"{base} := {base}$in;" r
+  for (o, i) in inoutInits do
+    emit s!"{o} := {i};" r
   match p.body with
   | .structured ss _ => withScope (emitStmts ss)
   | .cfg g _ => withScope (emitCfg g r)
@@ -533,6 +581,85 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   modify fun st => { st with out := st.out ++ decls ++ bodyLines }
   emit "}" r
 
+/-- A lemma `L` becomes a procedure `lemma$L` that asserts it. It is never assumed elsewhere. -/
+def emitLemma (l : Core.Lemma) (r : Option Range) : M Unit := do
+  if !l.typeArgs.isEmpty then unsupported "polymorphic lemma" r
+  resetProcState
+  let er ← exprRange l.e r
+  let e ← printTop l.e er
+  emit s!"procedure lemma${escapeIdent l.name}()" r
+  emit "{" r
+  emit s!"  assert {labelAttr l.name}{e};" er (some l.name)
+  emit "}" r
+
+/-- Strata applies an axiom only to the procedures and lemmas declared after it, Boogie to all
+    of them. An axiom after the first procedure or lemma is therefore rejected. -/
+def checkAxiomScope (what : String) (r : Option Range) : M Unit := do
+  if let some pr := (← get).firstProcOrLemma then
+    let at_ := match pr with | some pr => s!" (line {pr.startLine})" | none => ""
+    unsupported (s!"{what} after the first procedure or lemma{at_}: Strata applies it only to " ++
+      "later declarations, Boogie to all of them; declare it before every procedure and lemma") r
+
+/-- A function without a body. Without parameters it is a constant, which may have a value. -/
+def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
+  let name := f.name.name
+  if !f.typeArgs.isEmpty then unsupported "polymorphic function" r
+  if f.isRecursive then unsupported "`rec` function" r
+  if !f.preconditions.isEmpty then unsupported "function with `requires`" r
+  if f.isConstr || !f.axioms.isEmpty || f.measure.isSome then
+    unsupported s!"function `{name}`" r
+  let outTy ← printTy f.output r
+  let b := escapeIdent name
+  if f.inputs.isEmpty then
+    emit s!"const {b}: {outTy};" r
+    match f.body with
+    | some v =>
+      let vr ← exprRange v r
+      emit s!"axiom {b} == {← printExpr [] v vr};" vr
+    | none => pure ()
+    modify fun st => { st with consts := st.consts.insert name b,
+                               globalVars := st.globalVars.insert b }
+  else
+    if f.body.isSome then unsupported "function with a body" r
+    let globals := (← get).globalVars
+    let mut params : Array String := #[]
+    for (x, ty) in f.inputs.toList do
+      let tyS ← printTy ty r
+      let px := escapeIdent x.name
+      let px := if globals.contains px then s!"{px}$v2" else px
+      params := params.push s!"{px}: {tyS}"
+    emit s!"function {b}({", ".intercalate params.toList}): {outTy};" r
+    modify fun st => { st with funcs := st.funcs.insert name (b, f.inputs.length) }
+
+def emitDecl (d : Core.Decl) : M Unit := do
+  let r ← mdRange d.metadata
+  let markProcOrLemma : M Unit := modify fun st =>
+    if st.firstProcOrLemma.isSome then st else { st with firstProcOrLemma := some r }
+  match d with
+  | .proc p md =>
+    emitProc p md
+    markProcOrLemma
+  | .lemma l _ =>
+    emitLemma l r
+    markProcOrLemma
+  | .ax a _ =>
+    checkAxiomScope "axiom" r
+    emit s!"axiom {← printTop a.e r};" r (some a.name)
+  | .distinct n es _ =>
+    checkAxiomScope "`distinct`" r
+    let ss ← es.toArray.mapM (printExpr [] · r)
+    for hi : i in [0:ss.size] do
+      for hj : j in [i+1:ss.size] do
+        emit s!"axiom {ss[i]} != {ss[j]};" r (some n.name)
+  | .type (.con tc) _ =>
+    if !tc.params.isEmpty then unsupported "type with parameters" r
+    emit s!"type {escapeIdent tc.name};" r
+    modify fun st => { st with types := st.types.insert tc.name }
+  | .type (.syn _) _ => unsupported "type synonym" r
+  | .type (.data _) _ => unsupported "datatype" r
+  | .func f _ => emitFunc f r
+  | .recFuncBlock _ _ => unsupported "`rec` function" r
+
 def procInfo (p : Core.Procedure) : ProcInfo :=
   { bname := escapeIdent p.header.name.name
     inputs := p.header.inputs.toList.map (·.1.name)
@@ -541,21 +668,18 @@ def procInfo (p : Core.Procedure) : ProcInfo :=
       match c.attr with | .Free => some c.expr | .Default => none
     polymorphic := !p.header.typeArgs.isEmpty }
 
-def declKindName (d : Core.Decl) : String := toString (Std.format d.kind)
-
 def exportProgram (fm : Lean.FileMap) (prog : Core.Program) : Except Err (Array Line) := do
   let go : M Unit := do
     for d in prog.decls do
       if let .proc p _ := d then
         modify fun st => { st with procs := st.procs.insert p.header.name.name (procInfo p) }
-    let mut first := true
+    -- Procedures and lemmas are separated by a blank line from what surrounds them.
+    let mut prevBig := false
     for d in prog.decls do
-      match d with
-      | .proc p md =>
-        if !first then modify fun st => { st with out := st.out.push { text := "" } }
-        first := false
-        emitProc p md
-      | _ => unsupported s!"declaration of kind `{declKindName d}`" (← mdRange d.metadata)
+      let big := match d with | .proc .. | .lemma .. => true | _ => false
+      if !(← get).out.isEmpty && (big || prevBig) then blankLine
+      prevBig := big
+      emitDecl d
   let ((), st) ← go.run { fm }
   return st.out
 

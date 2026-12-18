@@ -1,0 +1,2 @@
+exit: 1
+{"kind":"type","message":"Procedure 'P', condition 'e': [|old y| == y] No free variables are allowed here!\nFree Variables: [old y]","range":{"endColumn":57,"endLine":4,"startColumn":33,"startLine":4},"severity":"error"}
