@@ -5,7 +5,8 @@ the input with Strata's own code, so it accepts and rejects the same programs as
 writes Boogie in the dialect of Ultimate's parser (`BoogiePLParser`), together with a source map back to the Strata
 file. The plan is in `docs/strata-frontend/PLAN.md`. This covers steps 1, 3 and 4: procedures, contracts, control
 flow, the top-level declarations they need, functions (also polymorphic ones; `rec` functions are rejected for now), `int`/`real`/bit-vector
-arithmetic, maps and quantifiers.
+arithmetic, maps and quantifiers. For step 5, the source map also carries what Ultimate needs to report results in
+Strata terms: the obligation of each check, and the Strata names of the Boogie identifiers.
 
 ## Build
 
@@ -50,19 +51,55 @@ strataToBoogie <in.core.st> <out.bpl>
 
 On success it writes two files:
 - `out.bpl`, the Boogie program;
-- `out.bpl.map.json`, an object from `.bpl` line numbers (1-based, as strings) to Strata ranges:
+- `out.bpl.map.json`, the source map: Strata ranges of the `.bpl` lines, and Strata names of the Boogie identifiers.
 
 ```json
 {
-  "2": {"endColumn":27,"endLine":5,"label":"loopSimple_requires_0","startColumn":3,"startLine":5},
-  "4": {"endColumn":17,"endLine":8,"startColumn":3,"startLine":8}
+  "lines": {
+    "2": {"check":"precondition n_pos of Main","endColumn":27,"endLine":5,"label":"n_pos","startColumn":3,"startLine":5},
+    "4": {"endColumn":17,"endLine":8,"generated":"inoutEntry","startColumn":3,"startLine":8}
+  },
+  "procedures": {
+    "Main": {"kind":"procedure","line":4,"name":"Main","variables":{"g":{"kind":"inout","line":4,"name":"g"},"g$in":{"kind":"inoutEntry","line":4,"name":"g"},"x$v2":{"kind":"local","line":9,"name":"x"}}}
+  },
+  "globals": {
+    "x": {"kind":"constant","line":2,"name":"x"}
+  }
 }
 ```
 
-Lines and columns are 1-based, and `endColumn` is exclusive. `label` gives the Strata label of an `assert`, a
-`requires`/`ensures` clause, a loop invariant, or a measure check (`measure_lb`, `measure_decrease`). Every emitted
-statement and every specification clause is on a line of its own. A line that the exporter generates, such as
-`{`, a hoisted `var`, or a branch label, maps to the construct it belongs to.
+`lines` maps `.bpl` line numbers (1-based, as strings) to Strata ranges. Lines and columns are 1-based, and
+`endColumn` is exclusive. Every emitted statement and every specification clause is on a line of its own. A line that
+the exporter generates, such as `{`, a hoisted `var`, or a branch label, maps to the construct it belongs to. A line
+may also carry:
+- `label`: the Strata label of an `assert`, a `requires`/`ensures` clause, a loop invariant, or a measure check
+  (`measure_lb`, `measure_decrease`);
+- `check`: what the check on this line checks, as a noun phrase for result messages. Ultimate reports
+  "`<check>` can be violated" or "`<check>` always holds":
+
+  | Check | `check` |
+  |---|---|
+  | `assert [l]: e` | `assertion l` |
+  | `ensures [l]: e` | `postcondition l` |
+  | `requires [l]: e` of `P` (checked at each call) | `precondition l of P` |
+  | loop invariant | `loop invariant l`, or `loop invariant` without a label |
+  | `@[loopInvariant]` of CFG block `B` | `loop invariant of block B` |
+  | `decreases m` | `check measure_lb (the decreases measure of the loop is not negative)`, `check measure_decrease (the decreases measure of the loop decreases)` |
+  | precondition of a partial operator or function `f`, from `precondElim` | `check <label> (precondition of f)`, with the safety property if Strata names one, e.g. `check set_y_calls_Int.SafeDiv_0 (precondition of Int.SafeDiv: divisor is not zero)` |
+  | `lemma L` | `lemma L`; a well-formedness lemma of `precondElim` like a precondition check |
+
+  Free clauses are not checked and have none. Strata names unlabelled clauses itself (`Test_ensures_1`).
+- `generated`: the statement on this line has no Strata counterpart, and Ultimate leaves it out of counterexamples:
+  `inoutEntry` (`g := g$in` at the start of a body) or `measure` (`$dec1 := m`, the measure at the start of an
+  iteration).
+
+`procedures` maps each Boogie procedure to the Strata procedure or lemma it comes from (`kind` `procedure`,
+`opaqueBody` for `P$body`, or `lemma` for `lemma$L`), with the line of its declaration, and maps its parameters and
+local variables to their Strata names. `kind` is `in`, `out`, `inout` (the output of an `inout` parameter), `inoutEntry`
+(its input copy `g$in`, i.e. Strata's `old g`), `local`, or `measure` (`$decN`, Strata name `decreases`); `line` is the
+line of the declaration (the procedure's line for parameters). `globals` maps constants and functions (`kind`
+`constant`, `function`) to their Strata names. Names that Strata's passes generate (monomorphized copies) are there
+too, and the helpers of the exporter (`$abs`, `$bvadd8`, ...) are not.
 
 Diagnostics go to stdout, one JSON object per line:
 
@@ -254,7 +291,9 @@ outside its precondition), `$24__mono$23id$23int` (`$__mono#id#int`, a monomorph
 `f_body_calls_Int.SafeDiv_0`, `f_terminates_0` and `init_calls_…` labels.
 
 To undo the rewriting: drop a generated suffix (`$in`, `$vN`, `$exitN`, `$tN`, `$fN`, `$qN`, `$body`, `$k`) or the
-prefix `lemma$`, then replace each `$HH` and `$UHHHHHH` by its character.
+prefix `lemma$`, then replace each `$HH` and `$UHHHHHH` by its character. The identifier table of the source map (`procedures`,
+`globals`) records the Strata name of each procedure, parameter, local, constant and function, so Ultimate does not
+have to guess; it falls back on this rule only for names that are not in the table.
 
 ## Tests
 

@@ -31,18 +31,29 @@ def diagnostic (kind message : String) (range : Option Range) (severity := "erro
     (match range with | some r => [("range", r.toJson)] | none => [])
   IO.println (Lean.Json.mkObj fields).compress
 
-/-- The source map: `.bpl` line (1-based, as a string key) to Strata range,
-    one entry per line, in line order. -/
-def sourceMap (lines : Array Line) : String := Id.run do
-  let mut entries : Array String := #[]
-  for h : i in [0:lines.size] do
-    let l := lines[i]
+/-- A JSON object with one member per line, in the given order. -/
+def jsonSection (name : String) (entries : Array (String × Lean.Json)) : String :=
+  let body := entries.toList.map fun (k, v) => s!"    {(Lean.toJson k).compress}: {v.compress}"
+  if body.isEmpty then s!"  \"{name}\": \{}"
+  else s!"  \"{name}\": \{\n" ++ ",\n".intercalate body ++ "\n  }"
+
+/-- The source map (see README.md, "Usage"): `lines` maps each `.bpl` line (1-based, as a string
+    key) to its Strata range, `procedures` and `globals` map Boogie identifiers to Strata
+    names. -/
+def sourceMap (out : Output) : String := Id.run do
+  let mut entries : Array (String × Lean.Json) := #[]
+  for h : i in [0:out.lines.size] do
+    let l := out.lines[i]
     if let some r := l.range then
       let mut obj := r.toJson
       if let some lbl := l.label then obj := obj.setObjVal! "label" (Lean.toJson lbl)
-      entries := entries.push s!"  \"{i + 1}\": {obj.compress}"
-  if entries.isEmpty then return "{}\n"
-  return "{\n" ++ ",\n".intercalate entries.toList ++ "\n}\n"
+      if let some c := l.check then obj := obj.setObjVal! "check" (Lean.toJson c)
+      if let some g := l.generated then obj := obj.setObjVal! "generated" (Lean.toJson g)
+      entries := entries.push (toString (i + 1), obj)
+  let procs := out.procs.map fun p => (p.bname, p.toJson)
+  let globals := out.globals.map fun (b, n) => (b, n.toJson)
+  return "{\n" ++ ",\n".intercalate [jsonSection "lines" entries, jsonSection "procedures" procs,
+    jsonSection "globals" globals] ++ "\n}\n"
 
 /-- Each `@[loopInvariant = (e)]` of a CFG block becomes `assert [loopInvariant]: e` at the start
     of the block, which is how the exporter writes it anyway. Precondition elimination refuses a
@@ -62,7 +73,7 @@ def hoistCfgInvariants (prog : Core.Program) : Core.Program :=
               | some u => if inv.metadata.isSynthesized then .empty
                           else Imperative.MetaData.ofSourceRange u inv.metadata.range
               | none => .empty
-            .cmd (.event .assert "loopInvariant" inv imd)
+            .cmd (.event .assert "loopInvariant" inv (imd.markGenerated cfgInvariantMark))
           let md' := blk.md.filter fun e => match e.fld with
             | .label "loopInvariant" => false
             | _ => true
@@ -169,10 +180,10 @@ def run (inFile outFile : String) : IO UInt32 := do
   | .error (.internal msg) =>
     diagnostic "internal" s!"internal error: {msg}" none
     return exitInternal
-  | .ok lines =>
-    let text := lines.foldl (init := "") fun acc l => acc ++ l.text ++ "\n"
+  | .ok out =>
+    let text := out.lines.foldl (init := "") fun acc l => acc ++ l.text ++ "\n"
     IO.FS.writeFile outFile text
-    IO.FS.writeFile (outFile ++ ".map.json") (sourceMap lines)
+    IO.FS.writeFile (outFile ++ ".map.json") (sourceMap out)
     return exitOk
 
 def main (args : List String) : IO UInt32 := do

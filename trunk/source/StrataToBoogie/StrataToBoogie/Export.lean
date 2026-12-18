@@ -42,7 +42,45 @@ structure Line where
   range : Option Range := none
   /-- The Strata label of the assertion or specification clause on this line. -/
   label : Option String := none
+  /-- What the check on this line checks, as a noun phrase for result messages
+      ("assertion keeps_value", "postcondition next"). -/
+  check : Option String := none
+  /-- Set for a statement that the exporter generates and that has no Strata counterpart:
+      `inoutEntry` (`g := g$in`) or `measure` (`$dec1 := m`). Ultimate hides these steps in
+      counterexamples. -/
+  generated : Option String := none
 deriving Inhabited
+
+/-- A Boogie identifier of a procedure: the Strata name it stands for, its kind, and the line of
+    its declaration. -/
+structure NameInfo where
+  name : String
+  kind : String
+  line : Option Nat := none
+deriving Inhabited
+
+def NameInfo.fields (n : NameInfo) : List (String × Lean.Json) :=
+  [("name", Lean.toJson n.name), ("kind", Lean.toJson n.kind)] ++
+    (match n.line with | some l => [("line", Lean.toJson l)] | none => [])
+
+def NameInfo.toJson (n : NameInfo) : Lean.Json := Lean.Json.mkObj n.fields
+
+/-- A Boogie procedure: the Strata procedure or lemma it comes from, and its variables. -/
+structure ProcNames where
+  bname : String
+  info : NameInfo
+  vars : Array (String × NameInfo)
+deriving Inhabited
+
+def ProcNames.toJson (p : ProcNames) : Lean.Json :=
+  Lean.Json.mkObj (p.info.fields ++
+    [("variables", Lean.Json.mkObj (p.vars.toList.map fun (b, n) => (b, n.toJson)))])
+
+/-- What the exporter writes: the Boogie lines and the identifier table of the source map. -/
+structure Output where
+  lines : Array Line
+  procs : Array ProcNames
+  globals : Array (String × NameInfo)
 
 inductive Err where
   /-- A construct outside the supported subset (exit code 4). -/
@@ -98,6 +136,14 @@ structure St where
   constArrays : Std.HashMap String String := {}
   /-- Strata names of the functions that have no Boogie body; they may appear in triggers. -/
   uninterp : Std.HashSet String := {}
+  /-- Variables of the current procedure: Boogie name to Strata name. -/
+  vars : Array (String × NameInfo) := #[]
+  /-- The identifier table: procedures and lemmas, in order. -/
+  procNames : Array ProcNames := #[]
+  /-- The identifier table: constants and functions, in order. -/
+  globalNames : Array (String × NameInfo) := #[]
+  /-- The CFG block being emitted, if any. -/
+  block : Option String := none
 
 abbrev M := StateT St (Except Err)
 
@@ -120,10 +166,22 @@ def exprRange (e : Expr) (dflt : Option Range) : M (Option Range) := do
   | some r => return some r
   | none => return dflt
 
-def emit (text : String) (r : Option Range) (label : Option String := none) : M Unit :=
+def emit (text : String) (r : Option Range) (label : Option String := none)
+    (check : Option String := none) (generated : Option String := none) : M Unit :=
   modify fun s =>
-    let l : Line := { text := "".pushn ' ' (2 * s.indent) ++ text, range := r, label := label }
+    let l : Line := { text := "".pushn ' ' (2 * s.indent) ++ text, range := r, label, check,
+                      generated }
     { s with out := s.out.push l }
+
+/-- Record the Boogie variable `b` of the current procedure in the identifier table. -/
+def recordVar (b name kind : String) (r : Option Range) : M Unit :=
+  modify fun s => { s with vars := s.vars.push (b, { name, kind, line := r.map (·.startLine) }) }
+
+/-- Record a global Boogie identifier (constant or function) in the identifier table. -/
+def recordGlobal (b name kind : String) (r : Option Range) : M Unit :=
+  modify fun s =>
+    let n : NameInfo := { name, kind, line := r.map (·.startLine) }
+    { s with globalNames := s.globalNames.push (b, n) }
 
 /-- A label line, indented one level less than the statements around it. -/
 def emitLabel (lbl : String) (r : Option Range) : M Unit :=
@@ -599,6 +657,51 @@ def printTop (e : Expr) (ctx : Option Range) : M String := do
 
 /-! ## Statements -/
 
+/-- The mark of an `assert` that the exporter makes from a CFG block's `@[loopInvariant]`. -/
+def cfgInvariantMark : String := "strataToBoogie.loopInvariant"
+
+/-- What a safety property type of Strata (`MetaData.propertyType`) asks for. -/
+def propertyText : String → Option String
+  | "divisionByZero" => some "divisor is not zero"
+  | "arithmeticOverflow" => some "no arithmetic overflow"
+  | "outOfBoundsAccess" => some "index in bounds"
+  | _ => none
+
+/-- The check text of a check that `precondElim` generates, labelled
+    `<context>_calls_<function>_<n>`, to which Strata may add `_<k>` to make it unique. The function
+    is the longest prefix of what follows `_calls_` that `isFunc` knows and that is followed by
+    `_<digits>` groups only. -/
+def precondCheck (isFunc : String → Bool) (lbl : String) (md : MetaData Core.Expression) : String :=
+  let parts := lbl.splitOn "_calls_"
+  let what := match parts with
+    | [] | [_] => "precondition of a function"
+    | _ =>
+      let groups := (parts.getLastD lbl).splitOn "_"
+      -- Candidates, longest first: drop k trailing groups, each of them all digits.
+      let cands := (List.range groups.length).filterMap fun k =>
+        let dropped := groups.drop (groups.length - k)
+        if dropped.all (fun g => !g.isEmpty && g.all Char.isDigit) then
+          some ("_".intercalate (groups.take (groups.length - k)))
+        else none
+      let f := (cands.find? isFunc).getD ((cands.getD 1 (cands.headD "")))
+      s!"precondition of {f}"
+  let what := match md.getPropertyType.bind propertyText with
+    | some p => s!"{what}: {p}"
+    | none => what
+  s!"check {lbl} ({what})"
+
+/-- The check text of an `assert` with label `lbl`. -/
+def assertCheck (lbl : String) (md : MetaData Core.Expression) : M String := do
+  if md.isGeneratedBy "precondElim" then
+    let st ← get
+    let isFunc f := st.factory[f]?.isSome || st.funcs.contains f || st.consts.contains f
+    return precondCheck isFunc lbl md
+  if md.isGeneratedBy cfgInvariantMark then
+    return match (← get).block with
+      | some b => s!"loop invariant of block {b}"
+      | none => "loop invariant"
+  return s!"assertion {lbl}"
+
 def labelAttr (lbl : String) : String :=
   if lbl.isEmpty || lbl.any (fun c => c == '"' || c == '\\' || c == '\n' || c == '\r') then ""
   else s!"\{:label \"{lbl}\"} "
@@ -610,6 +713,7 @@ def declareLocal (x : String) (ty : LTy) (r : Option Range) : M String := do
   let l : Line := { text := s!"  var {b}: {tyS};", range := r }
   modify fun s => { s with decls := s.decls.push l }
   bind x b
+  recordVar b x "local" r
   return b
 
 def emitCall (pname : String) (args : List (CallArg Core.Expression))
@@ -662,7 +766,7 @@ def emitCmd (c : Core.Command) : M Unit := do
     | .nondet => emit s!"havoc {b};" r
   | .cmd (.event .assert lbl b md) =>
     let r ← mdRange md
-    emit s!"assert {labelAttr lbl}{← printTop b r};" r (some lbl)
+    emit s!"assert {labelAttr lbl}{← printTop b r};" r (some lbl) (some (← assertCheck lbl md))
   | .cmd (.event .assume _ b md) =>
     let r ← mdRange md
     emit s!"assume {← printTop b r};" r
@@ -714,7 +818,9 @@ partial def emitStmt (s : Core.Statement) : M Unit := do
     emit s!"while ({← printGuard g r})" r
     for (lbl, inv) in invs do
       let ir ← exprRange inv r
-      emit s!"  invariant {← printTop inv ir};" ir (if lbl.isEmpty then none else some lbl)
+      let lbl := if lbl.isEmpty then none else some lbl
+      let chk := match lbl with | some l => s!"loop invariant {l}" | none => "loop invariant"
+      emit s!"  invariant {← printTop inv ir};" ir lbl (some chk)
     emit "{" r
     indented do
       match measure with
@@ -726,10 +832,13 @@ partial def emitStmt (s : Core.Statement) : M Unit := do
         let d ← freshGenVar "$dec"
         let l : Line := { text := s!"  var {d}: int;", range := mr }
         modify fun st => { st with decls := st.decls.push l }
-        emit s!"{d} := {stripParens ms};" mr
+        recordVar d "decreases" "measure" mr
+        emit s!"{d} := {stripParens ms};" mr (generated := some "measure")
         emit s!"assert {d} >= 0;" mr (some "measure_lb")
+          (some "check measure_lb (the decreases measure of the loop is not negative)")
         withScope (emitStmts body)
         emit s!"assert {ms} < {d};" mr (some "measure_decrease")
+          (some "check measure_decrease (the decreases measure of the loop decreases)")
     emit "}" r
   | .exit lbl md =>
     let r ← mdRange md
@@ -793,12 +902,15 @@ def emitCfg (g : DetCFG Core.Expression Core.Command) (r : Option Range) : M Uni
   for (l, blk) in g.blocks do
     let b ← cfgLabel l r
     let tr ← mdRange blk.transfer.md
+    modify fun st => { st with block := some l }
     emitLabel b tr
     for inv in loopInvariants blk.md do
       let ir ← exprRange inv r
       emit s!"assert {labelAttr "loopInvariant"}{← printTop inv ir};" ir (some "loopInvariant")
+        (some s!"loop invariant of block {l}")
     for c in blk.cmds do emitCmd c
     emitTransfer b blk.transfer
+  modify fun st => { st with block := none }
 
 /-! ## Procedures -/
 
@@ -808,7 +920,8 @@ def specLines (p : Core.Procedure) : List (Bool × String × Core.Procedure.Chec
   p.spec.postconditions.toList.map (fun (l, c) => (false, l, c))
 
 /-- The contract of `p`, one clause per line. `requires` reads `reqEnv`, `ensures` reads
-    `ensEnv`. -/
+    `ensEnv`. A `requires` is checked at each call, an `ensures` at the end of the body; free
+    clauses are not checked. -/
 def emitContract (p : Core.Procedure) (reqEnv ensEnv : List (String × String))
     (r : Option Range) : M Unit := do
   for (isReq, lbl, chk) in specLines p do
@@ -816,9 +929,11 @@ def emitContract (p : Core.Procedure) (reqEnv ensEnv : List (String × String))
     let cr := if cr.isSome then cr else r
     let env := if isReq then reqEnv else ensEnv
     let e ← withEnv env (printTop chk.expr cr)
-    let free := match chk.attr with | .Free => "free " | .Default => ""
+    let (free, checked) := match chk.attr with | .Free => ("free ", false) | .Default => ("", true)
     let kw := if isReq then "requires" else "ensures"
-    emit s!"  {free}{kw} {e};" cr (some lbl)
+    let text := if isReq then s!"precondition {lbl} of {p.header.name.name}"
+      else s!"postcondition {lbl}"
+    emit s!"  {free}{kw} {e};" cr (some lbl) (if checked then some text else none)
 
 def blankLine : M Unit := modify fun st => { st with out := st.out.push { text := "" } }
 
@@ -826,7 +941,14 @@ def blankLine : M Unit := modify fun st => { st with out := st.out.push { text :
     names of the global constants. -/
 def resetProcState : M Unit :=
   modify fun st => { st with usedVars := st.globalVars, usedLabels := {}, decls := #[],
-                             exits := [], cfgLabels := [], counter := 0, scopes := [] }
+                             exits := [], cfgLabels := [], counter := 0, scopes := [], vars := #[] }
+
+/-- Record the Boogie procedure `bname` with the variables recorded since `resetProcState`. -/
+def recordProc (bname name kind : String) (r : Option Range) : M Unit :=
+  modify fun st =>
+    let p : ProcNames := { bname, info := { name, kind, line := r.map (·.startLine) },
+                           vars := st.vars }
+    { st with procNames := st.procNames.push p }
 
 /-- A procedure. With a body, it is verified as an entry point (Ultimate's library mode), and
     callers enter that body. Bodyless, it is a contract-only declaration. `opaque` with a body,
@@ -843,11 +965,13 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   -- Parameters. `out y` is an output `y`; `inout x` is an input `x$in` and an output `x`.
   let mut outParams : Array String := #[]
   let mut outEnv : List (String × String) := []
+  let inNames := ins.map (·.1.name)
   for (y, ty) in outs do
     let tyS ← printTy ty r
     let b ← freshVar (escapeIdent y.name)
     outParams := outParams.push s!"{b}: {tyS}"
     outEnv := outEnv ++ [(y.name, b)]
+    recordVar b y.name (if inNames.contains y.name then "inout" else "out") r
   let mut inParams : Array String := #[]
   let mut reqEnv : List (String × String) := []
   let mut bodyEnv : List (String × String) := []
@@ -859,9 +983,11 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
       b ← freshVar s!"{o}$in"
       inoutInits := inoutInits.push (o, b)
       bodyEnv := bodyEnv ++ [(Core.CoreIdent.oldStr ++ x.name, b)]
+      recordVar b x.name "inoutEntry" r
     else
       b ← freshVar (escapeIdent x.name)
       bodyEnv := bodyEnv ++ [(x.name, b), (Core.CoreIdent.oldStr ++ x.name, b)]
+      recordVar b x.name "in" r
     inParams := inParams.push s!"{b}: {tyS}"
     reqEnv := reqEnv ++ [(x.name, b), (Core.CoreIdent.oldStr ++ x.name, b)]
   bodyEnv := bodyEnv ++ outEnv
@@ -871,11 +997,14 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   if p.body.isAbstract then
     emit s!"procedure {bname}{sig};" r
     emitContract p reqEnv bodyEnv r
+    recordProc bname name "procedure" r
     return
-  if p.body.isOpaqueWithBody then
+  let isOpaque := p.body.isOpaqueWithBody
+  if isOpaque then
     -- Callers know an opaque procedure only through its contract.
     emit s!"procedure {bname}{sig};" r
     emitContract p reqEnv bodyEnv r
+    recordProc bname name "procedure" r
     blankLine
     emit s!"procedure {bname}$body{sig}" r
   else
@@ -885,7 +1014,7 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   let saved := (← get).out
   modify fun st => { st with out := #[], indent := 1, scopes := [bodyEnv] }
   for (o, i) in inoutInits do
-    emit s!"{o} := {i};" r
+    emit s!"{o} := {i};" r (generated := some "inoutEntry")
   match p.body with
   | .structured ss _ => withScope (emitStmts ss)
   | .cfg g _ => withScope (emitCfg g r)
@@ -896,17 +1025,25 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   emit "{" r
   modify fun st => { st with out := st.out ++ decls ++ bodyLines }
   emit "}" r
+  if isOpaque then recordProc s!"{bname}$body" name "opaqueBody" r
+  else recordProc bname name "procedure" r
 
 /-- A lemma `L` becomes a procedure `lemma$L` that asserts it. It is never assumed elsewhere. -/
-def emitLemma (l : Core.Lemma) (r : Option Range) : M Unit := do
+def emitLemma (l : Core.Lemma) (md : MetaData Core.Expression) (r : Option Range) : M Unit := do
   if !l.typeArgs.isEmpty then unsupported "polymorphic lemma" r
   resetProcState
   let er ← exprRange l.e r
   let e ← printTop l.e er
-  emit s!"procedure lemma${escapeIdent l.name}()" r
+  let bname := s!"lemma${escapeIdent l.name}"
+  let st ← get
+  let isFunc f := st.factory[f]?.isSome || st.funcs.contains f || st.consts.contains f
+  let chk := if md.isGeneratedBy "precondElim" then precondCheck isFunc l.name md
+    else s!"lemma {l.name}"
+  emit s!"procedure {bname}()" r
   emit "{" r
-  emit s!"  assert {labelAttr l.name}{e};" er (some l.name)
+  emit s!"  assert {labelAttr l.name}{e};" er (some l.name) (some chk)
   emit "}" r
+  recordProc bname l.name "lemma" r
 
 /-- Strata applies an axiom only to the procedures and lemmas declared after it, Boogie to all
     of them. An axiom after the first procedure or lemma is therefore rejected. -/
@@ -948,6 +1085,7 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
   if f.isRecursive || f.measure.isSome then unsupported s!"function `{name}`" r
   let outTy ← printTy f.output r
   let b := escapeIdent name
+  recordGlobal b name (if f.inputs.isEmpty then "constant" else "function") r
   if f.inputs.isEmpty then
     emit s!"const {b}: {outTy};" r
     match f.body with
@@ -985,7 +1123,7 @@ def emitDecl (d : Core.Decl) : M Unit := do
     emitProc p md
     markProcOrLemma s!"procedure `{p.header.name.name}`"
   | .lemma l md =>
-    emitLemma l r
+    emitLemma l md r
     -- Strata's termination and well-formedness checks are lemmas too, and have its scope.
     let generated := md.isGeneratedBy "termCheck" || md.isGeneratedBy "precondElim" ||
       md.terminationObligation?.isSome
@@ -1020,7 +1158,7 @@ def procInfo (p : Core.Procedure) : ProcInfo :=
     polymorphic := !p.header.typeArgs.isEmpty }
 
 def exportProgram (fm : Lean.FileMap) (factory : @Lambda.Factory Core.CoreLParams)
-    (prog : Core.Program) : Except Err (Array Line) := do
+    (prog : Core.Program) : Except Err Output := do
   let go : M Unit := do
     for d in prog.decls do
       if let .proc p _ := d then
@@ -1034,7 +1172,7 @@ def exportProgram (fm : Lean.FileMap) (factory : @Lambda.Factory Core.CoreLParam
       emitDecl d
   let ((), st) ← go.run { fm, factory }
   -- The helper declarations go first.
-  if st.helpers.isEmpty then return st.out
-  return st.helpers.push { text := "" } ++ st.out
+  let lines := if st.helpers.isEmpty then st.out else st.helpers.push { text := "" } ++ st.out
+  return { lines, procs := st.procNames, globals := st.globalNames }
 
 end StrataToBoogie

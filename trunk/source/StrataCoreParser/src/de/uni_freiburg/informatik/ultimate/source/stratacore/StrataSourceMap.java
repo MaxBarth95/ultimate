@@ -29,6 +29,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.NavigableMap;
 import java.util.TreeMap;
@@ -43,33 +46,88 @@ import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
 
 /**
  * The source map that strataToBoogie writes next to the Boogie file ({@code <out>.bpl.map.json}). It maps each line of
- * the Boogie file to a range in the Strata Core file.
+ * the Boogie file to a range in the Strata Core file, and the Boogie identifiers of procedures, variables, constants
+ * and functions to their Strata names (see the README of StrataToBoogie, "Usage").
  */
 public final class StrataSourceMap {
 
 	private final String mStrataFile;
 	private final int mStrataLineCount;
-	private final NavigableMap<Integer, StrataRange> mBplLineToRange;
+	private final NavigableMap<Integer, LineInfo> mBplLineToInfo;
+	private final Map<String, ProcedureInfo> mProcedures;
+	private final Map<String, NameInfo> mGlobals;
 
 	private StrataSourceMap(final String strataFile, final int strataLineCount,
-			final NavigableMap<Integer, StrataRange> bplLineToRange) {
+			final NavigableMap<Integer, LineInfo> bplLineToInfo, final Map<String, ProcedureInfo> procedures,
+			final Map<String, NameInfo> globals) {
 		mStrataFile = strataFile;
 		mStrataLineCount = strataLineCount;
-		mBplLineToRange = bplLineToRange;
+		mBplLineToInfo = bplLineToInfo;
+		mProcedures = procedures;
+		mGlobals = globals;
 	}
 
 	/**
-	 * A range in the Strata file. Lines and columns are 1-based; {@code endColumn} is exclusive. {@code label} is the
-	 * Strata label of the obligation on this line, or null.
+	 * A range in the Strata file. Lines and columns are 1-based; {@code endColumn} is exclusive.
 	 */
-	public record StrataRange(int startLine, int startColumn, int endLine, int endColumn, String label) {
+	public record StrataRange(int startLine, int startColumn, int endLine, int endColumn) {
 
 		static StrataRange fromJson(final JsonObject obj) {
-			final JsonElement label = obj.get("label");
 			return new StrataRange(obj.get("startLine").getAsInt(), obj.get("startColumn").getAsInt(),
-					obj.get("endLine").getAsInt(), obj.get("endColumn").getAsInt(),
-					label == null || label.isJsonNull() ? null : label.getAsString());
+					obj.get("endLine").getAsInt(), obj.get("endColumn").getAsInt());
 		}
+	}
+
+	/**
+	 * What the source map says about one line of the Boogie file.
+	 *
+	 * @param range
+	 *            the Strata range of the line
+	 * @param label
+	 *            the Strata label of the obligation on this line, or null
+	 * @param check
+	 *            what the check on this line checks, as a noun phrase ("assertion keeps_value"), or null
+	 * @param generated
+	 *            the kind of statement the exporter generated on this line without a Strata counterpart
+	 *            ({@code inoutEntry}, {@code measure}), or null
+	 */
+	public record LineInfo(StrataRange range, String label, String check, String generated) {
+
+		static LineInfo fromJson(final JsonObject obj) {
+			return new LineInfo(StrataRange.fromJson(obj), getString(obj, "label"), getString(obj, "check"),
+					getString(obj, "generated"));
+		}
+	}
+
+	/**
+	 * The Strata name of a Boogie identifier.
+	 *
+	 * @param name
+	 *            the Strata name
+	 * @param kind
+	 *            what the identifier is: {@code in}, {@code out}, {@code inout}, {@code inoutEntry} (the entry value of
+	 *            an {@code inout} parameter, Strata's {@code old x}), {@code local}, {@code measure} (a loop measure at
+	 *            the start of an iteration), {@code constant}, {@code function}; for procedures {@code procedure},
+	 *            {@code opaqueBody} or {@code lemma}
+	 * @param line
+	 *            the Strata line of the declaration, or -1
+	 */
+	public record NameInfo(String name, String kind, int line) {
+
+		public static final String KIND_INOUT_ENTRY = "inoutEntry";
+
+		static NameInfo fromJson(final JsonObject obj) {
+			final JsonElement line = obj.get("line");
+			return new NameInfo(obj.get("name").getAsString(), obj.get("kind").getAsString(),
+					line == null || line.isJsonNull() ? -1 : line.getAsInt());
+		}
+	}
+
+	/**
+	 * A Boogie procedure: the Strata procedure or lemma it comes from, and its parameters and local variables by
+	 * Boogie name.
+	 */
+	public record ProcedureInfo(NameInfo info, Map<String, NameInfo> variables) {
 	}
 
 	/**
@@ -84,18 +142,31 @@ public final class StrataSourceMap {
 	 */
 	public static StrataSourceMap read(final Path mapFile, final String strataFile, final int strataLineCount)
 			throws IOException {
-		final NavigableMap<Integer, StrataRange> lines = new TreeMap<>();
+		final NavigableMap<Integer, LineInfo> lines = new TreeMap<>();
+		final Map<String, ProcedureInfo> procedures = new HashMap<>();
+		final Map<String, NameInfo> globals = new HashMap<>();
 		try {
 			final JsonObject root =
 					JsonParser.parseString(Files.readString(mapFile, StandardCharsets.UTF_8)).getAsJsonObject();
-			for (final Entry<String, JsonElement> entry : root.entrySet()) {
-				lines.put(Integer.parseInt(entry.getKey()), StrataRange.fromJson(entry.getValue().getAsJsonObject()));
+			for (final Entry<String, JsonElement> entry : root.getAsJsonObject("lines").entrySet()) {
+				lines.put(Integer.parseInt(entry.getKey()), LineInfo.fromJson(entry.getValue().getAsJsonObject()));
 			}
-		} catch (final JsonParseException | IllegalStateException | NumberFormatException
+			for (final Entry<String, JsonElement> entry : root.getAsJsonObject("procedures").entrySet()) {
+				final JsonObject proc = entry.getValue().getAsJsonObject();
+				final Map<String, NameInfo> vars = new HashMap<>();
+				for (final Entry<String, JsonElement> var : proc.getAsJsonObject("variables").entrySet()) {
+					vars.put(var.getKey(), NameInfo.fromJson(var.getValue().getAsJsonObject()));
+				}
+				procedures.put(entry.getKey(), new ProcedureInfo(NameInfo.fromJson(proc), vars));
+			}
+			for (final Entry<String, JsonElement> entry : root.getAsJsonObject("globals").entrySet()) {
+				globals.put(entry.getKey(), NameInfo.fromJson(entry.getValue().getAsJsonObject()));
+			}
+		} catch (final JsonParseException | IllegalStateException | NumberFormatException | ClassCastException
 				| UnsupportedOperationException | NullPointerException e) {
 			throw new IOException("Malformed source map " + mapFile + ": " + e.getMessage(), e);
 		}
-		return new StrataSourceMap(strataFile, strataLineCount, lines);
+		return new StrataSourceMap(strataFile, strataLineCount, lines, procedures, globals);
 	}
 
 	/**
@@ -103,11 +174,32 @@ public final class StrataSourceMap {
 	 *         the nearest line above it that has one, and the whole file if there is none.
 	 */
 	public ILocation getLocation(final int bplLine) {
-		final Entry<Integer, StrataRange> entry = mBplLineToRange.floorEntry(bplLine);
+		final Entry<Integer, LineInfo> entry = mBplLineToInfo.floorEntry(bplLine);
 		if (entry == null) {
 			return getFileLocation();
 		}
-		return toLocation(mStrataFile, entry.getValue());
+		return toLocation(mStrataFile, entry.getValue().range());
+	}
+
+	/**
+	 * @return the entry of exactly this Boogie line, or null
+	 */
+	public LineInfo getLineInfo(final int bplLine) {
+		return mBplLineToInfo.get(bplLine);
+	}
+
+	/**
+	 * @return the procedures by Boogie name
+	 */
+	public Map<String, ProcedureInfo> getProcedures() {
+		return Collections.unmodifiableMap(mProcedures);
+	}
+
+	/**
+	 * @return the constants and functions by Boogie name
+	 */
+	public Map<String, NameInfo> getGlobals() {
+		return Collections.unmodifiableMap(mGlobals);
 	}
 
 	/**
@@ -124,5 +216,10 @@ public final class StrataSourceMap {
 	public static ILocation toLocation(final String strataFile, final StrataRange range) {
 		return new BoogieLocation(strataFile, range.startLine(), range.endLine(), range.startColumn(),
 				range.endColumn());
+	}
+
+	private static String getString(final JsonObject obj, final String member) {
+		final JsonElement elem = obj.get(member);
+		return elem == null || elem.isJsonNull() ? null : elem.getAsString();
 	}
 }

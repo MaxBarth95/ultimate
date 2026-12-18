@@ -1,9 +1,15 @@
 {
-  "1": {"endColumn":3,"endLine":25,"startColumn":1,"startLine":18},
-  "2": {"endColumn":20,"endLine":20,"label":"Test_ensures_0","startColumn":3,"startLine":20},
-  "3": {"endColumn":20,"endLine":21,"label":"Test_ensures_1","startColumn":3,"startLine":21},
-  "4": {"endColumn":3,"endLine":25,"startColumn":1,"startLine":18},
-  "5": {"endColumn":3,"endLine":25,"startColumn":1,"startLine":18},
-  "6": {"endColumn":15,"endLine":24,"startColumn":3,"startLine":24},
-  "7": {"endColumn":3,"endLine":25,"startColumn":1,"startLine":18}
+  "lines": {
+    "1": {"endColumn":3,"endLine":25,"startColumn":1,"startLine":18},
+    "2": {"check":"postcondition Test_ensures_0","endColumn":20,"endLine":20,"label":"Test_ensures_0","startColumn":3,"startLine":20},
+    "3": {"check":"postcondition Test_ensures_1","endColumn":20,"endLine":21,"label":"Test_ensures_1","startColumn":3,"startLine":21},
+    "4": {"endColumn":3,"endLine":25,"startColumn":1,"startLine":18},
+    "5": {"endColumn":3,"endLine":25,"generated":"inoutEntry","startColumn":1,"startLine":18},
+    "6": {"endColumn":15,"endLine":24,"startColumn":3,"startLine":24},
+    "7": {"endColumn":3,"endLine":25,"startColumn":1,"startLine":18}
+  },
+  "procedures": {
+    "Test": {"kind":"procedure","line":18,"name":"Test","variables":{"g":{"kind":"inout","line":18,"name":"g"},"g$in":{"kind":"inoutEntry","line":18,"name":"g"},"x":{"kind":"in","line":18,"name":"x"},"y":{"kind":"out","line":18,"name":"y"}}}
+  },
+  "globals": {}
 }

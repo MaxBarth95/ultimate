@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-4 done.** Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-5 done.** Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -212,6 +212,34 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
 - A backtranslator (subclass of `DefaultTranslator`) that maps renamed identifiers (`y$in`, hoisted locals, `$exit`
   labels) back in counterexamples.
 - Exporter diagnostics shown at Strata positions.
+- **Done.** Result:
+  - **Messages** name the Strata obligation: `assertion keeps_value can be violated` (was `assertion with attributes
+    "{ :label "keeps_value" }" can be violated`), `postcondition next`, `precondition x_pos of Step`, `loop invariant
+    i_le`, `lemma bad_lemma`. Generated checks say what they check, e.g. `check init_calls_Int.SafeDiv_0 (precondition
+    of Int.SafeDiv: divisor is not zero)`. The exporter writes the text into the source map as `check`; the relocator
+    puts it on the Check, so the kind of each check, and with it every verdict, is unchanged.
+  - **Counterexamples** use Strata names and lines (`StrataBacktranslator`, a `DefaultTranslator`):
+    - `g$in` is shown as `old(g)`, `t$v2` as `t`, `x$v2` as `x`, `$dec1` as `decreases`;
+    - `g := g$in` and the measure bookkeeping are hidden;
+    - if two variables would get the same name, the trace shows `x@L<line>`;
+    - if the translation fails, the Boogie trace is kept and the error is logged.
+  - **Source map format:** `{"lines", "procedures", "globals"}`, with a `variables` table per procedure (Boogie name →
+    Strata name, kind, line). Documented in `StrataToBoogie/README.md`.
+  - **Errors:** a missing exporter, an internal exporter error, unparsable Boogie or a malformed map give an
+    `ExceptionOrErrorResult` (`StrataExporterException`); the CLI line names it.
+  - **Two core changes**, in their own commit so they can be upstreamed or dropped:
+    - `MonitoredProcess` copies process output as bytes; it used to cut every non-ASCII character to one byte. ASCII
+      output, such as every solver's, is unchanged.
+    - `ResultSummarizer` names the error in the CLI line instead of "Toolchain returned no result". No script in the
+      repository parses that text.
+  - **Tests:** a regression file can say `//#Result: text` and `//#NotInResult: text`; five new `results_*` files use
+    this. Golden tests: 42 of 42 pass. `StrataRegressionTestSuite`: 122 run, 0 failures.
+  - **Open issues:**
+    - quantified variables (`x$q0`) are not renamed;
+    - the `assume` for a free requires and `havoc x` for a local without a value still show in traces;
+    - statements stay in Boogie syntax (`call g := Step(g, …)`);
+    - when Ultimate merges two Checks, the custom message is lost;
+    - a type error's CLI line still says "no result", as for Boogie type errors.
 
 ### Step 6: datatypes
 - Axiomatisation of constructors, testers, selectors, injectivity and exhaustiveness. Recursive and mutual datatypes.

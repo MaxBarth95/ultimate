@@ -28,20 +28,31 @@ package de.uni_freiburg.informatik.ultimate.source.stratacore;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.Set;
 
+import de.uni_freiburg.informatik.ultimate.boogie.ast.AssertStatement;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.BoogieASTNode;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.EnsuresSpecification;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.LoopInvariantSpecification;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.ModifiesSpecification;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.RequiresSpecification;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Statement;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Unit;
+import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Check;
+import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.CheckMessageProvider;
 import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
+import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
+import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.LineInfo;
 
 /**
  * Replaces the location of every node of a Boogie AST that was parsed from the output of strataToBoogie by the
- * location of the Strata construct it was generated from. Other annotations, in particular the {@code Check}s that the
- * Boogie parser attached, are kept.
+ * location of the Strata construct it was generated from. Other annotations are kept.
+ *
+ * The {@code Check} of each assertion, {@code requires}, {@code ensures} and loop invariant gets the messages of the
+ * Strata obligation, e.g. "assertion keeps_value can be violated" instead of the Boogie parser's "assertion with
+ * attributes ... can be violated". The specification kind of the check stays as it is.
  */
 public final class StrataLocationRelocator {
 
@@ -50,9 +61,12 @@ public final class StrataLocationRelocator {
 	}
 
 	/**
-	 * Relocates all nodes reachable from {@code unit}.
+	 * Relocates all nodes reachable from {@code unit}, and gives the checks the messages of their Strata obligations.
+	 *
+	 * @return the statements that the exporter generated without a Strata counterpart (by identity)
 	 */
-	public static void relocate(final Unit unit, final StrataSourceMap map) {
+	public static Set<Statement> relocate(final Unit unit, final StrataSourceMap map) {
+		final Set<Statement> generated = Collections.newSetFromMap(new IdentityHashMap<>());
 		final Set<BoogieASTNode> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		final Deque<NodeWithParentLocation> worklist = new ArrayDeque<>();
 		worklist.push(new NodeWithParentLocation(unit, map.getFileLocation()));
@@ -63,6 +77,18 @@ public final class StrataLocationRelocator {
 				continue;
 			}
 			final ILocation newLocation = getNewLocation(node, current.parentLocation(), map);
+			final ILocation bplLocation = node.getLocation();
+			if (bplLocation != null && !(node instanceof Unit)) {
+				final LineInfo info = map.getLineInfo(getBplLine(node, bplLocation));
+				if (info != null) {
+					if (info.check() != null && isCheckedNode(node)) {
+						setCheckMessages(node, info.check());
+					}
+					if (info.generated() != null && node instanceof final Statement stmt) {
+						generated.add(stmt);
+					}
+				}
+			}
 			newLocation.annotate(node);
 			for (final BoogieASTNode child : node.getOutgoingNodes()) {
 				if (child != null) {
@@ -70,6 +96,29 @@ public final class StrataLocationRelocator {
 				}
 			}
 		}
+		return generated;
+	}
+
+	private static boolean isCheckedNode(final BoogieASTNode node) {
+		return node instanceof AssertStatement || node instanceof RequiresSpecification
+				|| node instanceof EnsuresSpecification || node instanceof LoopInvariantSpecification;
+	}
+
+	/**
+	 * Replaces the {@code Check} of {@code node} by one with the same specification kinds and the messages
+	 * "{@code <obligation>} always holds" and "{@code <obligation>} can be violated".
+	 */
+	private static void setCheckMessages(final BoogieASTNode node, final String obligation) {
+		final Check old = Check.getAnnotation(node);
+		if (old == null) {
+			return;
+		}
+		final CheckMessageProvider messages = new CheckMessageProvider();
+		for (final Spec spec : old.getSpec()) {
+			messages.registerPositiveMessageOverride(spec, () -> obligation + " always holds");
+			messages.registerNegativeMessageOverride(spec, () -> obligation + " can be violated");
+		}
+		new Check(EnumSet.copyOf(old.getSpec()), messages).annotate(node);
 	}
 
 	private static ILocation getNewLocation(final BoogieASTNode node, final ILocation parentLocation,

@@ -33,8 +33,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
@@ -44,13 +49,14 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Declaration;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Statement;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Unit;
 import de.uni_freiburg.informatik.ultimate.boogie.parser.BoogieSymbolFactory;
 import de.uni_freiburg.informatik.ultimate.boogie.parser.Lexer;
 import de.uni_freiburg.informatik.ultimate.boogie.parser.Parser;
 import de.uni_freiburg.informatik.ultimate.core.lib.models.BasePayloadContainer;
 import de.uni_freiburg.informatik.ultimate.core.lib.models.WrapperNode;
-import de.uni_freiburg.informatik.ultimate.core.lib.results.GenericResultAtLocation;
+import de.uni_freiburg.informatik.ultimate.core.lib.results.ExceptionOrErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.SyntaxErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.TimeoutResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.TypeErrorResult;
@@ -64,9 +70,10 @@ import de.uni_freiburg.informatik.ultimate.core.model.models.ModelType;
 import de.uni_freiburg.informatik.ultimate.core.model.preferences.IPreferenceInitializer;
 import de.uni_freiburg.informatik.ultimate.core.model.preferences.IPreferenceProvider;
 import de.uni_freiburg.informatik.ultimate.core.model.results.IResult;
-import de.uni_freiburg.informatik.ultimate.core.model.results.IResultWithSeverity.Severity;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
+import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.NameInfo;
+import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.ProcedureInfo;
 import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.StrataRange;
 
 /**
@@ -74,8 +81,13 @@ import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.Str
  * program it writes with Ultimate's Boogie parser, and gives every node the location of the Strata construct it was
  * generated from. The result is a Boogie {@link Unit}, so the usual Boogie toolchains (e.g., AutomizerBpl.xml) apply.
  *
- * Errors of the exporter are reported at their Strata location as {@link SyntaxErrorResult}, {@link TypeErrorResult}
- * or {@link UnsupportedSyntaxResult}, and the toolchain is cancelled.
+ * Errors in the Strata program are reported at their Strata location as {@link SyntaxErrorResult},
+ * {@link TypeErrorResult} or {@link UnsupportedSyntaxResult}. A missing exporter, an internal error of the exporter, or
+ * Boogie that Ultimate cannot read is reported as {@link ExceptionOrErrorResult}, which Ultimate's overall verdict
+ * counts as an error. In each case the toolchain is cancelled.
+ *
+ * Results are reported in Strata terms: each check carries the name of its Strata obligation
+ * ({@link StrataLocationRelocator}), and a {@link StrataBacktranslator} gives counterexamples Strata names.
  */
 public class StrataCoreSource implements ISource {
 
@@ -101,8 +113,18 @@ public class StrataCoreSource implements ISource {
 	private ILogger mLogger;
 	private final List<String> mFileNames;
 
+	/**
+	 * The identifier tables and generated statements of the files parsed so far, for the backtranslation.
+	 */
+	private final Map<String, ProcedureInfo> mProcedures;
+	private final Map<String, NameInfo> mGlobals;
+	private final Set<Statement> mGenerated;
+
 	public StrataCoreSource() {
 		mFileNames = new ArrayList<>();
+		mProcedures = new HashMap<>();
+		mGlobals = new HashMap<>();
+		mGenerated = Collections.newSetFromMap(new IdentityHashMap<>());
 	}
 
 	@Override
@@ -118,6 +140,9 @@ public class StrataCoreSource implements ISource {
 	@Override
 	public void init() {
 		mFileNames.clear();
+		mProcedures.clear();
+		mGlobals.clear();
+		mGenerated.clear();
 	}
 
 	@Override
@@ -157,6 +182,15 @@ public class StrataCoreSource implements ISource {
 
 	@Override
 	public IElement parseAST(final File[] files) throws IOException {
+		final IElement rtr = parseFiles(files);
+		if (mServices.getProgressMonitorService().continueProcessing()) {
+			mServices.getBacktranslationService().addTranslator(
+					new StrataBacktranslator(mLogger, mProcedures, mGlobals, mGenerated));
+		}
+		return rtr;
+	}
+
+	private IElement parseFiles(final File[] files) throws IOException {
 		if (files.length > 1) {
 			final WrapperNode dirRoot = new WrapperNode(null, null);
 			for (final File file : files) {
@@ -166,7 +200,7 @@ public class StrataCoreSource implements ISource {
 		}
 		final File file = files[0];
 		if (file.isDirectory()) {
-			return parseAST(file.listFiles());
+			return parseFiles(file.listFiles());
 		}
 		return parseFile(file);
 	}
@@ -184,13 +218,12 @@ public class StrataCoreSource implements ISource {
 
 		final File exporter = findExporter(exporterSetting);
 		if (exporter == null) {
-			return fail(new GenericResultAtLocation(Activator.PLUGIN_ID, fileLocation, "Strata exporter not found",
-					"Cannot run the Strata to Boogie exporter '" + exporterSetting
-							+ "': no executable file of that name (on the PATH). Install strataToBoogie "
-							+ "(trunk/source/StrataToBoogie) and put it on the PATH, or set the preference '"
-							+ StrataCorePreferenceInitializer.LABEL_EXPORTER_PATH + "' of " + Activator.PLUGIN_NAME
-							+ ".",
-					Severity.ERROR), fileLocation);
+			return fail(new StrataExporterException("Strata exporter not found: cannot run the Strata to Boogie "
+					+ "exporter '" + exporterSetting + "', there is no executable file of that name"
+					+ (exporterSetting.indexOf(File.separatorChar) >= 0 ? "" : " on the PATH")
+					+ ". Install strataToBoogie (trunk/source/StrataToBoogie) and put it on the PATH, or set the "
+					+ "preference '" + StrataCorePreferenceInitializer.LABEL_EXPORTER_PATH + "' of "
+					+ Activator.PLUGIN_NAME + "."), fileLocation);
 		}
 
 		final Path outDir = keepBoogie ? file.getAbsoluteFile().getParentFile().toPath()
@@ -216,10 +249,13 @@ public class StrataCoreSource implements ISource {
 			final Unit unit = parseBoogie(bplFile);
 			if (unit == null) {
 				deleteOutDir = false;
-				mLogger.error("Ultimate's Boogie parser rejected the output of the exporter, kept in " + bplFile);
-				return emptyUnit(fileLocation);
+				// The Boogie parser has reported a syntax error at the .bpl location; this is a bug of the exporter.
+				return fail(new StrataExporterException("Ultimate's Boogie parser rejected the output of the Strata "
+						+ "to Boogie exporter, which is kept in " + bplFile), fileLocation);
 			}
-			StrataLocationRelocator.relocate(unit, map);
+			mGenerated.addAll(StrataLocationRelocator.relocate(unit, map));
+			mProcedures.putAll(map.getProcedures());
+			mGlobals.putAll(map.getGlobals());
 			return unit;
 		} finally {
 			if (deleteOutDir) {
@@ -280,7 +316,8 @@ public class StrataCoreSource implements ISource {
 			} else if (exitCode == EXIT_UNSUPPORTED || KIND_UNSUPPORTED.equals(diag.kind())) {
 				results.add(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, loc, diag.message()));
 			} else {
-				results.add(exporterFailure(loc, exitCode, diag.kind() + ": " + diag.message(), run.stderr()));
+				final String where = diag.range() == null ? "" : " (at " + loc + ")";
+				results.add(exporterFailure(exitCode, diag.kind() + ": " + diag.message() + where, run.stderr()));
 			}
 		}
 		if (results.isEmpty()) {
@@ -291,7 +328,7 @@ public class StrataCoreSource implements ISource {
 			} else if (exitCode == EXIT_UNSUPPORTED) {
 				results.add(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, fileLocation, text));
 			} else {
-				results.add(exporterFailure(fileLocation, exitCode, run.stdout().strip(), run.stderr()));
+				results.add(exporterFailure(exitCode, run.stdout().strip(), run.stderr()));
 			}
 		}
 		for (final IResult result : results) {
@@ -301,8 +338,10 @@ public class StrataCoreSource implements ISource {
 		return emptyUnit(fileLocation);
 	}
 
-	private static IResult exporterFailure(final ILocation loc, final int exitCode, final String message,
-			final String stderr) {
+	/**
+	 * An internal error of the exporter (any exit code but 0, 1 and 4).
+	 */
+	private static IResult exporterFailure(final int exitCode, final String message, final String stderr) {
 		final StringBuilder sb = new StringBuilder();
 		sb.append("The Strata to Boogie exporter failed with exit code ").append(exitCode).append('.');
 		if (!message.isBlank()) {
@@ -311,8 +350,7 @@ public class StrataCoreSource implements ISource {
 		if (!stderr.isBlank()) {
 			sb.append(" Error output: ").append(stderr.strip());
 		}
-		return new GenericResultAtLocation(Activator.PLUGIN_ID, loc, "Strata exporter failed", sb.toString(),
-				Severity.ERROR);
+		return new ExceptionOrErrorResult(Activator.PLUGIN_ID, new StrataExporterException(sb.toString()));
 	}
 
 	private List<Diagnostic> parseDiagnostics(final String stdout) {
@@ -364,9 +402,14 @@ public class StrataCoreSource implements ISource {
 		}
 	}
 
-	private Unit fail(final IResult result, final ILocation fileLocation) {
-		mLogger.error(result.getShortDescription() + ": " + result.getLongDescription());
-		mServices.getResultService().reportResult(Activator.PLUGIN_ID, result);
+	/**
+	 * Reports a failure that is not the fault of the Strata program as {@link ExceptionOrErrorResult}, and cancels the
+	 * toolchain.
+	 */
+	private Unit fail(final StrataExporterException failure, final ILocation fileLocation) {
+		mLogger.error(failure.getMessage());
+		mServices.getResultService().reportResult(Activator.PLUGIN_ID,
+				new ExceptionOrErrorResult(Activator.PLUGIN_ID, failure));
 		mServices.getProgressMonitorService().cancelToolchain();
 		return emptyUnit(fileLocation);
 	}

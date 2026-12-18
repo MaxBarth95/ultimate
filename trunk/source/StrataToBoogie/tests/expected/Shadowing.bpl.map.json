@@ -1,17 +1,27 @@
 {
-  "1": {"endColumn":20,"endLine":4,"startColumn":1,"startLine":4},
-  "2": {"endColumn":19,"endLine":4,"startColumn":18,"startLine":4},
-  "3": {"endColumn":27,"endLine":5,"startColumn":1,"startLine":5},
-  "5": {"endColumn":67,"endLine":6,"startColumn":1,"startLine":6},
-  "6": {"endColumn":67,"endLine":6,"startColumn":1,"startLine":6},
-  "7": {"endColumn":55,"endLine":6,"startColumn":37,"startLine":6},
-  "8": {"endColumn":55,"endLine":6,"startColumn":37,"startLine":6},
-  "9": {"endColumn":64,"endLine":6,"startColumn":56,"startLine":6},
-  "10": {"endColumn":67,"endLine":6,"startColumn":1,"startLine":6},
-  "12": {"endColumn":60,"endLine":7,"startColumn":1,"startLine":7},
-  "13": {"endColumn":60,"endLine":7,"startColumn":1,"startLine":7},
-  "14": {"endColumn":49,"endLine":7,"startColumn":28,"startLine":7},
-  "15": {"endColumn":49,"endLine":7,"startColumn":28,"startLine":7},
-  "16": {"endColumn":57,"endLine":7,"startColumn":50,"startLine":7},
-  "17": {"endColumn":60,"endLine":7,"startColumn":1,"startLine":7}
+  "lines": {
+    "1": {"endColumn":20,"endLine":4,"startColumn":1,"startLine":4},
+    "2": {"endColumn":19,"endLine":4,"startColumn":18,"startLine":4},
+    "3": {"endColumn":27,"endLine":5,"startColumn":1,"startLine":5},
+    "5": {"endColumn":67,"endLine":6,"startColumn":1,"startLine":6},
+    "6": {"endColumn":67,"endLine":6,"startColumn":1,"startLine":6},
+    "7": {"endColumn":55,"endLine":6,"startColumn":37,"startLine":6},
+    "8": {"endColumn":55,"endLine":6,"startColumn":37,"startLine":6},
+    "9": {"endColumn":64,"endLine":6,"startColumn":56,"startLine":6},
+    "10": {"endColumn":67,"endLine":6,"startColumn":1,"startLine":6},
+    "12": {"endColumn":60,"endLine":7,"startColumn":1,"startLine":7},
+    "13": {"endColumn":60,"endLine":7,"startColumn":1,"startLine":7},
+    "14": {"endColumn":49,"endLine":7,"startColumn":28,"startLine":7},
+    "15": {"endColumn":49,"endLine":7,"startColumn":28,"startLine":7},
+    "16": {"endColumn":57,"endLine":7,"startColumn":50,"startLine":7},
+    "17": {"endColumn":60,"endLine":7,"startColumn":1,"startLine":7}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":6,"name":"P","variables":{"c$v2":{"kind":"in","line":6,"name":"c"},"c2":{"kind":"local","line":6,"name":"c2"},"r":{"kind":"out","line":6,"name":"r"}}},
+    "Q": {"kind":"procedure","line":7,"name":"Q","variables":{"c$v2":{"kind":"local","line":7,"name":"c"},"r":{"kind":"out","line":7,"name":"r"}}}
+  },
+  "globals": {
+    "c": {"kind":"constant","line":4,"name":"c"},
+    "h": {"kind":"function","line":5,"name":"h"}
+  }
 }
