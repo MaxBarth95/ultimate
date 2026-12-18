@@ -85,16 +85,17 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  *
  * Each graph becomes a procedure without parameters whose local variables are the graph's variables. Its initial
  * location is an initial location and the entry of the procedure; the procedure gets an exit location, as procedures in
- * an ICFG have one, reached only by an infeasible edge. Graphs are independent: there are no calls. Each error location gets a
- * {@link Check} and becomes an error location of its procedure. Locations that are not reachable from the initial
- * location (in the graph, ignoring formulas) are left out, as an ICFG must not contain them; unreachable error
+ * an ICFG have one, reached only by an infeasible edge. Graphs are independent: there are no calls. Each error location
+ * gets a {@link Check} and becomes an error location of its procedure. Locations that are not reachable from the
+ * initial location (in the graph, ignoring formulas) are left out, as an ICFG must not contain them; unreachable error
  * locations are returned separately so that the caller can report them as safe.
  *
  * Every location and edge gets an {@link ILocation}: the range of the edge or of the error, or else the file only. An
  * edge with {@code abstraction} gets an {@link Overapprox}, so that a counterexample through it is reported as
  * "unable to prove" instead of as a violation.
  *
- * The bit-vector overflow predicates of SMT-LIB 2.7 are replaced by equivalent formulas ({@link Smt27Rewriter}).
+ * The bit-vector overflow predicates of SMT-LIB 2.7 are replaced by equivalent formulas ({@link Smt27Rewriter}), and
+ * so are the conversions between bit-vectors and integers ({@link BvIntConversions}).
  *
  * Not supported yet: non-empty {@code declarations} and {@code axioms}.
  */
@@ -461,7 +462,7 @@ public final class CfgSmtReader {
 				|| ((ApplicationTerm) equality).getParameters().length != 2) {
 			throw new CfgSmtException(Kind.SYNTAX, loc, "Cannot parse the term " + text);
 		}
-		final Term term = ((ApplicationTerm) equality).getParameters()[1];
+		final Term term = BvIntConversions.eliminate(mScript, ((ApplicationTerm) equality).getParameters()[1]);
 		if (!term.getSort().equals(sort)) {
 			throw new CfgSmtException(Kind.SYNTAX, loc,
 					"The term " + text + " has sort " + term.getSort() + ", expected " + sort);

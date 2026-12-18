@@ -34,11 +34,21 @@ import java.util.Set;
  * {@code bvumulo}, {@code bvsmulo}, {@code bvusubo}, {@code bvssubo}, {@code bvsdivo}), which Ultimate's term parser
  * does not know, by equivalent SMT-LIB 2.6 formulas. The replacement works on the text and needs no sorts: a
  * multiplication is compared in twice the width, built with {@code concat}.
+ *
+ * The conversions between bit-vectors and integers of SMT-LIB 2.7 are written with the symbols that the parser knows,
+ * which {@link BvIntConversions} then eliminates: {@code (ubv_to_int x)} as {@code (bv2nat x)},
+ * {@code ((_ int_to_bv n) i)} and the older {@code ((_ int2bv n) i)} as {@code ((_ nat2bv n) i)}, and
+ * {@code (sbv_to_int x)} as {@code (- (* 2 (bv2nat x)) (bv2nat ((_ sign_extend 1) x)))}: the sign-extended x is
+ * {@code 2^n} larger as an unsigned number than x if the sign bit is set, and equal otherwise.
  */
 public final class Smt27Rewriter {
 
 	private static final Set<String> PREDICATES =
 			Set.of("bvnego", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo", "bvusubo", "bvssubo", "bvsdivo");
+	private static final String UBV_TO_INT = "ubv_to_int";
+	private static final String SBV_TO_INT = "sbv_to_int";
+	/** The indexed symbols for integer to bit-vector, written as {@code nat2bv}. */
+	private static final Set<String> INT_TO_BV = Set.of("int_to_bv", "int2bv");
 
 	private Smt27Rewriter() {
 		// static methods only
@@ -51,7 +61,8 @@ public final class Smt27Rewriter {
 	 *             arguments
 	 */
 	public static String rewrite(final String text) {
-		if (PREDICATES.stream().noneMatch(text::contains)) {
+		if (PREDICATES.stream().noneMatch(text::contains) && INT_TO_BV.stream().noneMatch(text::contains)
+				&& !text.contains(UBV_TO_INT) && !text.contains(SBV_TO_INT)) {
 			return text;
 		}
 		final List<String> tokens = tokenize(text);
@@ -73,6 +84,17 @@ public final class Smt27Rewriter {
 		final List<Object> list = new ArrayList<>();
 		for (final Object child : (List<?>) tree) {
 			list.add(rewrite(child));
+		}
+		if (list.size() == 3 && "_".equals(list.get(0)) && INT_TO_BV.contains(list.get(1))) {
+			return List.of("_", BvIntConversions.NAT2BV, list.get(2));
+		}
+		if (list.size() == 2 && UBV_TO_INT.equals(list.get(0))) {
+			return List.of(BvIntConversions.BV2NAT, list.get(1));
+		}
+		if (list.size() == 2 && SBV_TO_INT.equals(list.get(0))) {
+			final String x = text(list.get(1));
+			return "(- (* 2 (" + BvIntConversions.BV2NAT + " " + x + ")) (" + BvIntConversions.BV2NAT
+					+ " ((_ sign_extend 1) " + x + ")))";
 		}
 		if (list.isEmpty() || !(list.get(0) instanceof String) || !PREDICATES.contains(list.get(0))) {
 			return list;
