@@ -700,9 +700,9 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 	public static final String LABEL_KINDUCTION_SHRINK =
 			"Shrink k-induction transition system with the abstraction in Parallel Trace Abstraction";
 	private static final String DESC_KINDUCTION_SHRINK =
-			"After each refinement, the main thread tells the k-induction workers which letters its abstraction still "
-					+ "uses. Every feasible error path stays in the abstraction, so k-induction leaves out the edges of "
-					+ "its transition system that need another letter, and goes on at the same k. An error that trace "
+			"After each refinement, the main thread gives the k-induction workers its abstraction. Every feasible "
+					+ "error path stays in the abstraction, so k-induction leaves out the edges of its transition "
+					+ "system that the abstraction has no path for, and goes on at the same k. An error that trace "
 					+ "abstraction has proven unreachable then no longer keeps k-induction from proving the others. "
 					+ "Stops shrinking after a refinement with an error automaton.";
 	private static final boolean DEF_KINDUCTION_SHRINK = true;

@@ -2,9 +2,9 @@
 
 Branch `kinduction-bmc-shrink`, worktree `/home/max/Documents/GIT/ultimate-fork/ultimate-kinduction-bmc-shrink`. It is based on
 `kinduction-shrink-ts` (plan A, commit a8bfe2baba), so A's shrinking infrastructure is available:
-- `ILiveLetters`, `TransitionSystemShrinker`, `PcTransitionSystem.restrictTo`, `KInductionQuery.retire()`, `KInduction.shrink(k)`
+- `ILiveAbstraction` (was `ILiveLetters`), `TransitionSystemShrinker`, `PcTransitionSystem.restrictTo`, `KInductionQuery.retire()`, `KInduction.shrink(k)`
   in Library-KInduction;
-- `LiveLetterPublisher` in TraceAbstraction.
+- `LiveAbstractionPublisher` (was `LiveLetterPublisher`) in TraceAbstraction.
 
 Read `plans/kinduction-shrink-ts.md` first: A's design, results and open issues.
 
@@ -78,8 +78,8 @@ on the old system, because it only shrinks at the top of each k. On the shrunk s
 once. Step cases at large k are expensive and rarely succeed. Base case and forward condition stay cheap.
 
 C runs plain k-induction only up to a threshold (3). After that it runs BMC: base case plus forward condition, and it
-shrinks before every unrolling. **Reuse A's code** (`ILiveLetters`, `TransitionSystemShrinker`, `PcTransitionSystem.restrictTo`,
-`LiveLetterPublisher`, A's shrink setting and hooks). Add only thin hooks and new overloads, never changed signatures,
+shrinks before every unrolling. **Reuse A's code** (`ILiveAbstraction`, `TransitionSystemShrinker`, `PcTransitionSystem.restrictTo`,
+`LiveAbstractionPublisher`, A's shrink setting and hooks; before 2026-12-18 `ILiveLetters` and `LiveLetterPublisher`). Add only thin hooks and new overloads, never changed signatures,
 so C merges cleanly on top of A.
 
 ### Decisions on the open points
@@ -106,7 +106,7 @@ so C merges cleanly on top of A.
    - CLI: `--traceabstraction.last.k.with.a.k-induction.step.case.in.parallel.trace.abstraction 3`.
    - It does not depend on A's shrink flag. Without shrinking it is plain BMC plus forward condition.
    - CRLF in `TAPreferences.java` and the initializer: edit with the Edit tool, then check with `file`.
-4. **No interrupt on shrink.** Live letters are looked at before every unrolling. Log the time of each BMC base case
+4. **No interrupt on shrink.** The live abstraction is looked at before every unrolling. Log the time of each BMC base case
    and forward condition. If a single query after a shrink takes long, revisit and reuse the existing
    `ExternalSolverInterrupter` / `solverRestarted()` path.
 5. **Invariant supplier (user: stop it).** In BMC, base case and forward condition start at INIT, so invariants change
@@ -130,7 +130,7 @@ so C merges cleanly on top of A.
      fail or query undeclared constants.
    - TRUE: A's behaviour. `hasShrunk()` → Houdini on the whole system. In BMC `mProofInvariants` is empty.
    - `KInductionCounterexampleBuilder` (no-waypoint mode) does not use the restricted steps; only check it in the tests.
-7. **Interplay with TA:** no change. Live letters can only change when the abstraction changes, i.e. at a refinement,
+7. **Interplay with TA:** no change. The live abstraction can only change when the abstraction changes, i.e. at a refinement,
    and A already publishes after each one. Using refuted counterexamples directly would be a different mechanism and
    is out of scope.
 
@@ -250,3 +250,32 @@ TraceAbstraction (`trunk/source/TraceAbstraction/src/.../traceabstraction/`):
 - Old steps stay in the solver for good in BMC. At k=200, 26k DAG nodes have been sent, and the queries still take
   under 3 s.
 - A crashed KI worker never sets its flag, so the supplier then runs on, as it does today.
+
+## Update (2026-12-18): per-edge shrinking from A
+
+- Merged `kinduction-shrink-ts` (commit c320c08404, plan `plans/kinduction-shrink-ts-per-edge.md`).
+- What changed in A:
+  - The shrinker now drops an edge unless the refined abstraction has a path from its source's location to
+    its target's location that passes no other edge end.
+  - `ILiveLetters` became `ILiveAbstraction<STATE>`, and `LiveLetterPublisher` became
+    `LiveAbstractionPublisher`.
+- What changed here:
+  - The `KInduction` overload with `BmcSchedule` takes `ILiveAbstraction<STATE>`.
+  - `KInductionWorkerThread` passes the new subscription.
+  - The javadoc of `BmcSchedule` links to `ILiveAbstraction`.
+  - `shrink(k)` and the steps that remember their restriction (`readChains`) are unchanged.
+- The letter counts in the table above are from the letter version.
+- Tests: patched copies as before, shrink on, last step-case k = 3. Four or three runs ran at a time on mains
+  power, so the times are rough. Witness validation was skipped (the user's choice).
+
+| Program | Result | Log |
+| --- | --- | --- |
+| shrink.c | TRUE, ~40 s | KI forward condition unsat at k=91 on the mixed unrolling; shrinks at k=13 (9 of 10) and k=92 (5 of 10), keeping the steps; supplier stopped; "using the invariants of the k-induction proof at 2 loop head(s)" |
+| shrink-unsafe.c | FALSE | KI base case sat at k=12, witness level FULL (13 of 13 waypoint letters) |
+| shrink-unsafe-deep.c | FALSE | KI base case sat at k=62 after a shrink to 5 of 10 at k=34; witness level FULL, 63 of 63 waypoint letters |
+| shrink-route.c | TRUE (TA) | 13 of 16 edges from version 1 on (letters: 16 of 16) |
+| proc.c, `-ea` | TRUE | 7 of 8 edges |
+| proc-unsafe.c, `-ea` | FALSE | KI base case sat at k=13 in BMC, witness level FULL |
+| rec.c, `-ea` | TRUE | TA, before KI looked at an abstraction |
+
+- No exceptions and no assertion errors.

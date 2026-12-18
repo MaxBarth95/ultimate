@@ -27,89 +27,87 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.kinduction;
 
-import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
-import de.uni_freiburg.informatik.ultimate.automata.nestedword.INestedWordAutomaton;
-import de.uni_freiburg.informatik.ultimate.automata.nestedword.transitions.OutgoingCallTransition;
-import de.uni_freiburg.informatik.ultimate.automata.nestedword.transitions.OutgoingInternalTransition;
-import de.uni_freiburg.informatik.ultimate.automata.nestedword.transitions.OutgoingReturnTransition;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
-import de.uni_freiburg.informatik.ultimate.lib.kinduction.ILiveLetters.LiveLetters;
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.ILiveAbstraction.LiveAbstraction;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.CallNode;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem;
 
 /**
  * Shrinks the transition system of k-induction while it runs, to the part that can still be on a feasible error path,
- * as {@link ILiveLetters} says.
+ * as {@link ILiveAbstraction} says.
  * <p>
- * An edge of the transition system with a formula stands for paths of letters of the abstraction from its source state
- * to its target state (a chain of transitions, a summarized call, a call into an unfolded callee, ...). It is left out
- * if no path of live transitions leads from its source state to its target state, where a transition is live if its
- * letter is; calls and returns count as plain edges here, so the search may find paths that the abstraction does not
- * have, which only keeps more edges. Every feasible error path uses live letters only, so every step of it is a step of
- * the restricted system: the restricted system has every feasible error path of the program.
+ * An edge of the transition system with a formula stands for paths of letters of the automaton from its source state
+ * to its target state whose inner states are no ends of edges (a chain or union of transitions that
+ * {@code ProcedureSummaries} composed, a summarized call, a single transition, ...). It is left out if no path of the
+ * refined abstraction leads from its source state to its target state without passing through another end of an edge.
+ * Every feasible error path is a path of the refined abstraction, so for every step of it on the edge, the refined
+ * abstraction has such a path: the restricted system has every feasible error path of the program.
+ * <p>
+ * This is a check per edge: an edge stays as a whole if one of its paths does, and two edges that each have a path
+ * stay even if the refined abstraction has no path that takes both.
  * <p>
  * The pc values and cut graphs stay as they are, see {@link PcTransitionSystem#restrictTo}: every step of the restricted
  * system is a step of the system before, so what k-induction proved about the old system so far ("no error within k
- * steps") holds for the new one, and it goes on at the same k. Rebuilding the transition system for the live letters
- * instead could merge loop heads and change what a step is, so those results would not carry over, and it would redo
- * the loop analysis.
+ * steps") holds for the new one, and it goes on at the same k. Rebuilding the transition system for the refined
+ * abstraction instead could merge loop heads and change what a step is, so those results would not carry over, and it
+ * would redo the loop analysis.
  * <p>
- * The sets of live letters only ever cut edges: an edge left out stays left out, even if a later set has its letters
- * again. That is sound since every set has every letter of every feasible error path.
+ * The refined abstractions only ever cut edges: an edge left out stays left out, even if a later abstraction has a path
+ * for it again. That is sound since every abstraction has every feasible error path.
  *
- * @param <LETTER>
- *            letter type
  * @param <STATE>
  *            state type
  * @author Max Barth (max.barth@lmu.de)
  */
-public final class TransitionSystemShrinker<LETTER, STATE> {
+public final class TransitionSystemShrinker<STATE> {
 
-	private final INestedWordAutomaton<LETTER, STATE> mAbstraction;
 	private final PcTransitionSystem<CallNode<STATE>> mSystem;
-	private final ILiveLetters<LETTER> mLiveLetters;
+	private final ILiveAbstraction<STATE> mLiveAbstraction;
 	private final ILogger mLogger;
-	/** The version of the last set of live letters looked at, -1 for none. */
+	/** The states at an end of an edge with a formula, which end the paths an edge stands for. */
+	private final Set<STATE> mNodes;
+	/** The version of the last abstraction looked at, -1 for none. */
 	private int mVersion = -1;
 	private final BitSet mDisabled = new BitSet();
 
-	public TransitionSystemShrinker(final INestedWordAutomaton<LETTER, STATE> abstraction,
-			final PcTransitionSystem<CallNode<STATE>> system, final ILiveLetters<LETTER> liveLetters,
-			final ILogger logger) {
-		mAbstraction = abstraction;
+	public TransitionSystemShrinker(final PcTransitionSystem<CallNode<STATE>> system,
+			final ILiveAbstraction<STATE> liveAbstraction, final ILogger logger) {
 		mSystem = system;
-		mLiveLetters = liveLetters;
+		mLiveAbstraction = liveAbstraction;
 		mLogger = logger;
+		final Set<STATE> nodes = new LinkedHashSet<>();
+		for (int edge = 0; edge < mSystem.getNumEdges(); edge++) {
+			nodes.add(mSystem.getEdgeSource(edge).getState());
+			nodes.add(mSystem.getEdgeTarget(edge).getState());
+		}
+		mNodes = Collections.unmodifiableSet(nodes);
 	}
 
 	/**
-	 * Looks at the latest set of live letters, if there is a new one, and restricts the transition system to the edges
+	 * Looks at the latest refined abstraction, if there is a new one, and restricts the transition system to the edges
 	 * it leaves.
 	 *
 	 * @return whether the transition system lost edges
 	 */
 	public boolean update() {
-		final LiveLetters<LETTER> latest = mLiveLetters.latest();
+		final LiveAbstraction<STATE> latest = mLiveAbstraction.latest();
 		if (latest == null || latest.version() == mVersion) {
 			return false;
 		}
 		if (latest.version() < mVersion) {
 			throw new IllegalStateException(
-					"The version of the live letters went back from " + mVersion + " to " + latest.version());
+					"The version of the live abstraction went back from " + mVersion + " to " + latest.version());
 		}
 		mVersion = latest.version();
 		final long start = System.nanoTime();
-		final Map<STATE, Set<STATE>> liveSuccessors = liveSuccessors(latest.letters());
-		final Map<STATE, Set<STATE>> reachable = new HashMap<>();
+		final Map<STATE, Set<STATE>> reached = new HashMap<>();
 		final BitSet disabled = (BitSet) mDisabled.clone();
 		for (int edge = 0; edge < mSystem.getNumEdges(); edge++) {
 			if (disabled.get(edge)) {
@@ -117,16 +115,16 @@ public final class TransitionSystemShrinker<LETTER, STATE> {
 			}
 			final STATE source = mSystem.getEdgeSource(edge).getState();
 			final STATE target = mSystem.getEdgeTarget(edge).getState();
-			if (!reachable.computeIfAbsent(source, s -> reachableFrom(s, liveSuccessors)).contains(target)) {
+			if (!reached.computeIfAbsent(source, s -> latest.reachedNodes(s, mNodes)).contains(target)) {
 				disabled.set(edge);
 			}
 		}
 		final int newlyDisabled = disabled.cardinality() - mDisabled.cardinality();
 		mLogger.info(
-				"KInduction: %d live letter(s) (version %d) leave %d of %d edge(s) of the transition system, %d "
-						+ "fewer than before, %d ms",
-				latest.letters().size(), mVersion, mSystem.getNumEdges() - disabled.cardinality(),
-				mSystem.getNumEdges(), newlyDisabled, (System.nanoTime() - start) / 1_000_000);
+				"KInduction: the abstraction (version %d) leaves %d of %d edge(s) of the transition system, %d fewer "
+						+ "than before, %d source(s) searched, %d ms",
+				mVersion, mSystem.getNumEdges() - disabled.cardinality(), mSystem.getNumEdges(), newlyDisabled,
+				reached.size(), (System.nanoTime() - start) / 1_000_000);
 		if (newlyDisabled == 0) {
 			return false;
 		}
@@ -138,51 +136,5 @@ public final class TransitionSystemShrinker<LETTER, STATE> {
 	/** @return whether the transition system has lost any edge */
 	public boolean hasShrunk() {
 		return !mDisabled.isEmpty();
-	}
-
-	/** For each state, the states a live transition of any kind leads to. */
-	private Map<STATE, Set<STATE>> liveSuccessors(final Set<LETTER> live) {
-		final Map<STATE, Set<STATE>> result = new HashMap<>();
-		for (final STATE state : mAbstraction.getStates()) {
-			final Set<STATE> successors = new LinkedHashSet<>();
-			for (final OutgoingInternalTransition<LETTER, STATE> t : mAbstraction.internalSuccessors(state)) {
-				if (live.contains(t.getLetter())) {
-					successors.add(t.getSucc());
-				}
-			}
-			for (final OutgoingCallTransition<LETTER, STATE> t : mAbstraction.callSuccessors(state)) {
-				if (live.contains(t.getLetter())) {
-					successors.add(t.getSucc());
-				}
-			}
-			for (final OutgoingReturnTransition<LETTER, STATE> t : mAbstraction.returnSuccessors(state)) {
-				if (live.contains(t.getLetter())) {
-					successors.add(t.getSucc());
-				}
-			}
-			if (!successors.isEmpty()) {
-				result.put(state, successors);
-			}
-		}
-		return result;
-	}
-
-	/** @return the states that one or more live transitions lead to from {@code start} */
-	private static <STATE> Set<STATE> reachableFrom(final STATE start, final Map<STATE, Set<STATE>> successors) {
-		final Set<STATE> visited = new HashSet<>();
-		final Deque<STATE> worklist = new ArrayDeque<>();
-		for (final STATE successor : successors.getOrDefault(start, Collections.emptySet())) {
-			if (visited.add(successor)) {
-				worklist.add(successor);
-			}
-		}
-		while (!worklist.isEmpty()) {
-			for (final STATE successor : successors.getOrDefault(worklist.poll(), Collections.emptySet())) {
-				if (visited.add(successor)) {
-					worklist.add(successor);
-				}
-			}
-		}
-		return visited;
 	}
 }

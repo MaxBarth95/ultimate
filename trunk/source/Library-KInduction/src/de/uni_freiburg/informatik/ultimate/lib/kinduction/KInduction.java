@@ -130,13 +130,13 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  * made slow, after publishing a better invariant. k-induction then takes the answer of the supplier's probe, or asks
  * the query again for a violation (see {@link #answer}).
  * <p>
- * <b>Shrinking.</b> With {@link ILiveLetters}, k-induction learns while it runs which letters can still be on a
- * feasible error path, e.g. from trace abstraction refining the same program. Between two values of k it then leaves
- * out the edges of its transition system that can only be on other paths, see {@link TransitionSystemShrinker}, and goes
- * on at the same k: the pc values stay, so every step of the smaller system is a step of the larger one, and the base
- * cases asked so far hold for it as well. A violation of the smaller system is one of the program, and since it has every
- * feasible error path, a proof for it is a proof for the program. Its invariants need not hold on the whole program,
- * though, so the invariants of a correctness witness are always checked on the whole system, see
+ * <b>Shrinking.</b> With {@link ILiveAbstraction}, k-induction learns while it runs which paths between its states can
+ * still be on a feasible error path, e.g. from trace abstraction refining the same program. Between two values of k it
+ * then leaves out the edges of its transition system that are on no such path, see {@link TransitionSystemShrinker},
+ * and goes on at the same k: the pc values stay, so every step of the smaller system is a step of the larger one, and
+ * the base cases asked so far hold for it as well. A violation of the smaller system is one of the program, and since
+ * it has every feasible error path, a proof for it is a proof for the program. Its invariants need not hold on the
+ * whole program, though, so the invariants of a correctness witness are always checked on the whole system, see
  * {@link #computeWitnessInvariants}.
  * <p>
  * <b>Bounded model checking.</b> With a {@link BmcSchedule}, the step case is only asked up to some {@code k}; after
@@ -189,9 +189,9 @@ public class KInduction<LETTER extends IAction, STATE> {
 	private Inconclusive mInconclusive;
 
 	private final IInvariantSupplier<CallNode<STATE>> mInvariantSupplier;
-	// Where the live letters come from, null if k-induction does not shrink its transition system
-	private final ILiveLetters<LETTER> mLiveLetters;
-	private TransitionSystemShrinker<LETTER, STATE> mShrinker;
+	// Where the refined abstractions come from, null if k-induction does not shrink its transition system
+	private final ILiveAbstraction<STATE> mLiveAbstraction;
+	private TransitionSystemShrinker<STATE> mShrinker;
 	// How often the transition system has lost edges, which makes the guard names of each new query unique
 	private int mNumShrinks;
 	// From which k on only the base case and the forward condition are asked
@@ -269,32 +269,33 @@ public class KInduction<LETTER extends IAction, STATE> {
 	}
 
 	/**
-	 * Runs k-induction on {@code abstraction}, on a transition system that shrinks with what {@code liveLetters} says,
+	 * Runs k-induction on {@code abstraction}, on a transition system that shrinks with what {@code liveAbstraction} says,
 	 * see the class javadoc.
 	 *
 	 * @param encoding
 	 *            see
 	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean)}
-	 * @param liveLetters
-	 *            the letters of {@code abstraction} that can still be on a feasible error path, {@code null} to keep
-	 *            the whole transition system
+	 * @param liveAbstraction
+	 *            which paths between the states of {@code abstraction} can still be on a feasible error path,
+	 *            {@code null} to keep the whole transition system
 	 */
 	public KInduction(final IUltimateServiceProvider services, final ILogger logger, final CfgSmtToolkit csToolkit,
 			final INestedWordAutomaton<LETTER, STATE> abstraction,
 			final PcTransitionSystemFactory.Result<STATE> encoding,
 			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
-			final boolean waypointsFromModel, final ILiveLetters<LETTER> liveLetters) throws AutomataLibraryException {
+			final boolean waypointsFromModel, final ILiveAbstraction<STATE> liveAbstraction)
+			throws AutomataLibraryException {
 		this(services, logger, csToolkit, abstraction, encoding, invariantSupplier, restartSolverAfterInterrupt,
-				waypointsFromModel, liveLetters, BmcSchedule.never());
+				waypointsFromModel, liveAbstraction, BmcSchedule.never());
 	}
 
 	/**
-	 * Runs k-induction on {@code abstraction}, on a transition system that shrinks with what {@code liveLetters} says,
-	 * with step cases only up to where {@code bmc} says, see the class javadoc.
+	 * Runs k-induction on {@code abstraction}, on a transition system that shrinks with what {@code liveAbstraction}
+	 * says, with step cases only up to where {@code bmc} says, see the class javadoc.
 	 *
-	 * @param liveLetters
+	 * @param liveAbstraction
 	 *            see
-	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean, ILiveLetters)}
+	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean, ILiveAbstraction)}
 	 * @param bmc
 	 *            up to which k the step case is asked
 	 */
@@ -302,10 +303,10 @@ public class KInduction<LETTER extends IAction, STATE> {
 			final INestedWordAutomaton<LETTER, STATE> abstraction,
 			final PcTransitionSystemFactory.Result<STATE> encoding,
 			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
-			final boolean waypointsFromModel, final ILiveLetters<LETTER> liveLetters, final BmcSchedule bmc)
+			final boolean waypointsFromModel, final ILiveAbstraction<STATE> liveAbstraction, final BmcSchedule bmc)
 			throws AutomataLibraryException {
 		mBmc = bmc;
-		mLiveLetters = liveLetters;
+		mLiveAbstraction = liveAbstraction;
 		mAbstraction = abstraction;
 		mCsToolkit = csToolkit;
 		mWorkerMgdScript = csToolkit.getManagedScript();
@@ -365,8 +366,8 @@ public class KInduction<LETTER extends IAction, STATE> {
 		mSealedStates = encoding.sealedStates();
 		mComposedEdges = encoding.composedEdges();
 		mSyntheticVars = encoding.syntheticVars();
-		if (mLiveLetters != null) {
-			mShrinker = new TransitionSystemShrinker<>(mAbstraction, mSystem, mLiveLetters, mLogger);
+		if (mLiveAbstraction != null) {
+			mShrinker = new TransitionSystemShrinker<>(mSystem, mLiveAbstraction, mLogger);
 		}
 		mInvariantSupplier.systemBuilt(mSystem, mWorkerMgdScript);
 		mLogger.info(

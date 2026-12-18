@@ -30,8 +30,8 @@ package de.uni_freiburg.informatik.ultimate.lib.kinduction;
 /**
  * Up to which {@code k} {@link KInduction} asks the step case. After that it only does bounded model checking: base case
  * and forward condition, one more step at a time. Step cases of a large {@code k} are expensive and rarely unsat, while
- * the queries from INIT stay cheap; with a transition system that shrinks (see {@link ILiveLetters}), the forward
- * condition proves a program as soon as what is left of it is bounded.
+ * the queries from INIT stay cheap; with a transition system that shrinks (see {@link ILiveAbstraction}), the
+ * forward condition proves a program as soon as what is left of it is bounded.
  * <p>
  * In bounded model checking, a shrink keeps the steps already in the solver and builds only the new ones on the smaller
  * system. Every step of such a mixed unrolling is a step of the whole system, so a satisfiable base case is a violation.
