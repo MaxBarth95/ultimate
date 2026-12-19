@@ -256,6 +256,10 @@ structure St where
   recAxioms : Array Line := #[]
   /-- The ground applications evaluated so far, as printed. -/
   recFactKeys : Std.HashSet String := {}
+  /-- Census mode (`--all-unsupported`, see `censusProgram`): `unsupported` records the construct
+      here and goes on with a default value instead of failing. -/
+  census : Bool := false
+  found : Array (String × Option Range) := #[]
 
 abbrev M := StateT St (Except Err)
 
@@ -266,7 +270,11 @@ def evalBudget : Nat := 1000000
 /-- Nesting depth allowed for that evaluation (the fuel of `LExpr.eval`). -/
 def evalDepth : Nat := 20000
 
-def unsupported (msg : String) (r : Option Range) : M α := throw (.unsupported msg r)
+def unsupported [Inhabited α] (msg : String) (r : Option Range) : M α := do
+  if (← get).census then
+    modify fun st => { st with found := st.found.push (msg, r) }
+    return default
+  throw (.unsupported msg r)
 def internal (msg : String) : M α := throw (.internal msg)
 
 def mdRangeOf (fm : Lean.FileMap) (md : MetaData Core.Expression) : Option Range :=
@@ -993,17 +1001,20 @@ partial def groundFact (name b : String) (oty : Option LMonoTy) (args : List Exp
   let app := s!"{b}({", ".intercalate as})"
   let st ← get
   if st.recFactKeys.contains app then return
+  -- `return ←`: in census mode `unsupported` returns, and nothing below applies.
   if !args.all isClosed then
-    unsupported (s!"application of `rec` function `{name}` to arguments that are not ground " ++
+    return ← unsupported (s!"application of `rec` function `{name}` to arguments that are not ground " ++
       "values (literals and constructor terms): the exporter declares the function without its " ++
       "definition and states its value only for ground arguments, which it computes; elsewhere " ++
       "the uninterpreted function can take values the real one never takes, which could give " ++
       "a false UNSAFE") r
   modify fun st => { st with recFactKeys := st.recFactKeys.insert app }
   let F ← match st.aux.evalFactory with
-    | .ok F => pure F
-    | .error msg =>
+    | .ok F => pure (some F)
+    | .error msg => do
       unsupported s!"application of `rec` function `{name}`: Strata's evaluator is not available ({msg})" r
+      pure none
+  let some F := F | return
   let what := s!"the value of `{name}` at ground arguments"
   let env : Lambda.Env Core.CoreLParams := fun _ => none
   -- Arguments that violate the precondition: no value to state.
@@ -1013,7 +1024,7 @@ partial def groundFact (name b : String) (oty : Option LMonoTy) (args : List Exp
       match LExpr.evalCounted evalDepth evalBudget F env pe with
       | some (.const _ (.boolConst false), _, _) => return
       | some (.const _ (.boolConst true), _, _) => pure ()
-      | _ => unsupported s!"{what}: Strata's evaluator does not decide its precondition there" r
+      | _ => return ← unsupported s!"{what}: Strata's evaluator does not decide its precondition there" r
   let e : Expr := LExpr.mkApp default (.op default ⟨name, ()⟩ oty) args
   match LExpr.evalCounted evalDepth evalBudget F env e with
   | none =>
@@ -1022,7 +1033,7 @@ partial def groundFact (name b : String) (oty : Option LMonoTy) (args : List Exp
     unsupported s!"{what}: Strata's evaluator does not reach it within {evalDepth} nested calls" r
   | some (v, .value true, _) =>
     if !LExpr.isValue F v then
-      unsupported s!"{what}: Strata's evaluator gives `{Std.format v}`, which is not a value" r
+      return ← unsupported s!"{what}: Strata's evaluator gives `{Std.format v}`, which is not a value" r
     let (vs, fs) ← withFacts (printExpr [] v r)
     let lines : List Line := (match factConj fs with
       | some f => [{ text := s!"axiom {f};", range := r }]
@@ -1837,5 +1848,27 @@ def exportProgram (fm : Lean.FileMap) (factory : @Lambda.Factory Core.CoreLParam
   let out := if st.recAxioms.isEmpty then st.out else st.out.push { text := "" } ++ st.recAxioms
   let lines := if st.helpers.isEmpty then out else st.helpers.push { text := "" } ++ out
   return { lines, procs := st.procNames, globals := st.globalNames }
+
+/-- Census mode: every unsupported construct of the program, in order, instead of only the first.
+    Each one is recorded and the export goes on with a default value in its place, so a construct
+    can also cause follow-up entries (a `type variable` inside a polymorphic procedure, say). A
+    declaration whose export fails anyway (an internal error, possibly a consequence of such a
+    default) is skipped; its message is in the second component, and the constructs recorded in
+    it before the failure are lost. Nothing is written; the result is for measuring coverage
+    (`docs/strata-frontend/census.md`), never for verification. -/
+def censusProgram (fm : Lean.FileMap) (factory : @Lambda.Factory Core.CoreLParams)
+    (prog : Core.Program) (aux : RecAux := {}) :
+    Array (String × Option Range) × Array String := Id.run do
+  let mut st : St := { fm, factory, aux, census := true }
+  for d in prog.decls do
+    if let .proc p _ := d then
+      st := { st with procs := st.procs.insert p.header.name.name (procInfo p) }
+  let mut failed : Array String := #[]
+  for d in prog.decls do
+    match (emitDecl d).run st with
+    | .ok ((), st') => st := st'
+    | .error (.internal m) => failed := failed.push m
+    | .error (.unsupported m r) => st := { st with found := st.found.push (m, r) }
+  return (st.found, failed)
 
 end StrataToBoogie

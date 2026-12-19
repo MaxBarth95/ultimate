@@ -175,7 +175,7 @@ source map.
 | 1 | syntax or type error | none | `SyntaxErrorResult` or `TypeErrorResult` at the Strata range |
 | 2 | wrong command line | none | `ExceptionOrErrorResult` |
 | 3 | internal error | none | `ExceptionOrErrorResult` |
-| 4 | construct outside the supported subset | none | `UnsupportedSyntaxResult` at the Strata range |
+| 4 | construct outside the supported subset. By the design rule in `PLAN.md`, "Who supports what", this is to be only a construct Strata cannot verify either; steps 10 to 14 move the other rejections into the plugin | none | `UnsupportedSyntaxResult` at the Strata range |
 
 **Diagnostics** go to stdout, one JSON object per line:
 

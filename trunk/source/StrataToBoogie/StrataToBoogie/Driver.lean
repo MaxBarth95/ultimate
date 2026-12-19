@@ -108,18 +108,28 @@ inductive PassErr where
     (`Core.passiveVCGenMiddle`): termination lemmas for `rec` functions, precondition
     elimination (function `requires` and safe operators become asserts and lemmas, a recursive
     body is guarded by its `requires`), then monomorphization of polymorphic functions. Calls
-    and loops are kept. -/
-def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) :
-    IO (Except PassErr (Core.Program × @Lambda.Factory Core.CoreLParams)) := do
+    and loops are kept.
+
+    In census mode (`--all-unsupported`) a polymorphic procedure or lemma is recorded in the third
+    component instead of failing, and left out of monomorphization: the census does not look
+    inside it, and a call of it is reported by the export as a call of an unknown procedure. A
+    failing monomorphization is recorded as well, and the program goes on unmonomorphized. -/
+def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) (census := false) :
+    IO (Except PassErr (Core.Program × @Lambda.Factory Core.CoreLParams ×
+      Array (String × Option Range))) := do
   -- `monomorphizeFunctions` requires monomorphic procedures and lemmas.
-  let polyCheck (p : Core.Program) : Option PassErr := p.decls.findSome? fun d =>
-    match d with
+  let polyOf (d : Core.Decl) : Option (String × Option Range) := match d with
     | .proc q md => if q.header.typeArgs.isEmpty then none else
-        some (.unsupported "polymorphic procedure" (mdRangeOf fm md))
+        some ("polymorphic procedure", mdRangeOf fm md)
     | .lemma l md => if l.typeArgs.isEmpty then none else
-        some (.unsupported "polymorphic lemma" (mdRangeOf fm md))
+        some ("polymorphic lemma", mdRangeOf fm md)
     | _ => none
-  if let some e := polyCheck prog then return .error e
+  let polyCheck (p : Core.Program) : Option PassErr :=
+    (p.decls.findSome? polyOf).map fun (m, r) => .unsupported m r
+  let mut found : Array (String × Option Range) := #[]
+  if census then
+    found := found ++ (prog.decls.filterMap polyOf).toArray
+  else if let some e := polyCheck prog then return .error e
   let prog ← match hoistCfgInvariants prog fm with
     | .ok p => pure p
     | .error (msg, r) => return .error (.user msg r)
@@ -132,19 +142,30 @@ def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) :
     | .error m =>
       return .error (.user m.message (Range.ofSourceRange fm m.fileRange.range))
   -- The well-formedness lemmas of a polymorphic function are polymorphic.
-  if let some e := polyCheck prog then
+  let genMsg := "polymorphic `rec` function, or polymorphic function with partial " ++
+    "operators in its body: Strata's termination or well-formedness lemmas for it are " ++
+    "polymorphic, and only functions are monomorphized"
+  let mut prog := prog
+  if census then
+    let polys := prog.decls.filterMap polyOf
+    -- What the first pass recorded is not recorded twice.
+    let known := (found.map (·.2)).toList
+    found := found ++ (polys.filterMap fun (_, r) =>
+      if known.contains r then none else some (genMsg, r)).toArray
+    prog := { prog with decls := prog.decls.filter fun d => (polyOf d).isNone }
+  else if let some e := polyCheck prog then
     let e := match e with
-      | .unsupported _ r =>
-        .unsupported ("polymorphic `rec` function, or polymorphic function with partial " ++
-          "operators in its body: Strata's termination or well-formedness lemmas for it are " ++
-          "polymorphic, and only functions are monomorphized") r
+      | .unsupported _ r => .unsupported genMsg r
       | e => e
     return .error e
   let r ← (Core.runTransforms prog [Core.monomorphizeFunctionsPipelinePhase]
     (initState := st)).toBaseIO
   match r with
-  | .ok (prog, st) => return .ok (prog, st.factory)
-  | .error m => return .error (.unsupported m.message (Range.ofSourceRange fm m.fileRange.range))
+  | .ok (mono, st) => return .ok (mono, st.factory, found)
+  | .error m =>
+    let e := (m.message, Range.ofSourceRange fm m.fileRange.range)
+    if census then return .ok (prog, st.factory, found.push e)
+    return .error (.unsupported e.1 e.2)
 
 /-- What the exporter needs about `rec` functions (`RecAux`): `prog` is the type-checked program,
     `passed` the program after Strata's passes.
@@ -177,7 +198,19 @@ def recAux (prog passed : Core.Program) : RecAux := Id.run do
     | .error m => .error (toString m.message)
   return { rankFuncs, recPre, evalFactory }
 
-def run (inFile outFile : String) : IO UInt32 := do
+/-- `--all-unsupported`: every unsupported construct, one diagnostic each, then exit 4, or 0 when
+    there is none (see `censusProgram`). Parse and type errors are reported as in `run`. A
+    declaration that the census had to skip gets a diagnostic of kind `census-skipped`. -/
+def reportCensus (fm : Lean.FileMap) (typed prog : Core.Program)
+    (factory : @Lambda.Factory Core.CoreLParams) (fromPasses : Array (String × Option Range)) :
+    IO UInt32 := do
+  let (found, failed) := censusProgram fm factory prog (recAux typed prog)
+  let found := fromPasses ++ found
+  for (msg, r) in found do diagnostic "unsupported" s!"unsupported: {msg}" r
+  for m in failed do diagnostic "census-skipped" s!"declaration skipped: {m}" none
+  return if found.isEmpty then exitOk else exitUnsupported
+
+def run (inFile outFile : String) (census := false) : IO UInt32 := do
   let text ← IO.FS.readFile inFile
   let inputCtx := Lean.Parser.mkInputContext text inFile
   let fm := inputCtx.fileMap
@@ -222,7 +255,7 @@ def run (inFile outFile : String) : IO UInt32 := do
       return exitUserError
   -- Strata's own passes, as Lean functions (see README.md, "Strata passes").
   let typed := prog
-  let (prog, factory) ← match ← runPasses prog fm with
+  let (prog, factory, fromPasses) ← match ← runPasses prog fm census with
     | .ok p => pure p
     | .error (.unsupported msg r) =>
       diagnostic "unsupported" s!"unsupported: {msg}" r
@@ -236,6 +269,7 @@ def run (inFile outFile : String) : IO UInt32 := do
   -- Debugging aid: the program as the Strata passes leave it, which is what gets exported.
   if let some path := (← IO.getEnv "STRATA_TO_BOOGIE_DUMP") then
     IO.FS.writeFile path (toString (Std.format prog) ++ "\n")
+  if census then return ← reportCensus fm typed prog factory fromPasses
   -- Export.
   match exportProgram fm factory prog (recAux typed prog) with
   | .error (.unsupported msg r) =>
@@ -252,6 +286,11 @@ def run (inFile outFile : String) : IO UInt32 := do
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | ["--all-unsupported", inFile] =>
+    try run inFile "" (census := true)
+    catch e =>
+      diagnostic "internal" s!"internal error: {e}" none
+      return exitInternal
   | [inFile, outFile] =>
     try run inFile outFile
     catch e =>
@@ -259,6 +298,7 @@ def main (args : List String) : IO UInt32 := do
       return exitInternal
   | _ =>
     IO.eprintln "usage: strataToBoogie <in.core.st> <out.bpl>"
+    IO.eprintln "       strataToBoogie --all-unsupported <in.core.st>"
     return exitUsage
 
 end StrataToBoogie

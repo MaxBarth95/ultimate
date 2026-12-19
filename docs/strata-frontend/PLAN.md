@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-8 done.** Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-9 done; steps 10-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -28,6 +28,44 @@ The study references below (S1, E3, U1 and so on) point to that document's secti
 | Scope, in this order | Minimal (`SimpleProc`, `LoopSimple`, `CFGSimple`), then a tested commit, then the core subset, then datatypes |
 | Base | `upstream/dev` at `bee4eecbde`; branch `strata-frontend` |
 | Pins | Strata `f4cb73261`, which Strata-CLI `0534f77` also pins; Lean `v4.35.0` |
+| Who supports what (19 December 2026, after step 8) | The exporter exports everything Strata supports; only the plugin rejects what Ultimate does not support. See the next section |
+
+## Who supports what
+
+This is a design decision, and it holds for every change of the exporter, the exchange format and the plugin. It is
+the same rule as for Strata's `coreToCfg` export (Strata fork, `docs/CfgExport.md`, "Who supports what").
+
+- **The exporter exports everything Strata supports.** Whatever `strata verify` accepts, `strataToBoogie` exports,
+  with the same meaning. It never refuses or leaves out a construct because Ultimate might not handle it.
+  - It fails only where Strata itself fails: on a program that does not parse or type-check (exit 1), or on a
+    construct that Strata cannot verify either (exit 4, with Strata's message).
+  - Constructs that Ultimate's Boogie grammar cannot express (lambdas, datatypes, `cover`, strings, sequences,
+    sets, ...) are written as Boogie that Ultimate's parser reads: declarations and statements marked with
+    `{:strata_...}` attributes, and SMT-LIB sorts and functions as `{:builtin}`, as Strata's own SMT encoding names
+    them. `EXCHANGE.md` lists the markers once they exist.
+  - Encodings that only exist because of Ultimate's limits, such as the datatype facts and the computed values of
+    `rec` functions, may stay in the exporter only as additional true facts, marked as such, next to the faithful
+    definitions.
+- **The plugin rejects what Ultimate does not support.** `StrataCoreParser` checks the parsed Boogie for every
+  marked or otherwise unsupported construct and answers `UnsupportedSyntaxResult` at its Strata range, naming it.
+  - It never crashes on such a construct, and never ignores one, since that could change a verdict.
+  - The guarantee "never a wrong verdict" (`LIMITATIONS.md` §1) is upheld there. So the rules that decide which
+    datatype quantifiers, `rec` applications and scoped axioms are safe for Ultimate move into the plugin.
+
+So whether a program can be checked depends only on the plugin and Ultimate. Support for a new construct is added
+there; the exporter and the format change only when the format cannot express a construct yet.
+
+**Steps 1 to 8 do not uphold this.**
+- Their exporter refuses (exit 4) every construct in the census, `census.md`: 949 of the 2609 programs that Strata
+  accepts, all of them constructs that `strata verify` handles.
+- The exceptions are those Strata cannot verify itself:
+  - polymorphic recursion ("not yet supported for SMT verification");
+  - `rec` functions marked unverified, probably. Strata checks nothing for them; step 10 confirms this.
+- These refusals were added in steps 1, 3, 4, 6 and 8.
+
+Steps 10 to 14 bring the existing code in line with new commits, without rewriting the pushed history. While they
+run, Automizer's results on the corpus must not change: every program the exporter refused before is rejected by the
+plugin, for the same construct, at the same Strata range, until Ultimate supports that construct.
 
 ## Architecture
 
@@ -51,8 +89,9 @@ clause on its own line. A side file maps `.bpl` lines to Strata ranges.
 
 ## Translation rules
 
-Each rule exists to avoid a pitfall the study found. Rules are added step by step; anything not yet supported is
-rejected with exit code 4 and a Strata position.
+Each rule exists to avoid a pitfall the study found. Rules are added step by step. Up to step 9, anything not yet
+supported is rejected by the exporter with exit code 4 and a Strata position. Steps 10 to 14 move these rejections
+into the plugin ([Who supports what](#who-supports-what)).
 
 | Strata Core | Boogie emitted | Pitfall avoided |
 |---|---|---|
@@ -354,6 +393,31 @@ without a defining axiom, and document the limitations and the design choices be
     tests. Five contradictions it found were fixed: the `rec` rule here, the study reference, a stale test comment,
     a code comment, and the exporter README's claim about suffixes in traces.
   - **Counts:** golden tests 67 of 67. `StrataRegressionTestSuite`: 176 run, 0 failures.
+
+### Step 9: census of unsupported constructs (done)
+- **Exporter:** `--all-unsupported` lists every refused construct of a program, not only the first. Normal mode is
+  unchanged: on all 2865 corpus programs the exit codes are those of step 8, and the 1660 exports are byte-identical.
+- **`eval/census.py`** runs the census on the corpus, groups follow-up entries with their cause, and prints the
+  tables.
+- **`census.md`** has the results: what each feature blocks alone, and in which order supporting them would unblock
+  the most programs (strings 154, lambdas 156, `cover` 110, sequences 117, ...).
+- **Design rule:** after the user's decision, this step also wrote down [Who supports what](#who-supports-what).
+  With it, the census is the list of the exporter's refusals that steps 10 to 14 remove.
+- **Tests:** the 67 golden tests pass.
+
+### Steps 10-14: the exporter exports everything Strata supports (planned)
+Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,
+and the plugin rejects it with the message and Strata range the exporter used before.
+
+| Step | Constructs | How the exporter writes them |
+|---|---|---|
+| 10 | Mechanism. The guards that only exist for Ultimate's sake: axiom or `distinct` after the first procedure, datatype quantifiers that need a witness, `rec` applications that are not ground or whose value is not computed | The plugin gets a support checker over the Boogie AST. The exporter writes scoped axioms with their scope marked, and the faithful `rec` and datatype definitions as marked axioms next to the facts. The witness and ground rules move into the checker |
+| 11 | What Boogie can express: polymorphic procedures, lemmas and functions, parametric types and datatypes, `cover`, top-level blocks, the remaining bit-vector conversions and map operations | Boogie type parameters, `assert {:strata_cover}` and similar markers |
+| 12 | Strings, regular expressions, sequences, sets | `{:builtin}` sorts and functions with the SMT-LIB names that Strata's SMT encoding uses |
+| 13 | Lambdas and function-typed values; the heap API | Lambdas lifted to functions with a defining axiom, marked. The heap API as the declarations that `--heap-api on` adds |
+| 14 | Evaluation | The census finds no exporter refusal except where Strata fails. Automizer's results on the corpus are the same as in step 8. Documents updated |
+
+After step 14, the order of `census.md` decides which constructs Ultimate should support first, now in the plugin.
 
 ## Verification, per step
 - **Lean:** `lake build strataToBoogie` and golden tests; Automizer on the emitted `.bpl`.

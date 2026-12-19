@@ -45,6 +45,11 @@ and loops are iterated (study §6). That is the meaning `PLAN.md` chose ("Decisi
 When a construct could produce either kind of wrong verdict, the exporter rejects it (exit 4, with a Strata range).
 It does not translate the construct approximately. The cost of this is coverage (§3, §6).
 
+**Since step 9, the plugin rejects, not the exporter.** By the design rule in `PLAN.md`, "Who supports what", the
+exporter exports everything Strata supports, and only the plugin rejects what Ultimate does not support. The principle
+above stays, but moves to the plugin. Steps 10 to 14 make that change; until then, the exporter rejects as described
+in this document.
+
 ### 1.3 How firm each part is
 
 Nothing here is a machine-checked proof. Each claim is tested, argued in writing, or measured on Strata's corpus:
@@ -99,7 +104,7 @@ verified with a test.
 
 "Corpus" is the number of programs that hit this construct *first*. It is counted over all 2865 corpus programs:
 full set + coverage set (eval, "First unsupported feature"). The exporter reports only the first unsupported
-construct in a program.
+construct in a program. Every construct it refuses, per program, is in `census.md` (step 9).
 
 | Construct | Reason | Evidence | Corpus |
 |---|---|---|---|

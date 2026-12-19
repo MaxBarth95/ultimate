@@ -119,7 +119,7 @@ Diagnostics go to stdout, one JSON object per line:
 | 1 | parse error (`syntax`) or type error (`type`) |
 | 2 | wrong command line |
 | 3 | internal error |
-| 4 | construct outside the supported subset (`unsupported`), with its range. This includes a program written for Strata's heap API: Strata's type checker rejects it without `--heap-api on` and names the hosted heap vocabulary (`Heap`, `Ref`, `Field`, ...) it uses; the exporter reports that as `unsupported: the heap API (...)`, with Strata's type error in the message |
+| 4 | construct outside the supported subset (`unsupported`), with its range. By the design rule in `docs/strata-frontend/PLAN.md`, "Who supports what", exit 4 is to be only for constructs that Strata cannot verify either; steps 10 to 14 move the other rejections into the plugin. `--all-unsupported <in.core.st>` lists every refused construct of a program instead of the first and writes nothing (`docs/strata-frontend/census.md`). This includes a program written for Strata's heap API: Strata's type checker rejects it without `--heap-api on` and names the hosted heap vocabulary (`Heap`, `Ref`, `Field`, ...) it uses; the exporter reports that as `unsupported: the heap API (...)`, with Strata's type error in the message |
 
 ### Debugging
 
