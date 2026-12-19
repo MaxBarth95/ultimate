@@ -1,0 +1,12 @@
+{
+  "lines": {
+    "1": {"endColumn":19,"endLine":4,"startColumn":1,"startLine":4},
+    "3": {"endColumn":19,"endLine":5,"startColumn":1,"startLine":5},
+    "4": {"endColumn":19,"endLine":5,"startColumn":1,"startLine":5},
+    "5": {"endColumn":19,"endLine":5,"startColumn":1,"startLine":5}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":5,"name":"P","variables":{}}
+  },
+  "globals": {}
+}

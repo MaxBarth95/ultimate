@@ -1,0 +1,24 @@
+{
+  "lines": {
+    "1": {"endColumn":32,"endLine":6,"startColumn":1,"startLine":6},
+    "3": {"endColumn":84,"endLine":7,"startColumn":1,"startLine":7},
+    "4": {"check":"postcondition py","endColumn":65,"endLine":7,"label":"py","startColumn":44,"startLine":7},
+    "5": {"endColumn":84,"endLine":7,"startColumn":1,"startLine":7},
+    "6": {"endColumn":81,"endLine":7,"startColumn":70,"startLine":7},
+    "7": {"endColumn":84,"endLine":7,"startColumn":1,"startLine":7},
+    "9": {"endColumn":79,"endLine":8,"startColumn":1,"startLine":8},
+    "10": {"endColumn":79,"endLine":8,"startColumn":1,"startLine":8},
+    "11": {"endColumn":34,"endLine":8,"startColumn":22,"startLine":8},
+    "12": {"endColumn":34,"endLine":8,"startColumn":22,"startLine":8},
+    "13": {"endColumn":55,"endLine":8,"startColumn":35,"startLine":8},
+    "14": {"check":"assertion r5","endColumn":76,"endLine":8,"label":"r5","startColumn":56,"startLine":8},
+    "15": {"endColumn":79,"endLine":8,"startColumn":1,"startLine":8}
+  },
+  "procedures": {
+    "Poly": {"kind":"procedure","line":7,"name":"Poly","variables":{"x":{"kind":"in","line":7,"name":"x"},"y":{"kind":"out","line":7,"name":"y"}}},
+    "Caller": {"kind":"procedure","line":8,"name":"Caller","variables":{"r":{"kind":"local","line":8,"name":"r"}}}
+  },
+  "globals": {
+    "id": {"kind":"function","line":6,"name":"id"}
+  }
+}

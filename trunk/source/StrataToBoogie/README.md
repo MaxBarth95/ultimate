@@ -134,7 +134,9 @@ mode checks every procedure with a body, with its `requires` assumed.
 - **Procedures.** A procedure with a body, structured or `cfg`, becomes a Boogie procedure with that body. A bodyless
   one is a contract-only declaration. An `opaque` procedure `P` with a body becomes two procedures: a contract-only
   `P`, which callers use, and `P$body` with the same contract and the body, which nothing calls and Ultimate verifies
-  on its own. Polymorphic procedures are rejected.
+  on its own. A polymorphic procedure keeps its type parameters, `procedure P<a>(x: a)` (step 11), which the plugin
+  rejects. A top-level block command, a procedure without a name in Strata, becomes `procedure {:strata_block}
+  $block1()` and is verified like any procedure (`TopLevelBlock`).
 - **Parameters.** `out y` becomes a `returns` parameter. `inout g` becomes an input `g$in` and an output `g`, and the
   body starts with `g := g$in`. `old g` becomes `g$in` everywhere (contract, body, loop invariants, call arguments).
   In `requires`, `g` also becomes `g$in`. Strata types `old` only on `inout` parameters and outside `requires`; the
@@ -181,12 +183,14 @@ mode checks every procedure with a body, with its `requires` assumed.
   `loopInvariant` annotations of a block that the entry does not reach are dropped first: no execution checks or
   assumes them (`CfgDeadInvariant`). On a reachable block, an annotation that is not an expression
   (`@[loopInvariant = "y >= 0"]`) is an error with Strata's message (exit 1).
-- **Rejected (exit 4).** Polymorphic procedures and lemmas, types and datatypes with parameters; quantifiers over
-  datatypes that need a witness to be proved or to be refuted (step 6 and step 8, below); applications of `rec`
-  functions to arguments that are not ground, and ground applications whose value Strata's evaluator does not
-  reach (step 8, below); axioms after a procedure or lemma (also after a check that Strata generates, see below);
-  `cover` (study S7); lambdas and function-typed values; strings, regular expressions, sequences, sets and the heap
-  API; `bvN.toInt` and `as_bvN`. A top-level block command is rejected as well.
+- **Rejected (exit 4).** Lambdas and function-typed values; strings, regular expressions, sequences, sets and the heap
+  API (steps 12 and 13 remove these).
+- **Written, and rejected by the plugin** (`StrataSupportChecker`, steps 10 and 11): polymorphic procedures, lemmas
+  and functions, types and datatypes with parameters, as Boogie type parameters; `cover`, as
+  `assume {:strata_cover "l", b} true;`; quantifiers over datatypes that need a witness (step 6 and step 8, below);
+  applications of `rec` functions to arguments that are not ground, and ground applications whose value Strata's
+  evaluator does not reach (step 8, below); axioms after a procedure or lemma (also after a check that Strata
+  generates, see below).
 
 ### Step 4: functions, arithmetic, maps, quantifiers
 
@@ -199,9 +203,10 @@ rest of the program:
   lemma (`f_body_calls_…`), which becomes a lemma procedure.
 - `termCheck` adds the termination lemmas of each `rec` function (`f_terminates_0`, …), before the `rec` block. They
   become lemma procedures (see [Step 8](#step-8-rec-functions)).
-- `monomorphizeFunctions` copies each polymorphic function for the types it is used at (`$__mono#id#int`). A
-  polymorphic function that still has a polymorphic lemma afterwards (a `rec` one, or one with partial operators in
-  its body) is rejected.
+- `monomorphizeFunctions` copies each polymorphic function for the types it is used at (`$__mono#id#int`). It
+  requires monomorphic procedures and lemmas, so it is skipped for a program with a polymorphic procedure or lemma
+  (also a lemma that Strata generates for a polymorphic `rec` function, or one with partial operators in its body),
+  and the program is exported with its type parameters (step 11). It is skipped too when it fails.
 - A `cfg` block's `@[loopInvariant]` is turned into an `assert` before `precondElim`, which refuses them.
 
 Strata's lemmas count for the axiom scope rule: an axiom after a function with a generated lemma is rejected.
@@ -240,7 +245,11 @@ The `safe` forms map to the plain operator (their checks are `assert`s). `sMod` 
 is what Strata's SMT encoding uses (study E4). `bvN.concat` becomes `++`. `bvN.extract_hi_lo` becomes `e[hi+1:lo]`:
 Boogie's upper bound is exclusive, Strata's inclusive (study s44). The overflow predicates (`bv8.sAddOverflow`, …)
 become helper functions with a body written with these builtins (`$bvSAddOverflow8`, …). `bvN.toUInt` becomes
-`{:builtin "bv2nat"} $bv2natN`. `bvN.toInt` and `as_bvN` are rejected.
+`{:builtin "bv2nat"} $bv2natN`. `bvN.toInt`, the signed value, is a helper with a body over it,
+`$sbv2intN(x) = if x[N:N-1] == 1bv1 then $bv2natN(x) - 2^N else $bv2natN(x)`. `as_bvN` is an uninterpreted
+`$int2bvN` with the axiom `$bv2natN($int2bvN(x)) == x % 2^N`, which defines it since `bv2nat` is injective; Ultimate's
+SMT layer has no `int2bv` (step 11, `BvConversions`; the axiom is quantified, and in larger programs Ultimate can
+time out).
 
 **Maps.** `Map K V` becomes `[K]V`, `select` `m[k]`, `update` `m[k := v]`, and `n[k] := v` `n := n[k := v]`.
 `const(v)` becomes a function with Ultimate's `{:const_array}` attribute, one per map type:
@@ -287,8 +296,10 @@ the height of a value, counting the fields of the block's own types; only a bloc
 say no more about it than Strata's rank axioms say about its `D..adtRank` (`>= 0`; greater than each such field; at
 least 1 for a constructor with such a field), so that it can stand for `D..adtRank` in termination lemmas (step 8);
 hence `List$size(Nil) >= 0`, not `== 0`. A mutual
-block declares all its types first. Datatypes with type parameters are rejected: Strata's `monomorphizeFunctions`
-copies functions only.
+block declares all its types first. A datatype with type parameters (step 11) becomes `type {:strata_datatype} Pair
+a;` with polymorphic functions, `function {:strata_constructor} MkPair<a>(fst: a, snd: a): Pair a`, and its nullary
+constructors are functions too (`Nil<a>(): List a`, applied as `Nil()`). It gets no facts, and the plugin rejects it:
+Strata's `monomorphizeFunctions` copies functions only.
 
 **No quantified axioms.** The obvious axiomatisation (`forall h, t :: head(Cons(h, t)) == h`, exhaustiveness for
 every value) makes the constructors injective, so it has no finite model, and z3 cannot answer a satisfiable query
@@ -580,14 +591,16 @@ supports the construct.
 | `RecMutual` (`even`/`odd`) | `.bpl` | SAFE | 7/7 pass |
 | `RecDatatype` (list-valued `app`, `rev`, `len` on constructor terms) | `.bpl` | SAFE | 6/6 pass |
 | `CfgDeadInvariant` (string `loopInvariant` on a block the entry does not reach) | `.bpl` | SAFE | 1/1 pass (`--vcgen symexec`) |
-| `RejectTypeParams`, `RejectCover`, `RejectPolyProc` (study s07), `RejectDatatypeParams` | exit 4 | | |
+| `PluginTypeParams`, `PluginCover`, `PluginPolyProc` (study s07), `PluginDatatypeParams`, `PluginPolyLemma` | `.bpl`; the plugin rejects it | | |
+| `TopLevelBlock` (a top-level block command and a procedure) | `.bpl` | UNSAFE (`wrong`) | |
+| `BvConversions` (`bv8.toInt`, `as_bv8`) | `.bpl` | times out (the quantified `as_bv8` axiom); `neg` alone and `wrap` alone are SAFE, and so are the regressions `bv_signed` and `bv_from_int` | |
 | `PluginDatatypeExists` (was regression `dt_exists_fresh`), `PluginDatatypeExistsMentioned` (was `dt_exists`), `PluginDatatypeNotForall`, `PluginDatatypeExistsEnsures`, `PluginDatatypeExistsInvariant`, `PluginDatatypeQuantInFunction` | `.bpl`; the plugin rejects it (regression `unsupported_*`) | | |
 | `PluginDatatypeAssumeVacuous` (was regression `dt_assume_vacuous`), `PluginDatatypeForallAxiom`, `PluginDatatypeForallRequires`, `PluginDatatypeNotExistsFreeRequires`, `PluginDatatypeForallBodylessEnsures` (universal force in an assumption) | `.bpl`; the plugin rejects it | | |
 | `PluginRecSymbolic`, `PluginRecSymbolicFunction` (application to a variable, in a procedure and in a function body), `PluginRecNoParams` | `.bpl`; the plugin rejects it | | |
 | `PluginRecFuel` (`fib(40)`: more than 1,000,000 evaluation steps), `PluginRecStuck` (evaluation stops at an uninterpreted function): `{:strata_rec_no_value}` | `.bpl`; the plugin rejects it | | |
 | `RejectHeapApi` (`Field`, without `--heap-api on`) | exit 4 | | |
 | `RejectCfgStringInvariant` (string `loopInvariant` on a reachable block) | exit 1 | | |
-| `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda`, `RejectBvToInt`, `RejectAsBv` | exit 4 | | |
+| `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda` | exit 4 | | |
 | `PluginAxiomAfterCheck` (axiom after a generated well-formedness lemma) | `.bpl`; the plugin rejects it | | |
 | `PluginAxiomAfterProc`, `PluginDistinctAfterProc`, `PluginAxiomAfterLemma` (study s30a-s30c) | `.bpl`; the plugin rejects it | | |
 | `RejectOldInParam`, `RejectOldOutParam`, `RejectOldLocal`, `RejectOldRequires` (study s35b-s35e) | exit 1 | | |

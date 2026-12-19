@@ -1,0 +1,23 @@
+{
+  "lines": {
+    "1": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":6},
+    "2": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":6},
+    "3": {"endColumn":20,"endLine":7,"startColumn":3,"startLine":7},
+    "4": {"endColumn":20,"endLine":8,"startColumn":3,"startLine":8},
+    "5": {"endColumn":20,"endLine":7,"startColumn":3,"startLine":7},
+    "6": {"endColumn":20,"endLine":8,"startColumn":3,"startLine":8},
+    "7": {"check":"assertion sum","endColumn":36,"endLine":9,"label":"sum","startColumn":3,"startLine":9},
+    "8": {"check":"assertion wrong","endColumn":26,"endLine":10,"label":"wrong","startColumn":3,"startLine":10},
+    "9": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":6},
+    "11": {"endColumn":25,"endLine":15,"startColumn":1,"startLine":13},
+    "12": {"check":"postcondition pos","endColumn":42,"endLine":14,"label":"pos","startColumn":8,"startLine":14},
+    "13": {"endColumn":25,"endLine":15,"startColumn":1,"startLine":13},
+    "14": {"endColumn":22,"endLine":15,"startColumn":3,"startLine":15},
+    "15": {"endColumn":25,"endLine":15,"startColumn":1,"startLine":13}
+  },
+  "procedures": {
+    "$block1": {"kind":"block","line":6,"name":"top-level block","variables":{"c":{"kind":"local","line":7,"name":"c"},"y":{"kind":"local","line":8,"name":"y"}}},
+    "P": {"kind":"procedure","line":13,"name":"P","variables":{"r":{"kind":"out","line":13,"name":"r"},"x":{"kind":"in","line":13,"name":"x"}}}
+  },
+  "globals": {}
+}

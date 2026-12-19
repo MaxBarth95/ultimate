@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: `as_bv8` (conversion from `int`): no conversion known to work in Ultimate","range":{"endColumn":29,"endLine":5,"startColumn":20,"startLine":5},"severity":"error"}

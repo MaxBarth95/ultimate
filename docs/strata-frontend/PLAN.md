@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-10 done; steps 11-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
+Status: **steps 0-11 done; steps 12-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 ## Context
 
@@ -437,14 +437,44 @@ without a defining axiom, and document the limitations and the design choices be
   - Golden tests: 67 of 67 pass. Regression suite: 216 tests (108 files, two settings), 214 pass. The 2 failures were a
     wrong line in one test's expected message, since fixed; that file passes on its own under both settings.
 
-### Steps 11-14: the exporter exports everything Strata supports (planned)
+### Step 11: what Boogie can express (done)
+- **Exporter:**
+  - **Polymorphism:** type parameters are written as Boogie's: `type T a;`, `function f<a>(x: a): a`,
+    `procedure P<a>(x: a)`, `procedure lemma$L<a>()`, and on the quantifier that binds a type variable nothing else
+    binds. A datatype with type parameters gets polymorphic functions; its nullary constructors are functions
+    (`Nil<a>()`), and it gets no facts.
+  - **No refusal for polymorphism.** `monomorphizeFunctions` needs monomorphic procedures and lemmas. A program with
+    a polymorphic procedure or lemma (also one that Strata generates) is not monomorphized, and neither is one whose
+    monomorphization fails; the export keeps the type parameters.
+  - **`cover`:** `assume {:strata_cover "l", b} true;`, which changes nothing if read as Boogie.
+  - **Top-level block commands:** `procedure {:strata_block} $block1()`, a procedure like any other.
+  - **`bvN.toInt`:** a helper with a body over `bv2nat`.
+  - **`as_bvN`:** an uninterpreted function with the axiom
+    `$bv2natN($int2bvN(x)) == x % 2^N`. Ultimate's SMT layer does not know SMT-LIB's `int2bv` (tested: "Unknown
+    function symbol int2bv").
+- **Plugin:** `StrataSupportChecker` rejects type parameters (once per Strata range, so a datatype gives one
+  rejection, not one per function) and `cover`.
+- **Corpus:**
+  - The 1740 programs that step 10 exported give byte-identical `.bpl` and source maps.
+  - 272 more programs export.
+  - The plugin rejects 268 of these 272 and accepts 4:
+    - three with top-level blocks: two have no specification, and the third verifies;
+    - one with bit-vector conversions, where Ultimate times out building the control-flow graph (the `as_bv8` axiom).
+- **Tests:**
+  - Golden tests: `RejectCover`, `RejectTypeParams`, `RejectDatatypeParams` and `RejectPolyProc` became `Plugin*`;
+    `PluginPolyLemma`, `TopLevelBlock` and `BvConversions` are new; `RejectBvToInt` and `RejectAsBv` are gone.
+    68 of 68 pass.
+  - Regression suite: five new `unsupported_*` files; new `top_level_block` (UNSAFE), `bv_signed` and `bv_from_int`
+    (SAFE). 232 runs (116 files, two settings), 0 failures.
+
+### Steps 12-14: the exporter exports everything Strata supports (planned)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,
 and the plugin rejects it with the message and Strata range the exporter used before.
 
 | Step | Constructs | How the exporter writes them |
 |---|---|---|
 | 10 | Mechanism. The guards that only exist for Ultimate's sake: axiom or `distinct` after the first procedure, datatype quantifiers that need a witness, `rec` applications that are not ground or whose value is not computed | The plugin gets a support checker over the Boogie AST. The exporter writes scoped axioms with their scope marked, and the faithful `rec` and datatype definitions as marked axioms next to the facts. The witness and ground rules move into the checker |
-| 11 | What Boogie can express: polymorphic procedures, lemmas and functions, parametric types and datatypes, `cover`, top-level blocks, the remaining bit-vector conversions and map operations | Boogie type parameters, `assert {:strata_cover}` and similar markers |
+| 11 (done) | What Boogie can express: polymorphic procedures, lemmas and functions, parametric types and datatypes, `cover`, top-level blocks, the remaining bit-vector conversions | Boogie type parameters, `assume {:strata_cover "l", b} true`, `{:strata_block}` |
 | 12 | Strings, regular expressions, sequences, sets | `{:builtin}` sorts and functions with the SMT-LIB names that Strata's SMT encoding uses |
 | 13 | Lambdas and function-typed values; the heap API | Lambdas lifted to functions with a defining axiom, marked. The heap API as the declarations that `--heap-api on` adds |
 | 14 | Evaluation | The census finds no exporter refusal except where Strata fails. Automizer's results on the corpus are the same as in step 8. Documents updated |

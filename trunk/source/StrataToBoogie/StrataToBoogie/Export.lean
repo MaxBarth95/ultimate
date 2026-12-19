@@ -264,6 +264,11 @@ structure St where
   /-- Set while a `rec` function's defining axiom is printed: its applications get no value
       facts there (`groundFact`), as before the definition was exported. -/
   inRecDef : Bool := false
+  /-- The type variables bound where the exporter is: the type parameters of the declaration
+      being written, and those of the enclosing quantifiers (`printExpr`). -/
+  tyScope : List String := []
+  /-- The number of top-level block commands written so far (`emitProc`). -/
+  blocks : Nat := 0
   found : Array (String × Option Range) := #[]
 
 abbrev M := StateT St (Except Err)
@@ -492,6 +497,24 @@ def bv2natHelper (n : Nat) : M String := do
   requireHelper name s!"function \{:builtin \"bv2nat\"} {name}($x: bv{n}): int;"
   return name
 
+/-- `bvN.toInt`, the signed value, from the unsigned one. -/
+def sbv2intHelper (n : Nat) : M String := do
+  let u ← bv2natHelper n
+  let name := s!"$sbv2int{n}"
+  requireHelper name (s!"function {name}($x: bv{n}): int " ++
+    s!"\{ if $x[{n}:{n - 1}] == 1bv1 then {u}($x) - {2 ^ n} else {u}($x) }")
+  return name
+
+/-- `as_bvN`, the bit vector of an `int` modulo `2^N` (SMT-LIB `int2bv`): the function and the
+    axiom that says which bit vector it is. `$bv2natN` is injective, so this defines it. -/
+def int2bvHelper (n : Nat) : M String := do
+  let u ← bv2natHelper n
+  let name := s!"$int2bv{n}"
+  requireHelper name s!"function {name}($x: int): bv{n};"
+  requireHelper s!"{name}$def"
+    s!"axiom (forall $x: int :: \{ {name}($x) } {u}({name}($x)) == $x % {2 ^ n});"
+  return name
+
 /-! ## Types and expressions -/
 
 partial def substTy (s : List (String × LMonoTy)) (t : LMonoTy) : LMonoTy :=
@@ -499,6 +522,17 @@ partial def substTy (s : List (String × LMonoTy)) (t : LMonoTy) : LMonoTy :=
   | .ftvar a => (s.lookup a).getD t
   | .tcons n args => .tcons n (args.map (substTy s))
   | .bitvec n => .bitvec n
+
+/-- The type variables of `t`, in order, with repetitions. -/
+partial def ftvarsOf (t : LMonoTy) : List String :=
+  match t with
+  | .ftvar a => [a]
+  | .tcons _ args => args.flatMap ftvarsOf
+  | .bitvec _ => []
+
+/-- `<a, b>` for the type parameters `[a, b]`, nothing for none. -/
+def typeArgsString (tvs : List String) : String :=
+  if tvs.isEmpty then "" else s!"<{", ".intercalate (tvs.map escapeIdent)}>"
 
 def bvWidths : List (String × Nat) :=
   [("W1", 1), ("W8", 8), ("W16", 16), ("W32", 32), ("W64", 64), ("W128", 128)]
@@ -517,7 +551,14 @@ partial def printTy (t : LMonoTy) (r : Option Range) : M String := do
   | .tcons n args =>
     if let some (ps, rhs) := (← get).synonyms[n]? then
       if ps.length == args.length then return ← printTy (substTy (ps.zip args) rhs) r
-    if args.isEmpty && (← get).types.contains n then return escapeIdent n
+    if (← get).types.contains n then
+      -- `T a (U int)`: Boogie applies a type constructor to its arguments without parentheses,
+      -- and needs them around an argument that is itself an application or a map type.
+      let mut s := escapeIdent n
+      for a in args do
+        let aS ← printTy a r
+        s := s ++ " " ++ (if aS.any (· == ' ') then s!"({aS})" else aS)
+      return s
     let why := match n with
       | "Sequence" => " (sequences are not supported)"
       | "Set" => " (sets are not supported)"
@@ -527,7 +568,9 @@ partial def printTy (t : LMonoTy) (r : Option Range) : M String := do
       | _ => if n.endsWith "string" || n.endsWith "String" then " (strings are not supported)"
              else if args.isEmpty then "" else " (types with parameters are not supported)"
     unsupported s!"type `{Std.format t}`{why}" r
-  | .ftvar a => unsupported s!"type variable `{a}`" r
+  -- A type variable: a type parameter of the declaration, or bound by a quantifier. Ultimate does
+  -- not support them (`StrataSupportChecker`); Boogie does.
+  | .ftvar a => return escapeIdent a
 
 def unOps : List (String × String) := [("Int.Neg", "-"), ("Real.Neg", "-"), ("Bool.Not", "!")]
 
@@ -763,6 +806,12 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
   | .quant _ k name ty tr body =>
     let some ty := ty | unsupported "quantifier without a type annotation" r
     let tyS ← printTy ty r
+    -- Type variables that no enclosing declaration or quantifier binds: this quantifier binds
+    -- them, in Boogie's syntax `(forall<a> x: a :: ...)`.
+    let scope := (← get).tyScope
+    let newTvs := (ftvarsOf ty).eraseDups.filter (!scope.contains ·)
+    let tvS := if newTvs.isEmpty then "" else s!"<{", ".intercalate (newTvs.map escapeIdent)}>"
+    modify fun st => { st with tyScope := newTvs ++ st.tyScope }
     let base := if name.isEmpty then "" else escapeIdent name
     let n := s!"{base}$q{bvs.length}"
     let kw := match k with | .all => "forall" | .exist => "exists"
@@ -780,7 +829,8 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
       | none, _ => bodyS
       | some g, .all => s!"({g} ==> {bodyS})"
       | some g, .exist => s!"({g} && {bodyS})"
-    return s!"({kw} {n}: {tyS} :: {trs}{bodyS})"
+    modify fun st => { st with tyScope := scope }
+    return s!"({kw}{tvS} {n}: {tyS} :: {trs}{bodyS})"
   | .abs .. => unsupported "lambda expression" r
   | .op _ o oty =>
     let s ← printApp bvs o.name oty [] r
@@ -841,9 +891,9 @@ partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
     let _ := n
     return s!"({a} ++ {b})"
   | .bv ⟨n, .ToUInt⟩, [_] => return call (← bv2natHelper n)
-  | .bv ⟨n, .ToInt⟩, _ =>
-    unsupported (s!"`bv{n}.toInt` (signed conversion to `int`): no conversion known to work " ++
-      "in Ultimate besides `bv2nat`") r
+  | .bv ⟨n, .ToInt⟩, [_] =>
+    if n == 0 then unsupported "type `bv0`" r
+    return call (← sbv2intHelper n)
   | .bv ⟨n, k⟩, _ =>
     match bvSmtOp k with
     | some (op, arity, pred) =>
@@ -858,8 +908,9 @@ partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
     let ident := !a.front.isDigit && a.all (fun c => c.isAlphanum || c == '$' || c == '_')
     let a := if ident || stripParens a != a then a else s!"({a})"
     return s!"{a}[{hi + 1}:{lo}]"
-  | .intToBv n, _ =>
-    unsupported s!"`as_bv{n}` (conversion from `int`): no conversion known to work in Ultimate" r
+  | .intToBv n, [_] =>
+    if n == 0 then unsupported "type `bv0`" r
+    return call (← int2bvHelper n)
   | .map .Select, [m, k] => return s!"{m}[{stripParens k}]"
   | .map .Update, [m, k, v] => return s!"{m}[{stripParens k} := {stripParens v}]"
   | .map .Const, [v] =>
@@ -1044,7 +1095,6 @@ def emitCall (pname : String) (args : List (CallArg Core.Expression))
     (md : MetaData Core.Expression) : M Unit := do
   let r ← mdRange md
   let some ci := (← get).procs[pname]? | unsupported s!"call of unknown procedure `{pname}`" r
-  if ci.polymorphic then unsupported s!"call of polymorphic procedure `{pname}`" r
   let ((ins, outs, frees), fs) ← withFacts do
     let mut ins : Array String := #[]
     let mut outs : Array String := #[]
@@ -1106,7 +1156,13 @@ def emitCmd (c : Core.Command) : M Unit := do
     let (s, fs) ← withFacts (printTop b r)
     emitFacts fs r
     emit s!"assume {s};" r
-  | .cmd (.event .cover _ _ md) => unsupported "`cover`" (← mdRange md)
+  -- `cover [l]: b` asks whether some execution reaches it with `b` true. Boogie has no such
+  -- statement: it is an `assume true` that changes nothing, marked `{:strata_cover "l", b}`.
+  -- Ultimate does not support it (`StrataSupportChecker`).
+  | .cmd (.event .cover lbl b md) =>
+    let r ← mdRange md
+    let (s, _) ← withFacts (printTop b r)
+    emit s!"assume \{:strata_cover {attrString lbl}, {s}} true;" r (some lbl)
 
 /-- Whether `ss` contains `exit lbl` that leaves the block labelled `lbl`
     enclosing `ss` (not a nested block with the same label). -/
@@ -1316,11 +1372,14 @@ def recordProc (bname name kind : String) (r : Option Range) : M Unit :=
 def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   let r ← mdRange md
   let name := p.header.name.name
-  if name.isEmpty then unsupported "top-level block command" r
-  if !p.header.typeArgs.isEmpty then unsupported "polymorphic procedure" r
+  -- A top-level block command is a procedure without a name, parameters or contract
+  -- (`translateBlockCommand`), and Strata verifies it as one. It becomes `$block1`, ... .
+  let isBlock := name.isEmpty
+  let tvs := p.header.typeArgs
   let ins := p.header.inputs.toList
   let outs := p.header.outputs.toList
   resetProcState
+  modify fun st => { st with tyScope := tvs }
   -- Parameters. `out y` is an output `y`; `inout x` is an input `x$in` and an output `x`.
   let mut outParams : Array String := #[]
   let mut outEnv : List (String × String) := []
@@ -1350,13 +1409,22 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
     inParams := inParams.push s!"{b}: {tyS}"
     reqEnv := reqEnv ++ [(x.name, b), (Core.CoreIdent.oldStr ++ x.name, b)]
   bodyEnv := bodyEnv ++ outEnv
-  let bname := escapeIdent name
-  let sig := s!"({", ".intercalate inParams.toList})" ++
+  let bname ← if isBlock then do
+      modify fun st => { st with blocks := st.blocks + 1 }
+      pure s!"$block{(← get).blocks}"
+    else pure (escapeIdent name)
+  let kind := if isBlock then "block" else "procedure"
+  -- `{:strata_block}`: a top-level block command.
+  let battr := if isBlock then "{:strata_block} " else ""
+  -- Type parameters: `procedure P<a>(x: a)`. Ultimate does not support them
+  -- (`StrataSupportChecker`).
+  let sig := typeArgsString tvs ++ s!"({", ".intercalate inParams.toList})" ++
     (if outParams.isEmpty then "" else s!" returns ({", ".intercalate outParams.toList})")
   if p.body.isAbstract then
     emit s!"procedure {bname}{sig};" r
     emitContract p reqEnv bodyEnv r
     recordProc bname name "procedure" r
+    modify fun st => { st with tyScope := [] }
     return
   let isOpaque := p.body.isOpaqueWithBody
   if isOpaque then
@@ -1367,7 +1435,7 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
     blankLine
     emit s!"procedure {bname}$body{sig}" r
   else
-    emit s!"procedure {bname}{sig}" r
+    emit s!"procedure {battr}{bname}{sig}" r
   emitContract p reqEnv bodyEnv r
   -- Body: generate it first, then put the hoisted locals in front of it.
   let saved := (← get).out
@@ -1385,7 +1453,8 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   modify fun st => { st with out := st.out ++ decls ++ bodyLines }
   emit "}" r
   if isOpaque then recordProc s!"{bname}$body" name "opaqueBody" r
-  else recordProc bname name "procedure" r
+  else recordProc bname (if isBlock then "top-level block" else name) kind r
+  modify fun st => { st with tyScope := [] }
 
 
 /-- Whether a lemma is a check that Strata generates: a termination or well-formedness lemma. -/
@@ -1394,8 +1463,8 @@ def isGeneratedLemma (md : MetaData Core.Expression) : Bool :=
 
 /-- A lemma `L` becomes a procedure `lemma$L` that asserts it. It is never assumed elsewhere. -/
 def emitLemma (l : Core.Lemma) (md : MetaData Core.Expression) (r : Option Range) : M Unit := do
-  if !l.typeArgs.isEmpty then unsupported "polymorphic lemma" r
   resetProcState
+  modify fun st => { st with tyScope := l.typeArgs }
   let er ← exprRange l.e r
   let (e, fs) ← withFacts (printTop l.e er)
   let bname := s!"lemma${escapeIdent l.name}"
@@ -1408,19 +1477,19 @@ def emitLemma (l : Core.Lemma) (md : MetaData Core.Expression) (r : Option Range
   -- rank functions the plugin may drop (`StrataSupportChecker`).
   let attrs := (if isGeneratedLemma md then "{:strata_generated} " else "") ++
     (if md.isGeneratedBy "termCheck" then "{:strata_termination} " else "")
-  emit s!"procedure {attrs}{bname}()" r
+  emit s!"procedure {attrs}{bname}{typeArgsString l.typeArgs}()" r
   emit "{" r
   if let some f := factConj fs then emit s!"  assume {f};" er (generated := some "datatypeFacts")
   emit s!"  assert {labelAttr l.name}{e};" er (some l.name) (some chk)
   emit "}" r
   recordProc bname l.name "lemma" r
+  modify fun st => { st with tyScope := [] }
 
 
 /-- Checks every function declaration needs. After precondition elimination no function has
-    `requires`; after monomorphization none has type parameters. -/
+    `requires`. Type parameters remain when the program is not monomorphized (`runPasses`). -/
 def checkFunc (f : Core.Function) (r : Option Range) : M Unit := do
   let name := f.name.name
-  if !f.typeArgs.isEmpty then unsupported "polymorphic function" r
   if !f.preconditions.isEmpty then
     internal s!"function `{name}` still has `requires` after precondition elimination"
   if f.isConstr || !f.axioms.isEmpty then unsupported s!"function `{name}`" r
@@ -1445,10 +1514,15 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
   let name := f.name.name
   checkFunc f r
   if f.isRecursive || f.measure.isSome then unsupported s!"function `{name}`" r
+  modify fun st => { st with tyScope := f.typeArgs }
   let outTy ← printTy f.output r
   let b := escapeIdent name
-  recordGlobal b name (if f.inputs.isEmpty then "constant" else "function") r
-  if f.inputs.isEmpty then
+  let tas := typeArgsString f.typeArgs
+  -- A polymorphic function without parameters cannot be a Boogie constant: it is a function
+  -- `f<a>(): a`, applied as `f()`.
+  let asConst := f.inputs.isEmpty && f.typeArgs.isEmpty
+  recordGlobal b name (if asConst then "constant" else "function") r
+  if asConst then
     emit s!"const {b}: {outTy};" r
     match f.body with
     | some v =>
@@ -1463,15 +1537,16 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
     let ps ← funcParams f r
     match f.body with
     | none =>
-      emit s!"function {b}({paramList ps}): {outTy};" r
+      emit s!"function {b}{tas}({paramList ps}): {outTy};" r
       modify fun st => { st with uninterp := st.uninterp.insert name }
     | some body =>
       let br ← exprRange body r
       -- The facts of the body's terms are assumed where the function is applied (`printApp`).
       let (bs, _) ← withFacts (withEnv (ps.map fun (x, px, _) => (x, px)) (printTop body br))
-      emit s!"function {b}({paramList ps}): {outTy} \{ {bs} }" r
+      emit s!"function {b}{tas}({paramList ps}): {outTy} \{ {bs} }" r
       modify fun st => { st with bodies := st.bodies.insert name (ps.map (·.1), body) }
     modify fun st => { st with funcs := st.funcs.insert name (b, f.inputs.length) }
+  modify fun st => { st with tyScope := [] }
 
 /-- A block of `rec` functions (also mutual). Each function is declared without a Boogie body,
     which Ultimate would expand without end, and marked `{:strata_rec}` (`{:strata_rec
@@ -1487,11 +1562,12 @@ def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
   for f in funcs do checkFunc f r
   let mut defs : Array (String × List (String × String × String) × Core.Function) := #[]
   for f in funcs do
+    modify fun st => { st with tyScope := f.typeArgs }
     let ps ← funcParams f r
     let b := escapeIdent f.name.name
     let attr := if Strata.DL.Util.FuncAttr.hasUnverified f.attr then "{:strata_rec \"unverified\"}"
       else "{:strata_rec}"
-    emit s!"function {attr} {b}({paramList ps}): {← printTy f.output r};" r
+    emit s!"function {attr} {b}{typeArgsString f.typeArgs}({paramList ps}): {← printTy f.output r};" r
     recordGlobal b f.name.name "function" r
     modify fun st => { st with funcs := st.funcs.insert f.name.name (b, f.inputs.length),
                                recs := st.recs.insert f.name.name }
@@ -1499,14 +1575,16 @@ def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
   for (b, ps, f) in defs do
     let some body := f.body | continue
     let br ← exprRange body r
-    modify fun st => { st with inRecDef := true }
+    -- The definition of a polymorphic function quantifies over its type parameters too.
+    modify fun st => { st with inRecDef := true, tyScope := f.typeArgs }
     let (bs, _) ← withFacts (withEnv (ps.map fun (x, px, _) => (x, px)) (printTop body br))
-    modify fun st => { st with inRecDef := false }
+    modify fun st => { st with inRecDef := false, tyScope := [] }
     let app := s!"{b}({", ".intercalate (ps.map (·.2.1))})"
     if ps.isEmpty then
       emit s!"axiom \{:strata_rec_def {attrString b}} {app} == {bs};" br
     else
-      emit s!"axiom \{:strata_rec_def {attrString b}} (forall {paramList ps} :: {app} == {bs});" br
+      emit (s!"axiom \{:strata_rec_def {attrString b}} " ++
+        s!"(forall{typeArgsString f.typeArgs} {paramList ps} :: {app} == {bs});") br
 
 /-- A block of (mutually recursive) datatypes. For `datatype List { Nil(), Cons(head : int,
     tail : List) }`:
@@ -1538,13 +1616,16 @@ def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
     being functions with a body, because Ultimate expands those, and the expanded statements would
     no longer be hidden in counterexamples. -/
 def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit := do
-  for d in block do
-    if !d.typeArgs.isEmpty then unsupported s!"datatype `{d.name}` with type parameters" r
+  -- A datatype with type parameters, `List a`, has a type constructor with parameters and
+  -- polymorphic functions: `function Cons<a>(hd: a, tl: List a): List a`, and its nullary
+  -- constructors are functions too, `Nil<a>(): List a`, applied as `Nil()`. It gets no facts, and
+  -- Ultimate does not support it (`StrataSupportChecker`).
   -- The markers say what the declarations stand for: `{:strata_datatype}` on the type,
   -- `{:strata_constructor}`, `{:strata_tester}`, `{:strata_selector}` on its functions,
   -- `{:strata_rank}` on the size function, which stands for Strata's `adtRank`.
   for d in block do
-    emit s!"type \{:strata_datatype} {escapeIdent d.name};" r
+    let ps := String.join (d.typeArgs.map (" " ++ escapeIdent ·))
+    emit s!"type \{:strata_datatype} {escapeIdent d.name}{ps};" r
     modify fun st => { st with types := st.types.insert d.name }
   -- A field of one of the block's types makes the block recursive; its values then get a size.
   let inBlock (ty : LMonoTy) : Option String := match ty with
@@ -1566,10 +1647,15 @@ def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit :=
       if fin && !finiteTys.contains d.name then finiteTys := d.name :: finiteTys
   for d in block do
     let bd := escapeIdent d.name
+    -- The type parameters, as type arguments of the functions, and the type of the values.
+    let poly := !d.typeArgs.isEmpty
+    let tas := typeArgsString d.typeArgs
+    modify fun st => { st with tyScope := d.typeArgs }
+    let bty ← printTy (.tcons d.name (d.typeArgs.map LMonoTy.ftvar)) r
     let tag := s!"{bd}$tag"
-    if d.constrs.length > 1 then emit s!"function {tag}($x: {bd}): int;" r
+    if d.constrs.length > 1 then emit s!"function {tag}{tas}($x: {bty}): int;" r
     let size := if recursive then some s!"{bd}$size" else none
-    if let some sz := size then emit s!"function \{:strata_rank} {sz}($x: {bd}): int;" r
+    if let some sz := size then emit s!"function \{:strata_rank} {sz}{tas}($x: {bty}): int;" r
     let isFinite := finiteTys.contains d.name
     let ctors : List CtorInfo := d.constrs.map fun c =>
       { bname := escapeIdent c.name.name, tester := escapeIdent c.testerName,
@@ -1581,12 +1667,13 @@ def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit :=
           | _ => none }
     let info : DtInfo :=
       { name := d.name, bname := bd, tag, size, hasFiniteValues := isFinite, ctors }
-    modify fun st => { st with datatypes := st.datatypes.insert d.name info }
+    -- The facts are about values of a datatype without parameters only.
+    if !poly then modify fun st => { st with datatypes := st.datatypes.insert d.name info }
     for (c, i) in d.constrs.zipIdx do
       let bc := escapeIdent c.name.name
       recordGlobal bc c.name.name "constructor" r
-      modify fun st => { st with ctors := st.ctors.insert c.name.name (info, i) }
-      if c.args.isEmpty then
+      if !poly then modify fun st => { st with ctors := st.ctors.insert c.name.name (info, i) }
+      if c.args.isEmpty && !poly then
         emit s!"const \{:strata_constructor} {bc}: {bd};" r
         modify fun st => { st with consts := st.consts.insert c.name.name bc,
                                    globalVars := st.globalVars.insert bc }
@@ -1595,12 +1682,12 @@ def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit :=
         let ps ← c.args.mapM fun (x, ty) => do
           let px := escapeIdent x.name
           return s!"{if globals.contains px then s!"{px}$v2" else px}: {← printTy ty r}"
-        emit s!"function \{:strata_constructor} {bc}({", ".intercalate ps}): {bd};" r
+        emit s!"function \{:strata_constructor} {bc}{tas}({", ".intercalate ps}): {bty};" r
         modify fun st => { st with funcs := st.funcs.insert c.name.name (bc, c.args.length),
                                    uninterp := st.uninterp.insert c.name.name }
     for c in d.constrs do
       let bt := escapeIdent c.testerName
-      emit s!"function \{:strata_tester} {bt}($x: {bd}): bool;" r
+      emit s!"function \{:strata_tester} {bt}{tas}($x: {bty}): bool;" r
       recordGlobal bt c.testerName "tester" r
       modify fun st => { st with funcs := st.funcs.insert c.testerName (bt, 1),
                                  uninterp := st.uninterp.insert c.testerName }
@@ -1610,7 +1697,7 @@ def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit :=
         let bs := escapeIdent sel
         if (← get).funcs.contains sel then
           unsupported s!"datatype `{d.name}`: two constructors have a field `{x.name}`" r
-        emit s!"function \{:strata_selector} {bs}($x: {bd}): {← printTy ty r};" r
+        emit s!"function \{:strata_selector} {bs}{tas}($x: {bty}): {← printTy ty r};" r
         recordGlobal bs sel "selector" r
         -- `D..f!` has no precondition, and is the same function.
         for n in [sel, unsafeDestructorFuncName d x] do
@@ -1618,8 +1705,9 @@ def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit :=
                                      uninterp := st.uninterp.insert n }
     -- The tester values of the nullary constructors. These axioms belong to the type: only the
     -- declarations after it can mention its constructors, so Strata's axiom scope is no issue.
+    modify fun st => { st with tyScope := [] }
     for (c, i) in d.constrs.zipIdx do
-      if c.args.isEmpty then
+      if c.args.isEmpty && !poly then
         let bc := escapeIdent c.name.name
         let testers := info.ctors.zipIdx.map fun (c', j) =>
           if j == i then s!"{c'.tester}({bc})" else s!"!{c'.tester}({bc})"
@@ -1649,8 +1737,8 @@ def emitDecl (d : Core.Decl) : M Unit := do
       for hj : j in [i+1:ss.size] do
         emit s!"axiom \{:strata_distinct} {ss[i]} != {ss[j]};" r (some n.name)
   | .type (.con tc) _ =>
-    if !tc.params.isEmpty then unsupported "type with parameters" r
-    emit s!"type {escapeIdent tc.name};" r
+    -- `type T a b;`: Ultimate does not support type parameters (`StrataSupportChecker`).
+    emit s!"type {escapeIdent tc.name}{String.join (tc.params.map (" " ++ escapeIdent ·))};" r
     modify fun st => { st with types := st.types.insert tc.name }
   | .type (.syn s) _ =>
     -- Type checking has expanded the synonym everywhere; it is kept to expand any type left.

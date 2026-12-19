@@ -1,0 +1,13 @@
+{
+  "lines": {
+    "1": {"endColumn":3,"endLine":8,"startColumn":1,"startLine":4},
+    "2": {"endColumn":3,"endLine":8,"startColumn":1,"startLine":4},
+    "3": {"endColumn":10,"endLine":6,"startColumn":3,"startLine":6},
+    "4": {"endColumn":31,"endLine":7,"label":"reach","startColumn":3,"startLine":7},
+    "5": {"endColumn":3,"endLine":8,"startColumn":1,"startLine":4}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":4,"name":"P","variables":{"x":{"kind":"in","line":4,"name":"x"},"y":{"kind":"out","line":4,"name":"y"}}}
+  },
+  "globals": {}
+}

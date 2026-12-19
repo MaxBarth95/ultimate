@@ -138,8 +138,11 @@ From these differences follow the rules for what the exporter emits. It uses:
   and `b[hi:lo]`.
 
 It never uses:
-- `break`, `where`, `{:bvbuiltin}`, `old`, `unique`, `implementation` or type parameters;
+- `break`, `where`, `{:bvbuiltin}`, `old`, `unique` or `implementation`;
 - a recursive function body.
+
+Since step 11 it writes type parameters where Strata has them (`type T a;`, `function f<a>(x: a): a`,
+`procedure P<a>(x: a)`, `(forall<a> x: a :: e)`), and the plugin rejects them.
 
 **Markers (since step 10).** The exporter writes everything Strata supports (`PLAN.md`, "Who supports what"). What
 Boogie has no syntax for, or what has another meaning in Boogie, is written as Boogie that Ultimate's parser reads,
@@ -157,6 +160,8 @@ markers and decides what Ultimate can verify.
 | `{:strata_constructor}`, `{:strata_tester}`, `{:strata_selector}` | `const`, `function` | Its constructors, testers and selectors |
 | `{:strata_rank}` | `function` | `D$size`, which stands for Strata's `adtRank` |
 | `{:strata_generated}` | `procedure` | A lemma that Strata generates (termination, well-formedness) |
+| `{:strata_block}` | `procedure` | A top-level block command (`$block1`); a procedure like any other |
+| `{:strata_cover "l", b}` | `assume true` | Strata's `cover [l]: b`, which asks whether some execution reaches it with `b` true. As an `assume true` it changes nothing |
 | `{:strata_termination}` | `procedure` | A termination lemma; its hypotheses are Strata's rank axioms |
 
 The source map's `value` field (§3.3) belongs to the same vocabulary.
@@ -264,7 +269,8 @@ or `selector`.
    - a Strata axiom or `distinct` after the first procedure or lemma;
    - `rec` functions marked unverified, without parameters or without a definition;
    - applications of `rec` functions to arguments that are not ground, and ground applications without a value;
-   - datatype quantifiers that need a witness (`LIMITATIONS.md` §4.4).
+   - datatype quantifiers that need a witness (`LIMITATIONS.md` §4.4);
+   - since step 11: type parameters (of types, datatypes, functions, procedures, lemmas and quantifiers) and `cover`.
    It also drops the `rec` definitions, which z3 cannot use, and the rank hypotheses of termination lemmas.
 4. **Relocate** (`StrataLocationRelocator.relocate`). It walks the whole AST and does three things:
    - **Locations:** it replaces each node's location by the Strata range of its `.bpl` line. Nodes without a

@@ -1,6 +1,6 @@
 program Core;
 
-// `cover` is not translated (plan, rule S7): exit code 4 at the statement.
+// `cover` becomes `assume {:strata_cover "reach", y > 0} true`; the plugin rejects it.
 procedure P(x : int, out y : int)
 {
   y := x;

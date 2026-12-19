@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: `cover`","range":{"endColumn":31,"endLine":7,"startColumn":3,"startLine":7},"severity":"error"}

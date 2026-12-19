@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: polymorphic procedure","range":{"endColumn":84,"endLine":6,"startColumn":1,"startLine":6},"severity":"error"}

@@ -116,6 +116,7 @@ public final class StrataSupportChecker {
 	public static final String ATTR_RANK = "strata_rank";
 	public static final String ATTR_GENERATED = "strata_generated";
 	public static final String ATTR_TERMINATION = "strata_termination";
+	public static final String ATTR_COVER = "strata_cover";
 
 	private static final String UNVERIFIED = "unverified";
 	private static final String VALUE_PLACE = "in a value or condition that later claims can depend on either way";
@@ -187,6 +188,7 @@ public final class StrataSupportChecker {
 			}
 		}
 		checkRecFunctions(recDefs);
+		checkPolymorphism(unit);
 
 		final List<Declaration> kept = new ArrayList<>();
 		Procedure firstProcedure = null;
@@ -286,6 +288,51 @@ public final class StrataSupportChecker {
 		return ground[0];
 	}
 
+	// ---------------------------------------------------------------- type parameters
+
+	/**
+	 * Rejects type parameters: of types and datatypes, functions, procedures and lemmas, and quantifiers that bind
+	 * type variables. Ultimate's Boogie parses them, but its translation does not support them. One rejection per
+	 * Strata location: the functions of a datatype share its location.
+	 */
+	private void checkPolymorphism(final Unit unit) {
+		final Set<String> seen = new HashSet<>();
+		final java.util.function.BiConsumer<String, BoogieASTNode> once = (message, node) -> {
+			final ILocation loc = mMap.getLocation(node.getLocation().getStartLine());
+			if (seen.add(loc.getStartLine() + ":" + loc.getStartColumn() + "-" + loc.getEndLine() + ":"
+					+ loc.getEndColumn())) {
+				reject(message, node);
+			}
+		};
+		for (final Declaration d : unit.getDeclarations()) {
+			if (d instanceof TypeDeclaration && ((TypeDeclaration) d).getTypeParams().length > 0) {
+				final TypeDeclaration td = (TypeDeclaration) d;
+				final String name = strataTypeName(td.getIdentifier());
+				once.accept(hasAttribute(td.getAttributes(), ATTR_DATATYPE)
+						? "unsupported: datatype `" + name + "` with type parameters"
+						: "unsupported: type `" + name + "` with parameters", td);
+			} else if (d instanceof FunctionDeclaration && ((FunctionDeclaration) d).getTypeParams().length > 0) {
+				once.accept("unsupported: polymorphic function `" + strataName(((FunctionDeclaration) d).getIdentifier())
+						+ "`", d);
+			} else if (d instanceof Procedure && ((Procedure) d).getTypeParams().length > 0) {
+				final Procedure p = (Procedure) d;
+				final ProcedureInfo info = mMap.getProcedures().get(p.getIdentifier());
+				final boolean lemma = info != null && "lemma".equals(info.info().kind());
+				final String name = info == null ? p.getIdentifier() : info.info().name();
+				once.accept("unsupported: polymorphic " + (lemma ? "lemma" : "procedure") + " `" + name + "`", p);
+			}
+		}
+		unit.accept(new GeneratedBoogieAstVisitor() {
+			@Override
+			public boolean visit(final QuantifierExpression q) {
+				if (q.getTypeParams().length > 0) {
+					once.accept("unsupported: quantifier over a type variable", q);
+				}
+				return true;
+			}
+		});
+	}
+
 	// ---------------------------------------------------------------- axioms
 
 	private void checkAxiom(final Axiom ax, final Attribute[] attrs, final Procedure firstProcedure) {
@@ -382,6 +429,9 @@ public final class StrataSupportChecker {
 			} else {
 				checkWitnesses(f, Pol.POS, Role.PROVED, PROVED_PLACE);
 			}
+		} else if (s instanceof AssumeStatement && hasAttribute(((AssumeStatement) s).getAttributes(), ATTR_COVER)) {
+			reject("unsupported: `cover`: it asks whether some execution reaches it with its condition true, and "
+					+ "Ultimate checks no such reachability", s);
 		} else if (s instanceof AssumeStatement) {
 			final Expression f = ((AssumeStatement) s).getFormula();
 			checkRecApplications(f);

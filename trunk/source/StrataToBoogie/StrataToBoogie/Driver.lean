@@ -111,26 +111,18 @@ inductive PassErr where
     body is guarded by its `requires`), then monomorphization of polymorphic functions. Calls
     and loops are kept.
 
-    In census mode (`--all-unsupported`) a polymorphic procedure or lemma is recorded in the third
-    component instead of failing, and left out of monomorphization: the census does not look
-    inside it, and a call of it is reported by the export as a call of an unknown procedure. A
-    failing monomorphization is recorded as well, and the program goes on unmonomorphized. -/
-def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) (census := false) :
+    `monomorphizeFunctions` requires monomorphic procedures and lemmas. A program with a
+    polymorphic procedure or lemma (also a lemma that Strata generates for a polymorphic
+    function) is therefore not monomorphized, and neither is one whose monomorphization fails:
+    the export keeps the type parameters, which Boogie has and Ultimate does not support
+    (`StrataSupportChecker`). The census (`--all-unsupported`) runs the same passes. -/
+def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) (_census := false) :
     IO (Except PassErr (Core.Program × @Lambda.Factory Core.CoreLParams ×
       Array (String × Option Range))) := do
-  -- `monomorphizeFunctions` requires monomorphic procedures and lemmas.
-  let polyOf (d : Core.Decl) : Option (String × Option Range) := match d with
-    | .proc q md => if q.header.typeArgs.isEmpty then none else
-        some ("polymorphic procedure", mdRangeOf fm md)
-    | .lemma l md => if l.typeArgs.isEmpty then none else
-        some ("polymorphic lemma", mdRangeOf fm md)
-    | _ => none
-  let polyCheck (p : Core.Program) : Option PassErr :=
-    (p.decls.findSome? polyOf).map fun (m, r) => .unsupported m r
-  let mut found : Array (String × Option Range) := #[]
-  if census then
-    found := found ++ (prog.decls.filterMap polyOf).toArray
-  else if let some e := polyCheck prog then return .error e
+  let isPoly (d : Core.Decl) : Bool := match d with
+    | .proc q _ => !q.header.typeArgs.isEmpty
+    | .lemma l _ => !l.typeArgs.isEmpty
+    | _ => false
   let prog ← match hoistCfgInvariants prog fm with
     | .ok p => pure p
     | .error (msg, r) => return .error (.user msg r)
@@ -142,31 +134,12 @@ def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) (census := fa
     | .ok r => pure r
     | .error m =>
       return .error (.user m.message (Range.ofSourceRange fm m.fileRange.range))
-  -- The well-formedness lemmas of a polymorphic function are polymorphic.
-  let genMsg := "polymorphic `rec` function, or polymorphic function with partial " ++
-    "operators in its body: Strata's termination or well-formedness lemmas for it are " ++
-    "polymorphic, and only functions are monomorphized"
-  let mut prog := prog
-  if census then
-    let polys := prog.decls.filterMap polyOf
-    -- What the first pass recorded is not recorded twice.
-    let known := (found.map (·.2)).toList
-    found := found ++ (polys.filterMap fun (_, r) =>
-      if known.contains r then none else some (genMsg, r)).toArray
-    prog := { prog with decls := prog.decls.filter fun d => (polyOf d).isNone }
-  else if let some e := polyCheck prog then
-    let e := match e with
-      | .unsupported _ r => .unsupported genMsg r
-      | e => e
-    return .error e
+  if prog.decls.any isPoly then return .ok (prog, st.factory, #[])
   let r ← (Core.runTransforms prog [Core.monomorphizeFunctionsPipelinePhase]
     (initState := st)).toBaseIO
   match r with
-  | .ok (mono, st) => return .ok (mono, st.factory, found)
-  | .error m =>
-    let e := (m.message, Range.ofSourceRange fm m.fileRange.range)
-    if census then return .ok (prog, st.factory, found.push e)
-    return .error (.unsupported e.1 e.2)
+  | .ok (mono, st) => return .ok (mono, st.factory, #[])
+  | .error _ => return .ok (prog, st.factory, #[])
 
 /-- What the exporter needs about `rec` functions (`RecAux`): `prog` is the type-checked program,
     `passed` the program after Strata's passes.

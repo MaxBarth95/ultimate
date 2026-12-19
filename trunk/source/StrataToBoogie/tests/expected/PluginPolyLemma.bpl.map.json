@@ -1,0 +1,15 @@
+{
+  "lines": {
+    "1": {"endColumn":32,"endLine":4,"startColumn":1,"startLine":4},
+    "3": {"endColumn":45,"endLine":6,"startColumn":1,"startLine":6},
+    "4": {"endColumn":45,"endLine":6,"startColumn":1,"startLine":6},
+    "5": {"check":"lemma idEq","endColumn":30,"endLine":6,"label":"idEq","startColumn":25,"startLine":6},
+    "6": {"endColumn":45,"endLine":6,"startColumn":1,"startLine":6}
+  },
+  "procedures": {
+    "lemma$idEq": {"kind":"lemma","line":6,"name":"idEq","variables":{}}
+  },
+  "globals": {
+    "id": {"kind":"function","line":4,"name":"id"}
+  }
+}
