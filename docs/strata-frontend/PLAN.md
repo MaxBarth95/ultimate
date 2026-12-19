@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-8 done.** Limitations and design choices: `LIMITATIONS.md`. Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-8 done.** Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 

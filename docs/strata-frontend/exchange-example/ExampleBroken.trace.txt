@@ -1,0 +1,134 @@
+We found a FailurePath: 
+[L16]                  requires n > 0;
+[L18]                  i := 0;
+           VAL         [g=-1, i=0, n=7, old(g)=-1]
+[L22]                  invariant i <= n;
+           VAL         [g=-1, i=0, n=7, old(g)=-1]
+[L20-L27]  COND TRUE   i < n
+[L21]                  assert decreases >= 0;
+           VAL         [decreases=7, g=-1, i=0, n=7, old(g)=-1]
+[L24]      COND FALSE  !(i > 5)
+[L25]                  assume 1 >= 0;
+           VAL         [decreases=7, g=-1, i=0, n=7, old(g)=-1]
+[L25]      CALL        call g := Inc(g, 1);
+           VAL         [d=1, old(g)=-1]
+[L7]                   free requires d >= 0;
+[L8]                   requires d <= limit;
+[L12]                  g := g + d;
+           VAL         [d=1, g=0, old(g)=-1]
+[L25]      RET         call g := Inc(g, 1);
+           VAL         [decreases=7, g=0, i=0, n=7, old(g)=-1]
+[L26]                  i := i + 1;
+           VAL         [decreases=7, g=0, i=1, n=7, old(g)=-1]
+[L21]                  assert n - i < decreases;
+           VAL         [g=0, i=1, n=7, old(g)=-1]
+[L22]                  invariant i <= n;
+           VAL         [g=0, i=1, n=7, old(g)=-1]
+[L20-L27]  COND TRUE   i < n
+[L21]                  assert decreases >= 0;
+           VAL         [decreases=6, g=0, i=1, n=7, old(g)=-1]
+[L24]      COND FALSE  !(i > 5)
+[L25]                  assume 1 >= 0;
+           VAL         [decreases=6, g=0, i=1, n=7, old(g)=-1]
+[L25]      CALL        call g := Inc(g, 1);
+           VAL         [d=1, old(g)=0]
+[L7]                   free requires d >= 0;
+[L8]                   requires d <= limit;
+[L12]                  g := g + d;
+           VAL         [d=1, g=1, old(g)=0]
+[L25]      RET         call g := Inc(g, 1);
+           VAL         [decreases=6, g=1, i=1, n=7, old(g)=-1]
+[L26]                  i := i + 1;
+           VAL         [decreases=6, g=1, i=2, n=7, old(g)=-1]
+[L21]                  assert n - i < decreases;
+           VAL         [g=1, i=2, n=7, old(g)=-1]
+[L22]                  invariant i <= n;
+           VAL         [g=1, i=2, n=7, old(g)=-1]
+[L20-L27]  COND TRUE   i < n
+[L21]                  assert decreases >= 0;
+           VAL         [decreases=5, g=1, i=2, n=7, old(g)=-1]
+[L24]      COND FALSE  !(i > 5)
+[L25]                  assume 1 >= 0;
+           VAL         [decreases=5, g=1, i=2, n=7, old(g)=-1]
+[L25]      CALL        call g := Inc(g, 1);
+           VAL         [d=1, old(g)=1]
+[L7]                   free requires d >= 0;
+[L8]                   requires d <= limit;
+[L12]                  g := g + d;
+           VAL         [d=1, g=2, old(g)=1]
+[L25]      RET         call g := Inc(g, 1);
+           VAL         [decreases=5, g=2, i=2, n=7, old(g)=-1]
+[L26]                  i := i + 1;
+           VAL         [decreases=5, g=2, i=3, n=7, old(g)=-1]
+[L21]                  assert n - i < decreases;
+           VAL         [g=2, i=3, n=7, old(g)=-1]
+[L22]                  invariant i <= n;
+           VAL         [g=2, i=3, n=7, old(g)=-1]
+[L20-L27]  COND TRUE   i < n
+[L21]                  assert decreases >= 0;
+           VAL         [decreases=4, g=2, i=3, n=7, old(g)=-1]
+[L24]      COND FALSE  !(i > 5)
+[L25]                  assume 1 >= 0;
+           VAL         [decreases=4, g=2, i=3, n=7, old(g)=-1]
+[L25]      CALL        call g := Inc(g, 1);
+           VAL         [d=1, old(g)=2]
+[L7]                   free requires d >= 0;
+[L8]                   requires d <= limit;
+[L12]                  g := g + d;
+           VAL         [d=1, g=3, old(g)=2]
+[L25]      RET         call g := Inc(g, 1);
+           VAL         [decreases=4, g=3, i=3, n=7, old(g)=-1]
+[L26]                  i := i + 1;
+           VAL         [decreases=4, g=3, i=4, n=7, old(g)=-1]
+[L21]                  assert n - i < decreases;
+           VAL         [g=3, i=4, n=7, old(g)=-1]
+[L22]                  invariant i <= n;
+           VAL         [g=3, i=4, n=7, old(g)=-1]
+[L20-L27]  COND TRUE   i < n
+[L21]                  assert decreases >= 0;
+           VAL         [decreases=3, g=3, i=4, n=7, old(g)=-1]
+[L24]      COND FALSE  !(i > 5)
+[L25]                  assume 1 >= 0;
+           VAL         [decreases=3, g=3, i=4, n=7, old(g)=-1]
+[L25]      CALL        call g := Inc(g, 1);
+           VAL         [d=1, old(g)=3]
+[L7]                   free requires d >= 0;
+[L8]                   requires d <= limit;
+[L12]                  g := g + d;
+           VAL         [d=1, g=4, old(g)=3]
+[L25]      RET         call g := Inc(g, 1);
+           VAL         [decreases=3, g=4, i=4, n=7, old(g)=-1]
+[L26]                  i := i + 1;
+           VAL         [decreases=3, g=4, i=5, n=7, old(g)=-1]
+[L21]                  assert n - i < decreases;
+           VAL         [g=4, i=5, n=7, old(g)=-1]
+[L22]                  invariant i <= n;
+           VAL         [g=4, i=5, n=7, old(g)=-1]
+[L20-L27]  COND TRUE   i < n
+[L21]                  assert decreases >= 0;
+           VAL         [decreases=2, g=4, i=5, n=7, old(g)=-1]
+[L24]      COND FALSE  !(i > 5)
+[L25]                  assume 1 >= 0;
+           VAL         [decreases=2, g=4, i=5, n=7, old(g)=-1]
+[L25]      CALL        call g := Inc(g, 1);
+           VAL         [d=1, old(g)=4]
+[L7]                   free requires d >= 0;
+[L8]                   requires d <= limit;
+[L12]                  g := g + d;
+           VAL         [d=1, g=5, old(g)=4]
+[L25]      RET         call g := Inc(g, 1);
+           VAL         [decreases=2, g=5, i=5, n=7, old(g)=-1]
+[L26]                  i := i + 1;
+           VAL         [decreases=2, g=5, i=6, n=7, old(g)=-1]
+[L21]                  assert n - i < decreases;
+           VAL         [g=5, i=6, n=7, old(g)=-1]
+[L22]                  invariant i <= n;
+           VAL         [g=5, i=6, n=7, old(g)=-1]
+[L20-L27]  COND TRUE   i < n
+[L21]                  assert decreases >= 0;
+           VAL         [decreases=1, g=5, i=6, n=7, old(g)=-1]
+[L24]      COND TRUE   i > 5
+           VAL         [decreases=1, g=5, n=7, old(g)=-1]
+[L29]                  assert g >= old(g) + n;
+           VAL         [decreases=1, n=7, old(g)=-1]
+

@@ -1,0 +1,44 @@
+{
+  "lines": {
+    "1": {"endColumn":24,"endLine":3,"startColumn":1,"startLine":3},
+    "2": {"endColumn":23,"endLine":3,"startColumn":22,"startLine":3},
+    "4": {"endColumn":3,"endLine":13,"startColumn":1,"startLine":5},
+    "5": {"endColumn":42,"endLine":7,"label":"d_nonneg","startColumn":3,"startLine":7},
+    "6": {"check":"precondition d_small of Inc","endColumn":40,"endLine":8,"label":"d_small","startColumn":3,"startLine":8},
+    "7": {"check":"postcondition grows","endColumn":37,"endLine":9,"label":"grows","startColumn":3,"startLine":9},
+    "8": {"endColumn":3,"endLine":13,"startColumn":1,"startLine":5},
+    "9": {"endColumn":3,"endLine":13,"generated":"inoutEntry","startColumn":1,"startLine":5},
+    "10": {"endColumn":22,"endLine":12,"startColumn":3,"startLine":12},
+    "11": {"endColumn":3,"endLine":13,"startColumn":1,"startLine":5},
+    "13": {"endColumn":3,"endLine":30,"startColumn":1,"startLine":15},
+    "14": {"check":"precondition n_pos of Main","endColumn":39,"endLine":16,"label":"n_pos","startColumn":8,"startLine":16},
+    "15": {"endColumn":3,"endLine":30,"startColumn":1,"startLine":15},
+    "16": {"endColumn":20,"endLine":18,"startColumn":3,"startLine":18},
+    "17": {"endColumn":30,"endLine":21,"startColumn":17,"startLine":21},
+    "18": {"endColumn":3,"endLine":30,"generated":"inoutEntry","startColumn":1,"startLine":15},
+    "19": {"endColumn":20,"endLine":18,"startColumn":3,"startLine":18},
+    "20": {"endColumn":6,"endLine":27,"startColumn":5,"startLine":20},
+    "21": {"check":"loop invariant i_le","endColumn":37,"endLine":22,"label":"i_le","startColumn":25,"startLine":22},
+    "22": {"endColumn":6,"endLine":27,"startColumn":5,"startLine":20},
+    "23": {"endColumn":30,"endLine":21,"generated":"measure","startColumn":17,"startLine":21},
+    "24": {"check":"check measure_lb (the decreases measure of the loop is not negative)","endColumn":30,"endLine":21,"label":"measure_lb","startColumn":17,"startLine":21},
+    "25": {"endColumn":40,"endLine":24,"startColumn":7,"startLine":24},
+    "26": {"endColumn":38,"endLine":24,"startColumn":27,"startLine":24},
+    "27": {"endColumn":40,"endLine":24,"startColumn":7,"startLine":24},
+    "28": {"endColumn":28,"endLine":25,"startColumn":7,"startLine":25},
+    "29": {"endColumn":28,"endLine":25,"startColumn":7,"startLine":25},
+    "30": {"endColumn":26,"endLine":26,"startColumn":7,"startLine":26},
+    "31": {"check":"check measure_decrease (the decreases measure of the loop decreases)","endColumn":30,"endLine":21,"label":"measure_decrease","startColumn":17,"startLine":21},
+    "32": {"endColumn":6,"endLine":27,"startColumn":5,"startLine":20},
+    "33": {"endColumn":4,"endLine":28,"startColumn":3,"startLine":19},
+    "34": {"check":"assertion g_grew","endColumn":49,"endLine":29,"label":"g_grew","startColumn":3,"startLine":29},
+    "35": {"endColumn":3,"endLine":30,"startColumn":1,"startLine":15}
+  },
+  "procedures": {
+    "Inc": {"kind":"procedure","line":5,"name":"Inc","variables":{"d":{"kind":"in","line":5,"name":"d"},"g":{"kind":"inout","line":5,"name":"g"},"g$in":{"kind":"inoutEntry","line":5,"name":"g"}}},
+    "Main": {"kind":"procedure","line":15,"name":"Main","variables":{"$dec1":{"kind":"measure","line":21,"name":"decreases"},"g":{"kind":"inout","line":15,"name":"g"},"g$in":{"kind":"inoutEntry","line":15,"name":"g"},"i":{"kind":"local","line":18,"name":"i"},"n":{"kind":"in","line":15,"name":"n"}}}
+  },
+  "globals": {
+    "limit": {"kind":"constant","line":3,"name":"limit"}
+  }
+}

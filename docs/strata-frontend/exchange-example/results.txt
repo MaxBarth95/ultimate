@@ -1,0 +1,9 @@
+Example.log:  - PositiveResult [Line: 29]: assertion g_grew always holds
+Example.log:  - PositiveResult [Line: 22]: loop invariant i_le always holds
+Example.log:  - PositiveResult [Line: 21]: check measure_decrease (the decreases measure of the loop decreases) always holds
+Example.log:  - PositiveResult [Line: 25]: precondition d_small of Inc always holds
+Example.log:  - PositiveResult [Line: 21]: check measure_lb (the decreases measure of the loop is not negative) always holds
+Example.log:  - PositiveResult [Line: 9]: postcondition grows always holds
+Example.log:RESULT: Ultimate proved your program to be correct!
+ExampleBroken.log:  - CounterExampleResult [Line: 29]: assertion g_grew can be violated
+ExampleBroken.log:RESULT: Ultimate proved your program to be incorrect!
