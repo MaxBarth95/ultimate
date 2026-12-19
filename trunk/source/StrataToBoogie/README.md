@@ -183,8 +183,15 @@ mode checks every procedure with a body, with its `requires` assumed.
   `loopInvariant` annotations of a block that the entry does not reach are dropped first: no execution checks or
   assumes them (`CfgDeadInvariant`). On a reachable block, an annotation that is not an expression
   (`@[loopInvariant = "y >= 0"]`) is an error with Strata's message (exit 1).
-- **Rejected (exit 4).** Lambdas and function-typed values; strings, regular expressions, sequences, sets and the heap
-  API (steps 12 and 13 remove these).
+- **Rejected (exit 4).** Lambdas and function-typed values, and the heap API (step 13 removes these).
+- **Strata's own types, operators and literals** (step 12): strings, regular expressions, sequences, sets, map
+  operations other than `select`, `update` and `const`, and any other operator of Strata's factory without a Boogie
+  counterpart. Each is an uninterpreted declaration with a marker that names it exactly, declared at the top with the
+  helpers: `type {:strata_type "string"} string;`, `function {:strata_op "Str.Length"} $strata$Str$2ELength($x0:
+  string): int;` (with the factory's signature and type parameters), and for a literal a constant, `const
+  {:strata_string "smt", 97, 98} $lit1: string;` (the carrier and the elements). The plugin rejects them. This names
+  Strata's operators instead of mapping them to SMT-LIB's, so a reader of the Boogie that interprets them has to
+  follow Strata's definitions (`Strata/Languages/Core/Factory.lean`).
 - **Written, and rejected by the plugin** (`StrataSupportChecker`, steps 10 and 11): polymorphic procedures, lemmas
   and functions, types and datatypes with parameters, as Boogie type parameters; `cover`, as
   `assume {:strata_cover "l", b} true;`; quantifiers over datatypes that need a witness (step 6 and step 8, below);
@@ -600,7 +607,8 @@ supports the construct.
 | `PluginRecFuel` (`fib(40)`: more than 1,000,000 evaluation steps), `PluginRecStuck` (evaluation stops at an uninterpreted function): `{:strata_rec_no_value}` | `.bpl`; the plugin rejects it | | |
 | `RejectHeapApi` (`Field`, without `--heap-api on`) | exit 4 | | |
 | `RejectCfgStringInvariant` (string `loopInvariant` on a reachable block) | exit 1 | | |
-| `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda` | exit 4 | | |
+| `PluginString`, `PluginSequence`, `PluginSet`, `PluginStrings` (literals with escapes, regular expressions) | `.bpl`; the plugin rejects it | | |
+| `RejectLambda` | exit 4 | | |
 | `PluginAxiomAfterCheck` (axiom after a generated well-formedness lemma) | `.bpl`; the plugin rejects it | | |
 | `PluginAxiomAfterProc`, `PluginDistinctAfterProc`, `PluginAxiomAfterLemma` (study s30a-s30c) | `.bpl`; the plugin rejects it | | |
 | `RejectOldInParam`, `RejectOldOutParam`, `RejectOldLocal`, `RejectOldRequires` (study s35b-s35e) | exit 1 | | |

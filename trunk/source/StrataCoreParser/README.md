@@ -22,7 +22,7 @@ java ... -tc AutomizerBpl.xml -s AutomizerBpl.epf -i file.core.st
 |---|---|
 | `StrataCoreSource` | the `ISource`: runs the exporter, maps its diagnostics to results, parses the Boogie file, registers the backtranslator |
 | `StrataSourceMap` | reads the source map `<out>.bpl.map.json` (format: README of StrataToBoogie, "Usage") |
-| `StrataSupportChecker` | decides what Ultimate supports (`docs/strata-frontend/PLAN.md`, "Who supports what"): reads the exporter's `{:strata_...}` markers, rejects unsupported constructs with `UnsupportedSyntaxResult` at their Strata location (axiom scope, datatype witnesses, `rec` applications, type parameters, `cover`), drops `rec` definitions and the rank hypotheses of termination lemmas |
+| `StrataSupportChecker` | decides what Ultimate supports (`docs/strata-frontend/PLAN.md`, "Who supports what"): reads the exporter's `{:strata_...}` markers, rejects unsupported constructs with `UnsupportedSyntaxResult` at their Strata location (axiom scope, datatype witnesses, `rec` applications, type parameters, `cover`, Strata's own types, operators and literals), drops `rec` definitions and the rank hypotheses of termination lemmas |
 | `StrataLocationRelocator` | gives every Boogie node its Strata location, and every check the message of its Strata obligation |
 | `StrataBacktranslator` | translates counterexamples to Strata names |
 | `StrataNames` | undoes the exporter's renaming for names that are not in the source map's table |

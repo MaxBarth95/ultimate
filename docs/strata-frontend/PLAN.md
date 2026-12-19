@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-11 done; steps 12-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
+Status: **steps 0-12 done; steps 13-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 ## Context
 
@@ -467,7 +467,29 @@ without a defining axiom, and document the limitations and the design choices be
   - Regression suite: five new `unsupported_*` files; new `top_level_block` (UNSAFE), `bv_signed` and `bv_from_int`
     (SAFE). 232 runs (116 files, two settings), 0 failures.
 
-### Steps 12-14: the exporter exports everything Strata supports (planned)
+### Step 12: Strata's own types, operators and literals (done)
+- **Design choice: name, don't interpret.** The plan said to map strings, sequences and sets to SMT-LIB builtins.
+  Strata has five string carriers with their own operators (`CpStr.Length`, `U8Str.At`, ...), sets encoded by
+  axioms and many sequence operators, and Ultimate parses string literals only in attributes. So the exporter
+  instead writes each of Strata's own types, operators and literals that Boogie lacks as an uninterpreted
+  declaration with a marker that names it exactly:
+  - `type {:strata_type "string"} string;`, also `Sequence $a0`, `Set $a0`, `regex`, and `bv $a0` for `bv bool`;
+  - `function {:strata_op "Str.Length"} $strata$Str$2ELength($x0: string): int;`, with the signature and type
+    parameters from Strata's factory;
+  - `const {:strata_string "smt", 97, 98} $lit1: string;` for `"ab"`, exact for every carrier; other literals as
+    `{:strata_literal "text"}`.
+
+  They go with the helpers, each with the Strata range of its first use. Mapping them to SMT-LIB is left to the
+  plugin, if Ultimate ever supports these theories.
+- **Plugin:** `StrataSupportChecker` rejects each marked declaration, at its first use, naming the theory.
+- **Corpus:** the 2012 programs that step 11 exported give byte-identical exports. 338 more export, plus the one with
+  `bv bool` after a fix; the plugin rejects all of them. The only exporter refusals left are lambdas and
+  function-typed values, and the heap API.
+- **Tests:** `RejectString`, `RejectSequence` and `RejectSet` became `Plugin*`; `PluginStrings` is new (literals with a
+  quote, a backslash and a newline; regular expressions). Golden 69 of 69. Regression: `unsupported_strings`,
+  `unsupported_sequence`, `unsupported_set`; REGRESSIONCHECK.
+
+### Steps 13-14: the exporter exports everything Strata supports (planned)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,
 and the plugin rejects it with the message and Strata range the exporter used before.
 
@@ -475,7 +497,7 @@ and the plugin rejects it with the message and Strata range the exporter used be
 |---|---|---|
 | 10 | Mechanism. The guards that only exist for Ultimate's sake: axiom or `distinct` after the first procedure, datatype quantifiers that need a witness, `rec` applications that are not ground or whose value is not computed | The plugin gets a support checker over the Boogie AST. The exporter writes scoped axioms with their scope marked, and the faithful `rec` and datatype definitions as marked axioms next to the facts. The witness and ground rules move into the checker |
 | 11 (done) | What Boogie can express: polymorphic procedures, lemmas and functions, parametric types and datatypes, `cover`, top-level blocks, the remaining bit-vector conversions | Boogie type parameters, `assume {:strata_cover "l", b} true`, `{:strata_block}` |
-| 12 | Strings, regular expressions, sequences, sets | `{:builtin}` sorts and functions with the SMT-LIB names that Strata's SMT encoding uses |
+| 12 (done) | Strings, regular expressions, sequences, sets, other map operations | Marked uninterpreted declarations that name Strata's types, operators and literals (see step 12) |
 | 13 | Lambdas and function-typed values; the heap API | Lambdas lifted to functions with a defining axiom, marked. The heap API as the declarations that `--heap-api on` adds |
 | 14 | Evaluation | The census finds no exporter refusal except where Strata fails. Automizer's results on the corpus are the same as in step 8. Documents updated |
 

@@ -58,6 +58,10 @@ rejects, read "the exporter or, since the step named, the plugin".
   parameters (written as Boogie type parameters), and `cover` (written as a marked `assume true`). The exporter now
   writes top-level block commands, as procedures `$block1`, and `bvN.toInt` and `as_bvN`; Ultimate verifies these
   (`as_bvN` through a quantified axiom, which can make Ultimate time out).
+- **Step 12** moved into the plugin: strings, regular expressions, sequences, sets and the map operations other than
+  `select`, `update` and `const`. The exporter writes Strata's own types, operators and literals as marked
+  uninterpreted declarations that name them exactly (`{:strata_type}`, `{:strata_op}`, `{:strata_string}`,
+  `{:strata_literal}`); the plugin rejects them.
 
 ### 1.3 How firm each part is
 
@@ -118,7 +122,8 @@ construct in a program. Every construct it refuses, per program, is in `census.m
 The table is the state of step 8. Since then, as the design rule requires, the exporter writes many of these
 constructs and the plugin rejects them (`StrataSupportChecker`), with the same `UnsupportedSyntaxResult`:
 - step 10: axioms and `distinct` after a procedure, datatype quantifiers that need a witness, and all `rec` rows;
-- step 11: `cover`, datatypes and types with parameters, and polymorphic procedures, lemmas and functions.
+- step 11: `cover`, datatypes and types with parameters, and polymorphic procedures, lemmas and functions;
+- step 12: strings, regular expressions, sequences, sets, other map operations.
 
 Their golden tests are now called `Plugin*` instead of `Reject*`. Since step 11, top-level block commands and
 `bvN.toInt` and `as_bvN` are exported and verified (`TopLevelBlock`, `BvConversions`).

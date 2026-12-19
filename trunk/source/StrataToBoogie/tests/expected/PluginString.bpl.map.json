@@ -1,0 +1,14 @@
+{
+  "lines": {
+    "1": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4},
+    "2": {"endColumn":34,"endLine":5,"startColumn":24,"startLine":5},
+    "4": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4},
+    "5": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4},
+    "6": {"check":"assertion len","endColumn":39,"endLine":5,"label":"len","startColumn":3,"startLine":5},
+    "7": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":4,"name":"P","variables":{"s":{"kind":"in","line":4,"name":"s"}}}
+  },
+  "globals": {}
+}

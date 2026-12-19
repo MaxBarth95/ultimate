@@ -1,0 +1,15 @@
+{
+  "lines": {
+    "1": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4},
+    "2": {"endColumn":46,"endLine":5,"startColumn":30,"startLine":5},
+    "3": {"endColumn":50,"endLine":5,"startColumn":17,"startLine":5},
+    "5": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4},
+    "6": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4},
+    "7": {"check":"assertion mem","endColumn":51,"endLine":5,"label":"mem","startColumn":3,"startLine":5},
+    "8": {"endColumn":3,"endLine":6,"startColumn":1,"startLine":4}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":4,"name":"P","variables":{"s":{"kind":"in","line":4,"name":"s"}}}
+  },
+  "globals": {}
+}

@@ -269,6 +269,9 @@ structure St where
   tyScope : List String := []
   /-- The number of top-level block commands written so far (`emitProc`). -/
   blocks : Nat := 0
+  /-- The constants written for literals without Boogie syntax, by their declaration
+      (`opaqueConst`). -/
+  opaqueNames : Std.HashMap String String := {}
   found : Array (String × Option Range) := #[]
 
 abbrev M := StateT St (Except Err)
@@ -397,6 +400,15 @@ def freshLabel (base : String) : M String := do
 Operators without Boogie syntax become functions declared once, at the top of the output, when
 first used. Their names contain `$` followed by a lower-case letter, so they cannot clash with an
 escaped Strata name. -/
+
+/-- A declaration for something of Strata that Boogie has no counterpart for (step 12): an
+    operator of Strata's factory, a type or a literal. It goes with the helpers, but carries the
+    Strata range of its first use, which the plugin reports when it rejects it. -/
+def requireOpaque (name decl : String) (r : Option Range) : M Unit :=
+  modify fun st =>
+    if st.helperNames.contains name then st
+    else { st with helperNames := st.helperNames.insert name,
+                   helpers := st.helpers.push { text := decl, range := r } }
 
 /-- Declare the helper `name` with the declaration `decl`, unless it is declared already. -/
 def requireHelper (name decl : String) : M Unit :=
@@ -537,6 +549,12 @@ def typeArgsString (tvs : List String) : String :=
 def bvWidths : List (String × Nat) :=
   [("W1", 1), ("W8", 8), ("W16", 16), ("W32", 32), ("W64", 64), ("W128", 128)]
 
+/-- `s` as a Boogie attribute string, with the escapes of Ultimate's lexer (`\"`, `\n`, `\t`, `\r`;
+    a backslash stays a backslash). -/
+def attrStringEsc (s : String) : String :=
+  "\"" ++ String.join (s.toList.map fun c => match c with
+    | '"' => "\\\"" | '\n' => "\\n" | '\t' => "\\t" | '\r' => "\\r" | c => c.toString) ++ "\""
+
 partial def printTy (t : LMonoTy) (r : Option Range) : M String := do
   match t with
   | .tcons "int" [] => return "int"
@@ -546,7 +564,12 @@ partial def printTy (t : LMonoTy) (r : Option Range) : M String := do
   | .tcons "bv" [.tcons w []] =>
     match bvWidths.lookup w with
     | some n => return s!"bv{n}"
-    | none => unsupported s!"type `{Std.format t}`" r
+    | none =>
+      -- `bv` applied to something that is not a width (`bv bool`): a type of Strata's own,
+      -- written as below.
+      requireOpaque "type bv" s!"type \{:strata_type \"bv\"} bv $a0;" r
+      let aS ← printTy (.tcons w []) r
+      return s!"bv {aS}"
   | .tcons "Map" [k, v] => return s!"[{← printTy k r}]{← printTy v r}"
   | .tcons n args =>
     if let some (ps, rhs) := (← get).synonyms[n]? then
@@ -559,15 +582,20 @@ partial def printTy (t : LMonoTy) (r : Option Range) : M String := do
         let aS ← printTy a r
         s := s ++ " " ++ (if aS.any (· == ' ') then s!"({aS})" else aS)
       return s
-    let why := match n with
-      | "Sequence" => " (sequences are not supported)"
-      | "Set" => " (sets are not supported)"
-      | "arrow" => " (function-typed values and lambdas are not supported)"
-      | "regex" => " (regular expressions are not supported)"
-      | "Heap" | "Ref" | "Field" | "FieldId" | "Locs" | "Tag" => " (the heap API is not supported)"
-      | _ => if n.endsWith "string" || n.endsWith "String" then " (strings are not supported)"
-             else if args.isEmpty then "" else " (types with parameters are not supported)"
-    unsupported s!"type `{Std.format t}`{why}" r
+    match n with
+    | "arrow" =>
+      unsupported s!"type `{Std.format t}` (function-typed values and lambdas are not supported)" r
+    | "Heap" | "Ref" | "Field" | "FieldId" | "Locs" | "Tag" =>
+      unsupported s!"type `{Std.format t}` (the heap API is not supported)" r
+    | _ =>
+      -- A type of Strata's own that Boogie has no counterpart for (`string`, `regex`,
+      -- `Sequence a`, `Set a`, ...): an uninterpreted type with the marker `{:strata_type "n"}`,
+      -- which says which one it stands for (step 12). The plugin rejects it.
+      let ps := String.join ((List.range args.length).map (s!" $a{·}"))
+      requireOpaque s!"type {n}"
+        s!"type \{:strata_type {attrStringEsc n}} {escapeIdent n}{ps};" r
+      modify fun st => { st with types := st.types.insert n }
+      printTy t r
   -- A type variable: a type parameter of the declaration, or bound by a quantifier. Ultimate does
   -- not support them (`StrataSupportChecker`); Boogie does.
   | .ftvar a => return escapeIdent a
@@ -775,6 +803,36 @@ partial def isClosed (e : Expr) : Bool :=
 def attrString (s : String) : String :=
   "\"" ++ (s.map fun c => if c == '"' then '\'' else if c == '\n' then ' ' else c) ++ "\""
 
+/-- A literal without Boogie syntax: the constant `$lit1`, ..., declared with `marker`, one per
+    distinct literal. -/
+def opaqueConst (marker : String) (ty : LMonoTy) (r : Option Range) : M String := do
+  let tyS ← printTy ty r
+  let key := s!"literal {marker}: {tyS}"
+  match (← get).opaqueNames[key]? with
+  | some b => return b
+  | none =>
+    let b := s!"$lit{(← get).opaqueNames.size + 1}"
+    modify fun st => { st with opaqueNames := st.opaqueNames.insert key b }
+    requireOpaque key s!"const {marker} {b}: {tyS};" r
+    return b
+
+/-- An operator of Strata's factory that Boogie has no counterpart for (step 12): the
+    uninterpreted function `$strata$name`, with the factory's signature and type parameters and
+    the marker `{:strata_op "name"}`, which says which operator it stands for. The plugin rejects
+    it. `none` if `name` is not in the factory. -/
+def opaqueOp (name : String) (r : Option Range) : M (Option (String × Nat)) := do
+  let some f := (← get).factory[name]? | return none
+  let b := s!"$strata${escapeIdent name}"
+  let saved := (← get).tyScope
+  modify fun st => { st with tyScope := f.typeArgs }
+  let ps ← f.inputs.toList.zipIdx.mapM fun ((_, ty), k) => do return s!"$x{k}: {← printTy ty r}"
+  let out ← printTy f.output r
+  modify fun st => { st with tyScope := saved }
+  requireOpaque s!"op {name}" (s!"function \{:strata_op {attrStringEsc name}} {b}" ++
+    s!"{typeArgsString f.typeArgs}({", ".intercalate ps}): {out};") r
+  modify fun st => { st with uninterp := st.uninterp.insert name }
+  return some (b, f.inputs.length)
+
 mutual
 /-- Print an expression. Compound expressions are parenthesised. `bvs` names
     the bound variables, innermost first. `ctx` is the range of the enclosing
@@ -788,10 +846,17 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
     | .boolConst b => return if b then "true" else "false"
     | .rationalConst q => return realLit q
     | .bitvecConst n b => return bvLit b.toNat n
-    | .strConst .. => unsupported "string literal" r
-    | .mapConst .. => unsupported "map literal" r
-    | .sequenceConst .. => unsupported "sequence literal" r
-    | _ => unsupported "literal" r
+    -- A literal that Boogie has no syntax for (step 12): a constant with a marker that says
+    -- which literal it is. A string's marker lists its elements (`{:strata_string "smt", 97, 98}`
+    -- for "ab"), exactly; any other literal's marker holds Strata's text for it. The plugin
+    -- rejects them.
+    | .strConst car s =>
+      let carrier := match car with
+        | .bytes => "bytes" | .units => "units" | .units32 => "units32"
+        | .codePoints => "codePoints" | .smt => "smt"
+      let elems := String.join (s.val.map (s!", {·}"))
+      opaqueConst s!"\{:strata_string {attrStringEsc carrier}{elems}}" c.ty r
+    | _ => opaqueConst s!"\{:strata_literal {attrStringEsc (toString c)}}" c.ty r
   | .bvar _ i =>
     match bvs[i]? with
     | some n => return n
@@ -927,13 +992,16 @@ partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
         requireHelper f s!"function \{:const_array} {f}($x: {vS}): {mS};"
         pure f
     return s!"{f}({stripParens v})"
-  | .str _, _ | .re _, _ => unsupported s!"string operation `{name}`" r
-  | .seq _, _ => unsupported s!"sequence operation `{name}`" r
-  | .set _, _ => unsupported s!"set operation `{name}`" r
-  | .map _, _ => unsupported s!"map operation `{name}`" r
   | _, _ =>
-    if args.isEmpty then unsupported s!"function or constant `{name}`" r
-    else unsupported s!"function `{name}`" r
+    -- Any other operator of Strata's factory (strings, regular expressions, sequences, sets,
+    -- other map operations, ...): an uninterpreted function that names it (step 12).
+    match ← opaqueOp name r with
+    | some (b, arity) =>
+      if as.length != arity then unsupported s!"partial application of `{name}`" r
+      return s!"{b}({", ".intercalate (as.map stripParens)})"
+    | none =>
+      if args.isEmpty then unsupported s!"function or constant `{name}`" r
+      else unsupported s!"function `{name}`" r
 
 /-- The value of a ground application `f(c1, ..., cn)` of a `rec` function `f` (Boogie name `b`,
     printed arguments `as`), as the axiom `{:strata_rec_value} f(c1, ..., cn) == v`, which

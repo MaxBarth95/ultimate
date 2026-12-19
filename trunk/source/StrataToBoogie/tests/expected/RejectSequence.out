@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: sequence operation `Sequence.empty`","range":{"endColumn":48,"endLine":5,"startColumn":27,"startLine":5},"severity":"error"}

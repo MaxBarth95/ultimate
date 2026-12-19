@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: type `string` (strings are not supported)","range":{"endColumn":3,"endLine":6,"startColumn":1,"startLine":4},"severity":"error"}

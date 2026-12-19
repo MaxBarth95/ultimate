@@ -117,6 +117,10 @@ public final class StrataSupportChecker {
 	public static final String ATTR_GENERATED = "strata_generated";
 	public static final String ATTR_TERMINATION = "strata_termination";
 	public static final String ATTR_COVER = "strata_cover";
+	public static final String ATTR_TYPE = "strata_type";
+	public static final String ATTR_OP = "strata_op";
+	public static final String ATTR_STRING = "strata_string";
+	public static final String ATTR_LITERAL = "strata_literal";
 
 	private static final String UNVERIFIED = "unverified";
 	private static final String VALUE_PLACE = "in a value or condition that later claims can depend on either way";
@@ -189,6 +193,7 @@ public final class StrataSupportChecker {
 		}
 		checkRecFunctions(recDefs);
 		checkPolymorphism(unit);
+		checkOpaque(unit);
 
 		final List<Declaration> kept = new ArrayList<>();
 		Procedure firstProcedure = null;
@@ -305,6 +310,10 @@ public final class StrataSupportChecker {
 			}
 		};
 		for (final Declaration d : unit.getDeclarations()) {
+			if (hasAttribute(d.getAttributes(), ATTR_TYPE) || hasAttribute(d.getAttributes(), ATTR_OP)) {
+				// Strata's own types and operators: rejected as such (checkOpaque).
+				continue;
+			}
 			if (d instanceof TypeDeclaration && ((TypeDeclaration) d).getTypeParams().length > 0) {
 				final TypeDeclaration td = (TypeDeclaration) d;
 				final String name = strataTypeName(td.getIdentifier());
@@ -331,6 +340,54 @@ public final class StrataSupportChecker {
 				return true;
 			}
 		});
+	}
+
+	// ---------------------------------------------------------------- Strata's own types, operators, literals
+
+	/**
+	 * Rejects what the exporter writes for Strata's own types, operators and literals that Boogie has no counterpart
+	 * for (strings, regular expressions, sequences, sets, other map operations): uninterpreted declarations marked
+	 * {@code strata_type}, {@code strata_op}, {@code strata_string} and {@code strata_literal}. Each is located at
+	 * its first use.
+	 */
+	private void checkOpaque(final Unit unit) {
+		for (final Declaration d : unit.getDeclarations()) {
+			final Attribute[] attrs = d.getAttributes();
+			if (d instanceof TypeDeclaration && hasAttribute(attrs, ATTR_TYPE)) {
+				final String name = attributeString(attrs, ATTR_TYPE);
+				reject("unsupported: type `" + name + "`" + theory(name), d);
+			} else if (d instanceof FunctionDeclaration && hasAttribute(attrs, ATTR_OP)) {
+				final String name = attributeString(attrs, ATTR_OP);
+				reject("unsupported: operation `" + name + "`" + theory(name), d);
+			} else if (d instanceof ConstDeclaration && hasAttribute(attrs, ATTR_STRING)) {
+				reject("unsupported: string literal (strings are not supported)", d);
+			} else if (d instanceof ConstDeclaration && hasAttribute(attrs, ATTR_LITERAL)) {
+				reject("unsupported: literal `" + attributeString(attrs, ATTR_LITERAL) + "`", d);
+			}
+		}
+	}
+
+	/**
+	 * What Ultimate lacks for Strata's type or operator {@code name}, for messages.
+	 */
+	private static String theory(final String name) {
+		final String n = name == null ? "" : name;
+		if (n.endsWith("string") || n.endsWith("String") || n.matches("(Str|CpStr|U8Str|U16Str|U32Str)\\..*")) {
+			return " (strings are not supported)";
+		}
+		if ("regex".equals(n) || n.startsWith("Re.")) {
+			return " (regular expressions are not supported)";
+		}
+		if ("Sequence".equals(n) || n.startsWith("Sequence.")) {
+			return " (sequences are not supported)";
+		}
+		if ("Set".equals(n) || n.startsWith("Set.")) {
+			return " (sets are not supported)";
+		}
+		if (n.startsWith("Map.")) {
+			return " (only select, update and constant maps are supported)";
+		}
+		return " (Strata's own, which Ultimate does not support)";
 	}
 
 	// ---------------------------------------------------------------- axioms

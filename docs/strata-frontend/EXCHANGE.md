@@ -161,6 +161,10 @@ markers and decides what Ultimate can verify.
 | `{:strata_rank}` | `function` | `D$size`, which stands for Strata's `adtRank` |
 | `{:strata_generated}` | `procedure` | A lemma that Strata generates (termination, well-formedness) |
 | `{:strata_block}` | `procedure` | A top-level block command (`$block1`); a procedure like any other |
+| `{:strata_type "n"}` | `type` | A type of Strata's own that Boogie lacks (`string`, `regex`, `Sequence a`, `Set a`, ...), uninterpreted (step 12) |
+| `{:strata_op "n"}` | `function` | An operator of Strata's factory that Boogie lacks, uninterpreted, with the factory's signature: `$strata$Str$2ELength` for `Str.Length` (step 12) |
+| `{:strata_string "carrier", e1, ...}` | `const` | A string literal, with its carrier and its elements exactly: `{:strata_string "smt", 97, 98}` for `"ab"` (step 12) |
+| `{:strata_literal "text"}` | `const` | Any other literal without Boogie syntax, with Strata's text for it (step 12) |
 | `{:strata_cover "l", b}` | `assume true` | Strata's `cover [l]: b`, which asks whether some execution reaches it with `b` true. As an `assume true` it changes nothing |
 | `{:strata_termination}` | `procedure` | A termination lemma; its hypotheses are Strata's rank axioms |
 
@@ -270,7 +274,9 @@ or `selector`.
    - `rec` functions marked unverified, without parameters or without a definition;
    - applications of `rec` functions to arguments that are not ground, and ground applications without a value;
    - datatype quantifiers that need a witness (`LIMITATIONS.md` §4.4);
-   - since step 11: type parameters (of types, datatypes, functions, procedures, lemmas and quantifiers) and `cover`.
+   - since step 11: type parameters (of types, datatypes, functions, procedures, lemmas and quantifiers) and `cover`;
+   - since step 12: Strata's own types, operators and literals (`strata_type`, `strata_op`, `strata_string`,
+     `strata_literal`), each at the Strata range of its first use.
    It also drops the `rec` definitions, which z3 cannot use, and the rank hypotheses of termination lemmas.
 4. **Relocate** (`StrataLocationRelocator.relocate`). It walks the whole AST and does three things:
    - **Locations:** it replaces each node's location by the Strata range of its `.bpl` line. Nodes without a
