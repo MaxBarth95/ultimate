@@ -1,0 +1,37 @@
+{
+  "lines": {
+    "1": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "2": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "3": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "4": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "5": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "6": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "7": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "8": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "9": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "10": {"endColumn":56,"endLine":5,"startColumn":1,"startLine":5},
+    "11": {"endColumn":29,"endLine":6,"startColumn":1,"startLine":6},
+    "13": {"endColumn":52,"endLine":8,"startColumn":1,"startLine":7},
+    "14": {"check":"postcondition all_p","endColumn":49,"endLine":8,"label":"all_p","startColumn":8,"startLine":8},
+    "16": {"endColumn":3,"endLine":13,"startColumn":1,"startLine":9},
+    "17": {"endColumn":3,"endLine":13,"startColumn":1,"startLine":9},
+    "18": {"endColumn":16,"endLine":10,"startColumn":3,"startLine":10},
+    "19": {"endColumn":16,"endLine":10,"startColumn":3,"startLine":10},
+    "20": {"endColumn":22,"endLine":11,"startColumn":3,"startLine":11},
+    "21": {"check":"assertion one","endColumn":26,"endLine":12,"label":"one","startColumn":3,"startLine":12},
+    "22": {"endColumn":3,"endLine":13,"startColumn":1,"startLine":9}
+  },
+  "procedures": {
+    "Oracle": {"kind":"procedure","line":7,"name":"Oracle","variables":{"b":{"kind":"out","line":7,"name":"b"}}},
+    "Caller": {"kind":"procedure","line":9,"name":"Caller","variables":{"b":{"kind":"local","line":10,"name":"b"}}}
+  },
+  "globals": {
+    "Nil": {"kind":"constructor","line":5,"name":"Nil"},
+    "Cons": {"kind":"constructor","line":5,"name":"Cons"},
+    "List$2E$2EisNil": {"kind":"tester","line":5,"name":"List..isNil"},
+    "List$2E$2EisCons": {"kind":"tester","line":5,"name":"List..isCons"},
+    "List$2E$2Ehead": {"kind":"selector","line":5,"name":"List..head"},
+    "List$2E$2Etail": {"kind":"selector","line":5,"name":"List..tail"},
+    "p": {"kind":"function","line":6,"name":"p"}
+  }
+}

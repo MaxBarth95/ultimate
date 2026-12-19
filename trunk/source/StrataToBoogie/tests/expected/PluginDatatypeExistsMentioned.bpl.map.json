@@ -1,0 +1,30 @@
+{
+  "lines": {
+    "1": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "2": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "3": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "4": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "5": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "6": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "7": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "8": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "9": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "10": {"endColumn":56,"endLine":7,"startColumn":1,"startLine":7},
+    "12": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":9},
+    "13": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":9},
+    "14": {"endColumn":77,"endLine":10,"generated":"datatypeFacts","startColumn":3,"startLine":10},
+    "15": {"check":"assertion given","endColumn":77,"endLine":10,"label":"given","startColumn":3,"startLine":10},
+    "16": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":9}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":9,"name":"P","variables":{"l":{"kind":"in","line":9,"name":"l"},"x":{"kind":"in","line":9,"name":"x"}}}
+  },
+  "globals": {
+    "Nil": {"kind":"constructor","line":7,"name":"Nil"},
+    "Cons": {"kind":"constructor","line":7,"name":"Cons"},
+    "List$2E$2EisNil": {"kind":"tester","line":7,"name":"List..isNil"},
+    "List$2E$2EisCons": {"kind":"tester","line":7,"name":"List..isCons"},
+    "List$2E$2Ehead": {"kind":"selector","line":7,"name":"List..head"},
+    "List$2E$2Etail": {"kind":"selector","line":7,"name":"List..tail"}
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "lines": {
+    "1": {"endColumn":21,"endLine":6,"startColumn":1,"startLine":4},
+    "2": {"endColumn":21,"endLine":6,"startColumn":1,"startLine":4},
+    "3": {"check":"lemma c_terminates_0","endColumn":21,"endLine":6,"label":"c_terminates_0","startColumn":1,"startLine":4},
+    "4": {"endColumn":21,"endLine":6,"startColumn":1,"startLine":4},
+    "6": {"endColumn":21,"endLine":6,"startColumn":1,"startLine":4},
+    "7": {"endColumn":21,"endLine":6,"startColumn":1,"startLine":4},
+    "8": {"check":"lemma c_terminates_1","endColumn":21,"endLine":6,"label":"c_terminates_1","startColumn":1,"startLine":4},
+    "9": {"endColumn":21,"endLine":6,"startColumn":1,"startLine":4},
+    "11": {"endColumn":21,"endLine":6,"startColumn":1,"startLine":4},
+    "12": {"endColumn":18,"endLine":6,"startColumn":3,"startLine":6},
+    "14": {"endColumn":41,"endLine":7,"startColumn":1,"startLine":7},
+    "15": {"endColumn":41,"endLine":7,"startColumn":1,"startLine":7},
+    "16": {"check":"assertion one","endColumn":38,"endLine":7,"label":"one","startColumn":17,"startLine":7},
+    "17": {"endColumn":41,"endLine":7,"startColumn":1,"startLine":7}
+  },
+  "procedures": {
+    "lemma$c_terminates_0": {"kind":"lemma","line":4,"name":"c_terminates_0","variables":{}},
+    "lemma$c_terminates_1": {"kind":"lemma","line":4,"name":"c_terminates_1","variables":{}},
+    "P": {"kind":"procedure","line":7,"name":"P","variables":{}}
+  },
+  "globals": {
+    "c": {"kind":"function","line":4,"name":"c"}
+  }
+}

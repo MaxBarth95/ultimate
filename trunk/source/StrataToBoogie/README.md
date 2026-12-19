@@ -157,8 +157,9 @@ mode checks every procedure with a body, with its `requires` assumed.
   | `lemma [L]: e;`, also with parameters | `procedure lemma$L() { assert {:label "L"} e; }`, never an axiom |
 
   **Axiom scope.** Strata applies an axiom or `distinct` only to the procedures and lemmas declared after it, Ultimate
-  to the whole program. An axiom or `distinct` after the first procedure or lemma is therefore rejected (exit 4, at
-  the axiom). Programs that declare every axiom first are exported as they are.
+  to the whole program. Since step 10 the exporter writes every axiom and `distinct` in Strata's order, marked
+  `{:strata_axiom}` or `{:strata_distinct}`, and the plugin rejects one after the first procedure or lemma (up to
+  step 9 the exporter did, with exit 4, at the axiom).
 - **Expressions.** `int`, `bool`, `real` and bit-vector literals and variables, constants, and applications of
   declared functions. `==`, `!=`, `!`, `&&`, `||`, `==>` and `<==>` are kept. `if c then a else b` is kept. The
   operators of each type are described in [Step 4](#step-4-functions-arithmetic-maps-quantifiers). Anything else is
@@ -352,7 +353,9 @@ selectors of selectors, values in maps, results of uninterpreted functions, func
 quantified assumptions, `exists` in assumptions, and a field of a finite datatype that no statement mentions.
 Counterexamples do not show values of datatype variables.
 
-**Quantifiers that need a witness: rejected.** To prove `exists k :: List..isCons(k) && List..head!(k) == x`, the
+**Quantifiers that need a witness: rejected.** Since step 10 the plugin applies this rule
+(`StrataSupportChecker`), on the Boogie, with the datatypes marked `{:strata_datatype}`; up to step 9 the exporter
+did. To prove `exists k :: List..isCons(k) && List..head!(k) == x`, the
 solver needs a witness, `Cons(x, Nil)`, but the facts say nothing about terms the program does not mention, so
 Automizer would report a counterexample that no real list has (`strata verify` says unknown). In the same way, after
 `assume forall k : List :: List..isCons(k) ==> List..head!(k) != x`, which no real list satisfies but only the
@@ -390,6 +393,12 @@ exporter adds, and not on the hypotheses about rank functions that step 8 drops 
 syntactic: an `exists` is rejected even when the program mentions a witness (`RejectDatatypeExistsMentioned`).
 
 ### Step 8: `rec` functions
+
+Since step 10, the definition is exported as well, as `axiom {:strata_rec_def "f"} (forall ...)` after the block,
+and the function is marked `{:strata_rec}`. The plugin drops the definition and rejects what the text below calls
+rejected; the values of ground applications are marked `{:strata_rec_value}`, and those the evaluator does not
+compute `{:strata_rec_no_value "why"}` (`docs/strata-frontend/EXCHANGE.md` §2.4). The rest of this section describes
+the encoding up to step 9, which is what Ultimate still gets.
 
 A `rec` block (also mutual) declares each function without a body and without a defining axiom:
 
@@ -537,6 +546,11 @@ The script runs the exporter on each `tests/*.core.st`. It compares the exit cod
 (`expected/<name>.out`) and, on success, the `.bpl` and the `.bpl.map.json` with the expected files. It exits
 non-zero on any difference.
 
+Since step 10, a `Plugin*` test is a program that the exporter writes, with its markers, and that the plugin
+rejects (`StrataSupportChecker`); its regression twin `trunk/examples/programs/regression/strata/unsupported_*.core.st`
+checks the rejection. A `Reject*` test is a refusal of the exporter itself, which steps 11 to 13 remove where Strata
+supports the construct.
+
 | Input | Expected exporter result | Automizer (`AutomizerBpl.xml`) | `strata verify` |
 |---|---|---|---|
 | `SimpleProc` (Strata `Examples/`) | `.bpl` | SAFE | 2/2 pass |
@@ -567,15 +581,15 @@ non-zero on any difference.
 | `RecDatatype` (list-valued `app`, `rev`, `len` on constructor terms) | `.bpl` | SAFE | 6/6 pass |
 | `CfgDeadInvariant` (string `loopInvariant` on a block the entry does not reach) | `.bpl` | SAFE | 1/1 pass (`--vcgen symexec`) |
 | `RejectTypeParams`, `RejectCover`, `RejectPolyProc` (study s07), `RejectDatatypeParams` | exit 4 | | |
-| `RejectDatatypeExists` (was regression `dt_exists_fresh`), `RejectDatatypeExistsMentioned` (was `dt_exists`), `RejectDatatypeNotForall`, `RejectDatatypeExistsEnsures`, `RejectDatatypeExistsInvariant`, `RejectDatatypeQuantInFunction` | exit 4 | | |
-| `RejectDatatypeAssumeVacuous` (was regression `dt_assume_vacuous`), `RejectDatatypeForallAxiom`, `RejectDatatypeForallRequires`, `RejectDatatypeNotExistsFreeRequires`, `RejectDatatypeForallBodylessEnsures` (universal force in an assumption) | exit 4 | | |
-| `RejectRecSymbolic`, `RejectRecSymbolicFunction` (application to a variable, in a procedure and in a function body) | exit 4 | | |
-| `RejectRecFuel` (`fib(40)`: more than 1,000,000 evaluation steps), `RejectRecStuck` (evaluation stops at an uninterpreted function) | exit 4 | | |
+| `PluginDatatypeExists` (was regression `dt_exists_fresh`), `PluginDatatypeExistsMentioned` (was `dt_exists`), `PluginDatatypeNotForall`, `PluginDatatypeExistsEnsures`, `PluginDatatypeExistsInvariant`, `PluginDatatypeQuantInFunction` | `.bpl`; the plugin rejects it (regression `unsupported_*`) | | |
+| `PluginDatatypeAssumeVacuous` (was regression `dt_assume_vacuous`), `PluginDatatypeForallAxiom`, `PluginDatatypeForallRequires`, `PluginDatatypeNotExistsFreeRequires`, `PluginDatatypeForallBodylessEnsures` (universal force in an assumption) | `.bpl`; the plugin rejects it | | |
+| `PluginRecSymbolic`, `PluginRecSymbolicFunction` (application to a variable, in a procedure and in a function body), `PluginRecNoParams` | `.bpl`; the plugin rejects it | | |
+| `PluginRecFuel` (`fib(40)`: more than 1,000,000 evaluation steps), `PluginRecStuck` (evaluation stops at an uninterpreted function): `{:strata_rec_no_value}` | `.bpl`; the plugin rejects it | | |
 | `RejectHeapApi` (`Field`, without `--heap-api on`) | exit 4 | | |
 | `RejectCfgStringInvariant` (string `loopInvariant` on a reachable block) | exit 1 | | |
 | `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda`, `RejectBvToInt`, `RejectAsBv` | exit 4 | | |
-| `RejectAxiomAfterCheck` (axiom after a generated well-formedness lemma) | exit 4 | | |
-| `RejectAxiomAfterProc`, `RejectDistinctAfterProc`, `RejectAxiomAfterLemma` (study s30a-s30c) | exit 4 | | |
+| `PluginAxiomAfterCheck` (axiom after a generated well-formedness lemma) | `.bpl`; the plugin rejects it | | |
+| `PluginAxiomAfterProc`, `PluginDistinctAfterProc`, `PluginAxiomAfterLemma` (study s30a-s30c) | `.bpl`; the plugin rejects it | | |
 | `RejectOldInParam`, `RejectOldOutParam`, `RejectOldLocal`, `RejectOldRequires` (study s35b-s35e) | exit 1 | | |
 | `RejectLabelNested`, `RejectLabelCfg` (study s32b, s32c) | exit 1 | | |
 | `RejectTypeError`, `RejectParseError` | exit 1 | | |

@@ -54,7 +54,7 @@
     "54": {"endColumn":20,"endLine":55,"startColumn":9,"startLine":55},
     "55": {"endColumn":8,"endLine":56,"startColumn":7,"startLine":54},
     "56": {"endColumn":26,"endLine":57,"startColumn":7,"startLine":57},
-    "57": {"check":"check measure_decrease (the decreases measure of the loop decreases)","endColumn":30,"endLine":41,"label":"measure_decrease","startColumn":17,"startLine":41},
+    "57": {"check":"check measure_decrease (the decreases measure of the loop decreases)","endColumn":30,"endLine":41,"label":"measure_decrease","startColumn":17,"startLine":41,"value":true},
     "58": {"endColumn":6,"endLine":58,"startColumn":5,"startLine":40},
     "59": {"endColumn":4,"endLine":59,"startColumn":3,"startLine":39},
     "60": {"check":"assertion q","endColumn":77,"endLine":60,"label":"q","startColumn":3,"startLine":60},

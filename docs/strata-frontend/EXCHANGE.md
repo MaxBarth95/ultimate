@@ -141,6 +141,26 @@ It never uses:
 - `break`, `where`, `{:bvbuiltin}`, `old`, `unique`, `implementation` or type parameters;
 - a recursive function body.
 
+**Markers (since step 10).** The exporter writes everything Strata supports (`PLAN.md`, "Who supports what"). What
+Boogie has no syntax for, or what has another meaning in Boogie, is written as Boogie that Ultimate's parser reads,
+with a `{:strata_...}` attribute that says what it stands for. The plugin's `StrataSupportChecker` reads these
+markers and decides what Ultimate can verify.
+
+| Marker | On | Meaning |
+|---|---|---|
+| `{:strata_axiom}`, `{:strata_distinct}` | `axiom` | A Strata axiom, or one pair of a `distinct`. As in Strata, it applies only to the procedures and lemmas declared after it; the declarations are in Strata's order |
+| `{:strata_rec}`, `{:strata_rec "unverified"}` | `function` | A `rec` function, without a Boogie body. `unverified`: Strata checks no termination for it |
+| `{:strata_rec_def "f"}` | `axiom` | The definition of the `rec` function `f`: `(forall x :: f(x) == body)`, with the body as Strata's passes leave it |
+| `{:strata_rec_value}` | `axiom` | The value of a ground application, `f(5) == 120`, computed by Strata's evaluator. A true fact |
+| `{:strata_rec_no_value "why"}` | `axiom` | A ground application whose value the evaluator did not compute, and why: `f(5) == f(5)` says nothing |
+| `{:strata_datatype}` | `type` | A Strata datatype |
+| `{:strata_constructor}`, `{:strata_tester}`, `{:strata_selector}` | `const`, `function` | Its constructors, testers and selectors |
+| `{:strata_rank}` | `function` | `D$size`, which stands for Strata's `adtRank` |
+| `{:strata_generated}` | `procedure` | A lemma that Strata generates (termination, well-formedness) |
+| `{:strata_termination}` | `procedure` | A termination lemma; its hypotheses are Strata's rank axioms |
+
+The source map's `value` field (§3.3) belongs to the same vocabulary.
+
 **Every statement and every contract clause is on its own line.** That makes the `.bpl` line the key of the
 source map.
 
@@ -199,7 +219,10 @@ source map.
 Optional fields:
 - `label`: the Strata label;
 - `check`: what is checked on this line, as a noun phrase for messages;
-- `generated`: the line's statement has no Strata counterpart.
+- `generated`: the line's statement has no Strata counterpart;
+- `value` (since step 10): the formula on this line is one that Strata uses as a value or condition, which later
+  claims can depend on either way, although Boogie states it as an `assume` or `assert`: the conditions of a `cfg`
+  branch and the decrease of a loop measure.
 
 ```json
 "14": {"check":"precondition n_pos of Main","label":"n_pos","startLine":16,"startColumn":8,"endLine":16,"endColumn":39},
@@ -236,7 +259,14 @@ or `selector`.
 1. **Read the source map** (`StrataSourceMap.read`). If it is malformed, the result is an `ExceptionOrErrorResult`.
 2. **Parse `out.bpl`** with Ultimate's own Boogie `Lexer` and `Parser`. The result is a Boogie `Unit`, the same
    object a `.bpl` input would give.
-3. **Relocate** (`StrataLocationRelocator.relocate`). It walks the whole AST and does three things:
+3. **Check support** (`StrataSupportChecker`, since step 10). It reads the markers (§2.4) and rejects what Ultimate
+   does not support, each as an `UnsupportedSyntaxResult` at its Strata location:
+   - a Strata axiom or `distinct` after the first procedure or lemma;
+   - `rec` functions marked unverified, without parameters or without a definition;
+   - applications of `rec` functions to arguments that are not ground, and ground applications without a value;
+   - datatype quantifiers that need a witness (`LIMITATIONS.md` §4.4).
+   It also drops the `rec` definitions, which z3 cannot use, and the rank hypotheses of termination lemmas.
+4. **Relocate** (`StrataLocationRelocator.relocate`). It walks the whole AST and does three things:
    - **Locations:** it replaces each node's location by the Strata range of its `.bpl` line. Nodes without a
      location inherit their parent's.
    - **Contract clauses:** the parser starts the location of a `requires`, `ensures` or `modifies` clause at its
@@ -246,8 +276,8 @@ or `selector`.
      new messages built from it. The kind of each check (`Spec`) is unchanged, so verdicts can't change; only the
      wording does.
    - **Generated statements:** it collects the statements on lines marked `generated`, for the backtranslator.
-4. **Store the tables:** the identifier tables (`procedures`, `globals`) are stored for the backtranslator.
-5. **Hand over:** the `Unit` goes to the rest of the toolchain, and `StrataBacktranslator` is registered as the
+5. **Store the tables:** the identifier tables (`procedures`, `globals`) are stored for the backtranslator.
+6. **Hand over:** the `Unit` goes to the rest of the toolchain, and `StrataBacktranslator` is registered as the
    first translator of the backtranslation chain.
 
 From here on, the toolchain does not know the program came from Strata.

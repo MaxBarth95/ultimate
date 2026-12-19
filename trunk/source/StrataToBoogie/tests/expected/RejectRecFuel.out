@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: the value of `fib` at ground arguments: Strata's evaluator does not reach it within 1000000 steps","range":{"endColumn":27,"endLine":9,"startColumn":24,"startLine":9},"severity":"error"}

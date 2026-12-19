@@ -18,7 +18,7 @@
     "16": {"check":"check measure_lb (the decreases measure of the loop is not negative)","endColumn":28,"endLine":14,"label":"measure_lb","startColumn":15,"startLine":14},
     "17": {"endColumn":28,"endLine":18,"startColumn":5,"startLine":18},
     "18": {"endColumn":24,"endLine":19,"startColumn":5,"startLine":19},
-    "19": {"check":"check measure_decrease (the decreases measure of the loop decreases)","endColumn":28,"endLine":14,"label":"measure_decrease","startColumn":15,"startLine":14},
+    "19": {"check":"check measure_decrease (the decreases measure of the loop decreases)","endColumn":28,"endLine":14,"label":"measure_decrease","startColumn":15,"startLine":14,"value":true},
     "20": {"endColumn":4,"endLine":20,"startColumn":3,"startLine":13},
     "21": {"check":"assertion sum_assert","endColumn":71,"endLine":21,"label":"sum_assert","startColumn":3,"startLine":21},
     "22": {"check":"assertion neg_cond","endColumn":31,"endLine":22,"label":"neg_cond","startColumn":3,"startLine":22},

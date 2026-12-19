@@ -1,0 +1,29 @@
+{
+  "lines": {
+    "1": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "2": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "3": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "4": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "5": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "6": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "7": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "8": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "9": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "10": {"endColumn":56,"endLine":6,"startColumn":1,"startLine":6},
+    "12": {"endColumn":3,"endLine":10,"startColumn":1,"startLine":8},
+    "13": {"endColumn":3,"endLine":10,"startColumn":1,"startLine":8},
+    "14": {"check":"assertion fresh","endColumn":77,"endLine":9,"label":"fresh","startColumn":3,"startLine":9},
+    "15": {"endColumn":3,"endLine":10,"startColumn":1,"startLine":8}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":8,"name":"P","variables":{"x":{"kind":"in","line":8,"name":"x"}}}
+  },
+  "globals": {
+    "Nil": {"kind":"constructor","line":6,"name":"Nil"},
+    "Cons": {"kind":"constructor","line":6,"name":"Cons"},
+    "List$2E$2EisNil": {"kind":"tester","line":6,"name":"List..isNil"},
+    "List$2E$2EisCons": {"kind":"tester","line":6,"name":"List..isCons"},
+    "List$2E$2Ehead": {"kind":"selector","line":6,"name":"List..head"},
+    "List$2E$2Etail": {"kind":"selector","line":6,"name":"List..tail"}
+  }
+}

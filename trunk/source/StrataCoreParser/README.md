@@ -22,6 +22,7 @@ java ... -tc AutomizerBpl.xml -s AutomizerBpl.epf -i file.core.st
 |---|---|
 | `StrataCoreSource` | the `ISource`: runs the exporter, maps its diagnostics to results, parses the Boogie file, registers the backtranslator |
 | `StrataSourceMap` | reads the source map `<out>.bpl.map.json` (format: README of StrataToBoogie, "Usage") |
+| `StrataSupportChecker` | decides what Ultimate supports (`docs/strata-frontend/PLAN.md`, "Who supports what"): reads the exporter's `{:strata_...}` markers, rejects unsupported constructs with `UnsupportedSyntaxResult` at their Strata location, drops `rec` definitions and the rank hypotheses of termination lemmas |
 | `StrataLocationRelocator` | gives every Boogie node its Strata location, and every check the message of its Strata obligation |
 | `StrataBacktranslator` | translates counterexamples to Strata names |
 | `StrataNames` | undoes the exporter's renaming for names that are not in the source map's table |
@@ -125,4 +126,6 @@ The exporter's output is read as UTF-8, so non-ASCII text in its messages (`≠`
 `trunk/examples/programs/regression/strata/` with `StrataRegressionTestSuite` (UltimateRegressionTest). The verdict is
 on the first line of each file. A line `//#Result: text` requires a result whose long description (for a
 counterexample: message and trace) contains `text`; a line `//#NotInResult: text` requires that none does. The
-`results_*.core.st` files use these to check messages, counterexamples and non-ASCII diagnostics.
+`results_*.core.st` files use these to check messages, counterexamples and non-ASCII diagnostics. A first line
+`//#Unsupported` expects the plugin to reject the program with an `UnsupportedSyntaxResult` and no other error; the
+`unsupported_*.core.st` files test `StrataSupportChecker` this way, with the rejection message in a `//#Result:` line.

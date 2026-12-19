@@ -1,19 +1,19 @@
-type Option;
+type {:strata_datatype} Option;
 function Option$tag($x: Option): int;
-const None: Option;
-function Some(val: int): Option;
-function Option$2E$2EisNone($x: Option): bool;
-function Option$2E$2EisSome($x: Option): bool;
-function Option$2E$2Eval($x: Option): int;
+const {:strata_constructor} None: Option;
+function {:strata_constructor} Some(val: int): Option;
+function {:strata_tester} Option$2E$2EisNone($x: Option): bool;
+function {:strata_tester} Option$2E$2EisSome($x: Option): bool;
+function {:strata_selector} Option$2E$2Eval($x: Option): int;
 axiom Option$tag(None) == 0 && Option$2E$2EisNone(None) && !Option$2E$2EisSome(None);
 const dflt: Option;
 axiom Option$tag(Some(0)) == 1 && !Option$2E$2EisNone(Some(0)) && Option$2E$2EisSome(Some(0)) && Option$2E$2Eval(Some(0)) == 0;
 axiom dflt == Some(0);
 axiom 0 <= Option$tag(dflt) && Option$tag(dflt) < 2 && (Option$2E$2EisNone(dflt) <==> Option$tag(dflt) == 0) && (Option$2E$2EisSome(dflt) <==> Option$tag(dflt) == 1) && (Option$2E$2EisNone(dflt) ==> dflt == None) && (Option$2E$2EisSome(dflt) ==> dflt == Some(Option$2E$2Eval(dflt)));
-axiom Option$2E$2EisSome(dflt);
-axiom (forall x$q0: int :: (Option$tag(Some(x$q0)) == 1 && !Option$2E$2EisNone(Some(x$q0)) && Option$2E$2EisSome(Some(x$q0)) && Option$2E$2Eval(Some(x$q0)) == x$q0 ==> (Option$2E$2Eval(Some(x$q0)) == x$q0)));
+axiom {:strata_axiom} Option$2E$2EisSome(dflt);
+axiom {:strata_axiom} (forall x$q0: int :: (Option$tag(Some(x$q0)) == 1 && !Option$2E$2EisNone(Some(x$q0)) && Option$2E$2EisSome(Some(x$q0)) && Option$2E$2Eval(Some(x$q0)) == x$q0 ==> (Option$2E$2Eval(Some(x$q0)) == x$q0)));
 
-procedure lemma$getOr_body_calls_Option$2E$2Eval_0()
+procedure {:strata_generated} lemma$getOr_body_calls_Option$2E$2Eval_0()
 {
   assert {:label "getOr_body_calls_Option..val_0"} (forall o$q0: Option :: (0 <= Option$tag(o$q0) && Option$tag(o$q0) < 2 && (Option$2E$2EisNone(o$q0) <==> Option$tag(o$q0) == 0) && (Option$2E$2EisSome(o$q0) <==> Option$tag(o$q0) == 1) && (Option$2E$2EisNone(o$q0) ==> o$q0 == None) && (Option$2E$2EisSome(o$q0) ==> o$q0 == Some(Option$2E$2Eval(o$q0))) ==> (forall d$q1: int :: (Option$2E$2EisSome(o$q0) ==> Option$2E$2EisSome(o$q0)))));
 }
@@ -21,12 +21,12 @@ procedure lemma$getOr_body_calls_Option$2E$2Eval_0()
 function getOr(o: Option, d: int): int { if Option$2E$2EisSome(o) then Option$2E$2Eval(o) else d }
 function wrap(x: int): Option { Some(x) }
 
-procedure lemma$Callee_pre_free_val_calls_Option$2E$2Eval_0()
+procedure {:strata_generated} lemma$Callee_pre_free_val_calls_Option$2E$2Eval_0()
 {
   assert {:label "Callee_pre_free_val_calls_Option..val_0"} (forall o$q0: Option :: (0 <= Option$tag(o$q0) && Option$tag(o$q0) < 2 && (Option$2E$2EisNone(o$q0) <==> Option$tag(o$q0) == 0) && (Option$2E$2EisSome(o$q0) <==> Option$tag(o$q0) == 1) && (Option$2E$2EisNone(o$q0) ==> o$q0 == None) && (Option$2E$2EisSome(o$q0) ==> o$q0 == Some(Option$2E$2Eval(o$q0))) ==> (forall r$q1: int :: (Option$2E$2EisSome(o$q0) ==> Option$2E$2EisSome(o$q0)))));
 }
 
-procedure lemma$Callee_post_r_val_calls_Option$2E$2Eval_0()
+procedure {:strata_generated} lemma$Callee_post_r_val_calls_Option$2E$2Eval_0()
 {
   assert {:label "Callee_post_r_val_calls_Option..val_0"} (forall o$q0: Option :: (0 <= Option$tag(o$q0) && Option$tag(o$q0) < 2 && (Option$2E$2EisNone(o$q0) <==> Option$tag(o$q0) == 0) && (Option$2E$2EisSome(o$q0) <==> Option$tag(o$q0) == 1) && (Option$2E$2EisNone(o$q0) ==> o$q0 == None) && (Option$2E$2EisSome(o$q0) ==> o$q0 == Some(Option$2E$2Eval(o$q0))) ==> (forall r$q1: int :: (Option$2E$2EisSome(o$q0) ==> ((Option$2E$2Eval(o$q0) != 1) ==> Option$2E$2EisSome(o$q0))))));
 }

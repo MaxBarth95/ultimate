@@ -1,0 +1,29 @@
+{
+  "lines": {
+    "1": {"endColumn":28,"endLine":5,"startColumn":1,"startLine":5},
+    "3": {"endColumn":53,"endLine":8,"startColumn":1,"startLine":6},
+    "4": {"endColumn":53,"endLine":8,"startColumn":1,"startLine":6},
+    "5": {"check":"lemma f_terminates_0","endColumn":53,"endLine":8,"label":"f_terminates_0","startColumn":1,"startLine":6},
+    "6": {"endColumn":53,"endLine":8,"startColumn":1,"startLine":6},
+    "8": {"endColumn":53,"endLine":8,"startColumn":1,"startLine":6},
+    "9": {"endColumn":53,"endLine":8,"startColumn":1,"startLine":6},
+    "10": {"check":"lemma f_terminates_1","endColumn":53,"endLine":8,"label":"f_terminates_1","startColumn":1,"startLine":6},
+    "11": {"endColumn":53,"endLine":8,"startColumn":1,"startLine":6},
+    "13": {"endColumn":53,"endLine":8,"startColumn":1,"startLine":6},
+    "14": {"endColumn":50,"endLine":8,"startColumn":3,"startLine":8},
+    "16": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":9},
+    "17": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":9},
+    "18": {"check":"assertion f2","endColumn":29,"endLine":10,"label":"f2","startColumn":3,"startLine":10},
+    "19": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":9},
+    "21": {"endColumn":17,"endLine":10,"startColumn":16,"startLine":10}
+  },
+  "procedures": {
+    "lemma$f_terminates_0": {"kind":"lemma","line":6,"name":"f_terminates_0","variables":{}},
+    "lemma$f_terminates_1": {"kind":"lemma","line":6,"name":"f_terminates_1","variables":{}},
+    "P": {"kind":"procedure","line":9,"name":"P","variables":{}}
+  },
+  "globals": {
+    "g": {"kind":"function","line":5,"name":"g"},
+    "f": {"kind":"function","line":6,"name":"f"}
+  }
+}

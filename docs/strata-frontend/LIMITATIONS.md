@@ -47,8 +47,13 @@ It does not translate the construct approximately. The cost of this is coverage 
 
 **Since step 9, the plugin rejects, not the exporter.** By the design rule in `PLAN.md`, "Who supports what", the
 exporter exports everything Strata supports, and only the plugin rejects what Ultimate does not support. The principle
-above stays, but moves to the plugin. Steps 10 to 14 make that change; until then, the exporter rejects as described
-in this document.
+above stays, but moves to the plugin. Steps 10 to 14 make that change; where this document says the exporter
+rejects, read "the exporter or, since the step named, the plugin".
+- **Step 10** moved into the plugin (`StrataSupportChecker`): the axiom scope rule (§3.1), the datatype witness
+  rule (§4.4), and the `rec` rules (§4.5: symbolic applications, values not computed, `rec` functions unverified,
+  without parameters or without a body). The exporter now writes `rec` definitions; the plugin drops them, and the
+  rank hypotheses of termination lemmas, before Ultimate sees the program. On the 1660 programs exported in step 8,
+  Ultimate gets the same Boogie as before (step 10 in `PLAN.md`).
 
 ### 1.3 How firm each part is
 

@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: `exists` over `List` in a formula that is proved (the exporter's datatype facts cover only the terms the program mentions, so a witness that it does not mention is missed, which could give a false UNSAFE)","range":{"endColumn":34,"endLine":9,"startColumn":26,"startLine":9},"severity":"error"}

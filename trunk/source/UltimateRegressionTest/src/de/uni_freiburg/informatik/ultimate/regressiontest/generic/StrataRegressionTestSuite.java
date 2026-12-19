@@ -32,7 +32,10 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
+import de.uni_freiburg.informatik.ultimate.core.lib.results.UnsupportedSyntaxResult;
 import de.uni_freiburg.informatik.ultimate.core.model.results.IResult;
+import de.uni_freiburg.informatik.ultimate.core.model.results.IResultWithSeverity;
+import de.uni_freiburg.informatik.ultimate.core.model.results.IResultWithSeverity.Severity;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.regressiontest.AbstractRegressionTestSuite;
 import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataCorePreferenceInitializer;
@@ -44,7 +47,9 @@ import de.uni_freiburg.informatik.ultimate.test.util.TestUtil;
 
 /**
  * Regression tests for Strata Core programs ({@code .core.st}) in {@code examples/programs/regression/strata}. The
- * expected verdict is on the first line of each file ({@code //#Safe}, {@code //#Unsafe}, {@code //#SyntaxError}).
+ * expected verdict is on the first line of each file ({@code //#Safe}, {@code //#Unsafe}, {@code //#SyntaxError}, or
+ * {@code //#Unsupported}: the plugin rejects a construct that Ultimate does not support, with an
+ * {@code UnsupportedSyntaxResult}).
  *
  * A file may also state text that Ultimate's results must contain: each line {@code //#Result: text} requires a result
  * whose long description (for a counterexample: the message and the trace) contains {@code text}, and each line
@@ -58,6 +63,7 @@ public class StrataRegressionTestSuite extends AbstractRegressionTestSuite {
 
 	private static final long DEFAULT_TIMEOUT = 60 * 1000L;
 	private static final boolean UNKNOWN_IS_SUCCESS = false;
+	private static final String UNSUPPORTED = "#Unsupported";
 
 	private final boolean mExporterFound;
 
@@ -76,6 +82,9 @@ public class StrataRegressionTestSuite extends AbstractRegressionTestSuite {
 		if (!mExporterFound) {
 			return new SkipDecider(getSkipMessage());
 		}
+		if (expectsUnsupported(runDefinition.getInput())) {
+			return new ResultTextDecider(new UnsupportedDecider(), runDefinition.getInput());
+		}
 		return new ResultTextDecider(new SafetyCheckTestResultDecider(runDefinition, UNKNOWN_IS_SUCCESS),
 				runDefinition.getInput());
 	}
@@ -89,6 +98,20 @@ public class StrataRegressionTestSuite extends AbstractRegressionTestSuite {
 		return new ResultTextDecider(
 				new SafetyCheckTestResultDecider(runDefinition, UNKNOWN_IS_SUCCESS, overriddenExpectedVerdict),
 				runDefinition.getInput());
+	}
+
+	private static boolean expectsUnsupported(final File[] inputs) {
+		for (final File input : inputs) {
+			try {
+				final List<String> lines = Files.readAllLines(input.toPath(), StandardCharsets.UTF_8);
+				if (!lines.isEmpty() && lines.get(0).contains(UNSUPPORTED)) {
+					return true;
+				}
+			} catch (final IOException e) {
+				throw new IllegalStateException("Cannot read " + input, e);
+			}
+		}
+		return false;
 	}
 
 	private static String getSkipMessage() {
@@ -177,6 +200,53 @@ public class StrataRegressionTestSuite extends AbstractRegressionTestSuite {
 		@Override
 		public boolean getJUnitSuccess(final TestResult actualResult) {
 			return mDecider.getJUnitSuccess(actualResult);
+		}
+	}
+
+	/**
+	 * Succeeds if Ultimate reported an {@link UnsupportedSyntaxResult} and no verdict.
+	 */
+	private static final class UnsupportedDecider implements ITestResultDecider {
+
+		private String mMessage = "";
+
+		@Override
+		public TestResult getTestResult(final IUltimateServiceProvider services) {
+			boolean unsupported = false;
+			for (final List<IResult> results : services.getResultService().getResults().values()) {
+				for (final IResult r : results) {
+					if (r instanceof UnsupportedSyntaxResult) {
+						unsupported = true;
+					} else if (r instanceof IResultWithSeverity
+							&& ((IResultWithSeverity) r).getSeverity() == Severity.ERROR) {
+						mMessage = "unexpected error result: " + r.getShortDescription();
+						return TestResult.FAIL;
+					}
+				}
+			}
+			mMessage = unsupported ? "rejected as unsupported, as expected" : "no UnsupportedSyntaxResult";
+			return unsupported ? TestResult.SUCCESS : TestResult.FAIL;
+		}
+
+		@Override
+		public TestResult getTestResult(final IUltimateServiceProvider services, final Throwable e) {
+			mMessage = "exception: " + e;
+			return TestResult.FAIL;
+		}
+
+		@Override
+		public String getResultMessage() {
+			return mMessage;
+		}
+
+		@Override
+		public String getResultCategory() {
+			return mMessage;
+		}
+
+		@Override
+		public boolean getJUnitSuccess(final TestResult actualResult) {
+			return actualResult == TestResult.SUCCESS;
 		}
 	}
 

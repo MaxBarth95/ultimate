@@ -7,13 +7,13 @@ const flag: bool;
 const flag2: int;
 function f(x: int): int;
 function g(a: T, b: int): bool;
-axiom (forall x$q0: int :: (f(x$q0) > 0));
-axiom (forall y$q0: int :: (f(y$q0) == f(y$q0 + 0)));
-axiom t1 != t2;
+axiom {:strata_axiom} (forall x$q0: int :: (f(x$q0) > 0));
+axiom {:strata_axiom} (forall y$q0: int :: (f(y$q0) == f(y$q0 + 0)));
+axiom {:strata_distinct} t1 != t2;
 const k3: int;
-axiom k != flag2;
-axiom k != k3;
-axiom flag2 != k3;
+axiom {:strata_distinct} k != flag2;
+axiom {:strata_distinct} k != k3;
+axiom {:strata_distinct} flag2 != k3;
 
 procedure lemma$f_nonneg()
 {

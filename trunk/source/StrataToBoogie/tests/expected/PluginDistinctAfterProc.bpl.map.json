@@ -1,0 +1,23 @@
+{
+  "lines": {
+    "1": {"endColumn":16,"endLine":4,"startColumn":1,"startLine":4},
+    "2": {"endColumn":16,"endLine":5,"startColumn":1,"startLine":5},
+    "4": {"endColumn":60,"endLine":6,"startColumn":1,"startLine":6},
+    "5": {"endColumn":60,"endLine":6,"startColumn":1,"startLine":6},
+    "6": {"check":"assertion before_distinct","endColumn":57,"endLine":6,"label":"before_distinct","startColumn":22,"startLine":6},
+    "7": {"endColumn":60,"endLine":6,"startColumn":1,"startLine":6},
+    "9": {"endColumn":24,"endLine":7,"label":"d","startColumn":1,"startLine":7},
+    "11": {"endColumn":58,"endLine":8,"startColumn":1,"startLine":8},
+    "12": {"endColumn":58,"endLine":8,"startColumn":1,"startLine":8},
+    "13": {"check":"assertion after_distinct","endColumn":55,"endLine":8,"label":"after_distinct","startColumn":21,"startLine":8},
+    "14": {"endColumn":58,"endLine":8,"startColumn":1,"startLine":8}
+  },
+  "procedures": {
+    "Before": {"kind":"procedure","line":6,"name":"Before","variables":{}},
+    "After": {"kind":"procedure","line":8,"name":"After","variables":{}}
+  },
+  "globals": {
+    "c1": {"kind":"constant","line":4,"name":"c1"},
+    "c2": {"kind":"constant","line":5,"name":"c2"}
+  }
+}

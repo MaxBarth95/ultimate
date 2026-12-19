@@ -49,6 +49,7 @@ def sourceMap (out : Output) : String := Id.run do
       if let some lbl := l.label then obj := obj.setObjVal! "label" (Lean.toJson lbl)
       if let some c := l.check then obj := obj.setObjVal! "check" (Lean.toJson c)
       if let some g := l.generated then obj := obj.setObjVal! "generated" (Lean.toJson g)
+      if l.value then obj := obj.setObjVal! "value" (Lean.toJson true)
       entries := entries.push (toString (i + 1), obj)
   let procs := out.procs.map fun p => (p.bname, p.toJson)
   let globals := out.globals.map fun (b, n) => (b, n.toJson)

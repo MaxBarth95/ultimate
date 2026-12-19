@@ -1,0 +1,20 @@
+{
+  "lines": {
+    "1": {"endColumn":75,"endLine":5,"startColumn":1,"startLine":5},
+    "2": {"endColumn":75,"endLine":5,"startColumn":1,"startLine":5},
+    "3": {"check":"check wf_body_calls_Int.SafeDiv_0 (precondition of Int.SafeDiv: divisor is not zero)","endColumn":75,"endLine":5,"label":"wf_body_calls_Int.SafeDiv_0","startColumn":1,"startLine":5},
+    "4": {"endColumn":75,"endLine":5,"startColumn":1,"startLine":5},
+    "6": {"endColumn":75,"endLine":5,"startColumn":1,"startLine":5},
+    "7": {"endColumn":26,"endLine":6,"label":"a","startColumn":1,"startLine":6},
+    "9": {"endColumn":19,"endLine":7,"startColumn":1,"startLine":7},
+    "10": {"endColumn":19,"endLine":7,"startColumn":1,"startLine":7},
+    "11": {"endColumn":19,"endLine":7,"startColumn":1,"startLine":7}
+  },
+  "procedures": {
+    "lemma$wf_body_calls_Int$2ESafeDiv_0": {"kind":"lemma","line":5,"name":"wf_body_calls_Int.SafeDiv_0","variables":{}},
+    "P": {"kind":"procedure","line":7,"name":"P","variables":{}}
+  },
+  "globals": {
+    "wf": {"kind":"function","line":5,"name":"wf"}
+  }
+}

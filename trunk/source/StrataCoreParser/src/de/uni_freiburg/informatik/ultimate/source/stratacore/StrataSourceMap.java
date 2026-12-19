@@ -90,12 +90,17 @@ public final class StrataSourceMap {
 	 * @param generated
 	 *            the kind of statement the exporter generated on this line without a Strata counterpart
 	 *            ({@code inoutEntry}, {@code measure}), or null
+	 * @param value
+	 *            whether the formula on this line is one that Strata uses as a value or condition, which later claims
+	 *            can depend on either way, although Boogie states it as an {@code assume} or {@code assert} (the
+	 *            conditions of a {@code cfg} branch, the decrease of a loop measure)
 	 */
-	public record LineInfo(StrataRange range, String label, String check, String generated) {
+	public record LineInfo(StrataRange range, String label, String check, String generated, boolean value) {
 
 		static LineInfo fromJson(final JsonObject obj) {
+			final JsonElement value = obj.get("value");
 			return new LineInfo(StrataRange.fromJson(obj), getString(obj, "label"), getString(obj, "check"),
-					getString(obj, "generated"));
+					getString(obj, "generated"), value != null && value.isJsonPrimitive() && value.getAsBoolean());
 		}
 	}
 

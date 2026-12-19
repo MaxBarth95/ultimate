@@ -1,0 +1,26 @@
+{
+  "lines": {
+    "1": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "2": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "3": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "4": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "5": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "6": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "7": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "8": {"endColumn":45,"endLine":4,"startColumn":1,"startLine":4},
+    "10": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":6},
+    "11": {"check":"postcondition exists_some","endColumn":89,"endLine":8,"label":"exists_some","startColumn":3,"startLine":8},
+    "12": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":6},
+    "13": {"endColumn":3,"endLine":11,"startColumn":1,"startLine":6}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":6,"name":"P","variables":{"x":{"kind":"in","line":6,"name":"x"}}}
+  },
+  "globals": {
+    "None": {"kind":"constructor","line":4,"name":"None"},
+    "Some": {"kind":"constructor","line":4,"name":"Some"},
+    "Option$2E$2EisNone": {"kind":"tester","line":4,"name":"Option..isNone"},
+    "Option$2E$2EisSome": {"kind":"tester","line":4,"name":"Option..isSome"},
+    "Option$2E$2Eval": {"kind":"selector","line":4,"name":"Option..val"}
+  }
+}

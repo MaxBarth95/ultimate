@@ -1,7 +1,7 @@
 function h(x: int): int;
 function sq(x: int): int { x * x }
-axiom (forall i$q0: int :: { h(i$q0) } (h(i$q0) > 0));
-axiom (forall i$q0: int :: (forall j$q1: int :: { h(i$q0), h(j$q1) } ((h(i$q0) == h(j$q1)) ==> ((i$q0 == j$q1) || true))));
+axiom {:strata_axiom} (forall i$q0: int :: { h(i$q0) } (h(i$q0) > 0));
+axiom {:strata_axiom} (forall i$q0: int :: (forall j$q1: int :: { h(i$q0), h(j$q1) } ((h(i$q0) == h(j$q1)) ==> ((i$q0 == j$q1) || true))));
 
 procedure P(m: [int]int)
 {

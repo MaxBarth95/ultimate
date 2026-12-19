@@ -1,0 +1,658 @@
+/*
+ * Copyright (C) 2026 University of Freiburg
+ *
+ * This file is part of the ULTIMATE StrataCoreParser plug-in.
+ *
+ * The ULTIMATE StrataCoreParser plug-in is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * The ULTIMATE StrataCoreParser plug-in is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with the ULTIMATE StrataCoreParser plug-in. If not, see <http://www.gnu.org/licenses/>.
+ *
+ * Additional permission under GNU GPL version 3 section 7:
+ * If you modify the ULTIMATE StrataCoreParser plug-in, or any covered work, by linking
+ * or combining it with Eclipse RCP (or a modified version of Eclipse RCP),
+ * containing parts covered by the terms of the Eclipse Public License, the
+ * licensors of the ULTIMATE StrataCoreParser plug-in grant you additional permission
+ * to convey the resulting work.
+ */
+package de.uni_freiburg.informatik.ultimate.source.stratacore;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import de.uni_freiburg.informatik.ultimate.boogie.ast.ArrayType;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.ASTType;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.AssertStatement;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.AssignmentStatement;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.AssumeStatement;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Attribute;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Axiom;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.BinaryExpression;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Body;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.BoogieASTNode;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.CallStatement;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.ConstDeclaration;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Declaration;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.EnsuresSpecification;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Expression;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.FunctionApplication;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.FunctionDeclaration;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.GeneratedBoogieAstVisitor;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.IdentifierExpression;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.IfStatement;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.IfThenElseExpression;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.LoopInvariantSpecification;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.NamedAttribute;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.NamedType;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Procedure;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.QuantifierExpression;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.RequiresSpecification;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Specification;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Statement;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.StringLiteral;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.TypeDeclaration;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.UnaryExpression;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.Unit;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.VarList;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.WhileStatement;
+import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
+import de.uni_freiburg.informatik.ultimate.core.model.models.ModelUtils;
+import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.LineInfo;
+import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.NameInfo;
+import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.ProcedureInfo;
+
+/**
+ * Decides which parts of the exporter's Boogie Ultimate can verify, and adapts the Boogie to Ultimate.
+ *
+ * By the design rule in {@code docs/strata-frontend/PLAN.md}, "Who supports what", the exporter writes everything
+ * Strata supports, with the same meaning, and marks the constructs that Boogie has no syntax for with
+ * {@code {:strata_...}} attributes. This class rejects what Ultimate does not support, so that Ultimate never gives a
+ * wrong verdict (see {@code LIMITATIONS.md}), and makes two changes that only Ultimate needs:
+ * <ul>
+ * <li>It drops the defining axioms of {@code rec} functions ({@code {:strata_rec_def}}): z3 builds no model for one,
+ * so every satisfiable query runs into the solver timeout. Ultimate gets the values of ground applications instead
+ * ({@code {:strata_rec_value}}), and an application to arguments that are not ground is rejected: the uninterpreted
+ * function could take values the real one never takes, which could give a false UNSAFE.</li>
+ * <li>In a termination lemma ({@code {:strata_termination}}) it drops the hypotheses that are quantifiers about the
+ * rank functions ({@code {:strata_rank}}). Dropping a hypothesis only makes the lemma harder to prove, and the
+ * datatype facts give the instances that a structural recursion needs.</li>
+ * </ul>
+ * It rejects:
+ * <ul>
+ * <li>a Strata axiom or {@code distinct} ({@code {:strata_axiom}}, {@code {:strata_distinct}}) after the first
+ * procedure or lemma: Strata applies it only to later declarations, Boogie to all of them;</li>
+ * <li>{@code rec} functions marked unverified, without parameters or without a body, applications of {@code rec}
+ * functions to arguments that are not ground, and ground applications whose value the exporter did not compute
+ * ({@code {:strata_rec_no_value}});</li>
+ * <li>a quantifier over a datatype ({@code {:strata_datatype}}) that needs a witness: with existential force in a
+ * formula that is proved, or with universal force in a formula that is assumed. The datatype facts describe only the
+ * terms the program mentions, so a witness that it does not mention is missed.</li>
+ * </ul>
+ * The checker runs on the Boogie as parsed, before its locations are replaced by Strata locations.
+ */
+public final class StrataSupportChecker {
+
+	public static final String ATTR_AXIOM = "strata_axiom";
+	public static final String ATTR_DISTINCT = "strata_distinct";
+	public static final String ATTR_REC = "strata_rec";
+	public static final String ATTR_REC_DEF = "strata_rec_def";
+	public static final String ATTR_REC_VALUE = "strata_rec_value";
+	public static final String ATTR_REC_NO_VALUE = "strata_rec_no_value";
+	public static final String ATTR_DATATYPE = "strata_datatype";
+	public static final String ATTR_RANK = "strata_rank";
+	public static final String ATTR_GENERATED = "strata_generated";
+	public static final String ATTR_TERMINATION = "strata_termination";
+
+	private static final String UNVERIFIED = "unverified";
+	private static final String VALUE_PLACE = "in a value or condition that later claims can depend on either way";
+	private static final String PROVED_PLACE = "in a formula that is proved";
+
+	/**
+	 * An unsupported construct: the message and the Strata location.
+	 */
+	public record Rejection(String message, ILocation location) {
+	}
+
+	/**
+	 * The result: the Boogie unit for Ultimate, and what was rejected. If anything was rejected, the unit must not be
+	 * verified.
+	 */
+	public record Result(Unit unit, List<Rejection> rejections) {
+	}
+
+	/** Polarity of a subformula. */
+	private enum Pol {
+		POS, NEG, BOTH;
+
+		Pol flip() {
+			return this == POS ? NEG : this == NEG ? POS : BOTH;
+		}
+	}
+
+	/** How a formula is used: proved, assumed, or both. */
+	private enum Role {
+		PROVED, ASSUMED, BOTH
+	}
+
+	private final StrataSourceMap mMap;
+	private final Set<Rejection> mRejections = new LinkedHashSet<>();
+	private final Set<String> mDatatypes = new HashSet<>();
+	private final Set<String> mRankFunctions = new HashSet<>();
+	private final Set<String> mConstants = new HashSet<>();
+	private final Map<String, FunctionDeclaration> mRecFunctions = new HashMap<>();
+
+	private StrataSupportChecker(final StrataSourceMap map) {
+		mMap = map;
+	}
+
+	public static Result check(final Unit unit, final StrataSourceMap map) {
+		return new StrataSupportChecker(map).run(unit);
+	}
+
+	private Result run(final Unit unit) {
+		final Declaration[] decls = unit.getDeclarations();
+		final Set<String> recDefs = new HashSet<>();
+		for (final Declaration d : decls) {
+			if (d instanceof TypeDeclaration && hasAttribute(d.getAttributes(), ATTR_DATATYPE)) {
+				mDatatypes.add(((TypeDeclaration) d).getIdentifier());
+			} else if (d instanceof ConstDeclaration) {
+				mConstants.addAll(Arrays.asList(((ConstDeclaration) d).getVarList().getIdentifiers()));
+			} else if (d instanceof FunctionDeclaration) {
+				final FunctionDeclaration f = (FunctionDeclaration) d;
+				if (hasAttribute(f.getAttributes(), ATTR_RANK)) {
+					mRankFunctions.add(f.getIdentifier());
+				}
+				if (hasAttribute(f.getAttributes(), ATTR_REC)) {
+					mRecFunctions.put(f.getIdentifier(), f);
+				}
+			} else if (d instanceof Axiom) {
+				final String def = attributeString(d.getAttributes(), ATTR_REC_DEF);
+				if (def != null) {
+					recDefs.add(def);
+				}
+			}
+		}
+		checkRecFunctions(recDefs);
+
+		final List<Declaration> kept = new ArrayList<>();
+		Procedure firstProcedure = null;
+		for (final Declaration d : decls) {
+			if (d instanceof Axiom) {
+				final Axiom ax = (Axiom) d;
+				final Attribute[] attrs = ax.getAttributes();
+				if (attributeString(attrs, ATTR_REC_DEF) != null) {
+					continue;
+				}
+				if (hasAttribute(attrs, ATTR_REC_NO_VALUE)) {
+					reject("unsupported: " + attributeString(attrs, ATTR_REC_NO_VALUE), ax);
+				} else if (!hasAttribute(attrs, ATTR_REC_VALUE)) {
+					checkAxiom(ax, attrs, firstProcedure);
+				}
+			} else if (d instanceof Procedure) {
+				Procedure proc = (Procedure) d;
+				if (firstProcedure == null) {
+					firstProcedure = proc;
+				}
+				if (proc.getBody() != null && hasAttribute(proc.getAttributes(), ATTR_TERMINATION)) {
+					proc = dropRankHypotheses(proc);
+				}
+				checkProcedure(proc);
+				kept.add(proc);
+				continue;
+			} else if (d instanceof FunctionDeclaration) {
+				final FunctionDeclaration f = (FunctionDeclaration) d;
+				if (f.getBody() != null) {
+					checkRecApplications(f.getBody());
+					checkWitnesses(f.getBody(), Pol.BOTH, Role.PROVED,
+							"in a function body, which Ultimate expands in formulas of either polarity");
+				}
+			}
+			kept.add(d);
+		}
+		final Unit result = new Unit(unit.getLocation(), kept.toArray(new Declaration[kept.size()]));
+		ModelUtils.copyAnnotations(unit, result);
+		return new Result(result, new ArrayList<>(mRejections));
+	}
+
+	// ---------------------------------------------------------------- rec functions
+
+	private void checkRecFunctions(final Set<String> recDefs) {
+		for (final FunctionDeclaration f : mRecFunctions.values()) {
+			final String name = strataName(f.getIdentifier());
+			if (UNVERIFIED.equals(attributeString(f.getAttributes(), ATTR_REC))) {
+				reject("unsupported: `rec` function `" + name + "` marked unverified: Strata checks no termination "
+						+ "for it, so its definition may have no model, and Strata's verdicts then hold vacuously", f);
+			}
+			if (parameterCount(f.getInParams()) == 0) {
+				reject("unsupported: `rec` function `" + name + "` without parameters", f);
+			}
+			if (!recDefs.contains(f.getIdentifier())) {
+				reject("unsupported: `rec` function `" + name + "` without a body", f);
+			}
+		}
+	}
+
+	/**
+	 * Rejects each application of a {@code rec} function to arguments that are not ground, that is, that mention a
+	 * variable (a parameter, a local or a bound variable) rather than only literals, constants and function
+	 * applications.
+	 */
+	private void checkRecApplications(final BoogieASTNode node) {
+		if (mRecFunctions.isEmpty()) {
+			return;
+		}
+		node.accept(new GeneratedBoogieAstVisitor() {
+			@Override
+			public boolean visit(final FunctionApplication app) {
+				if (mRecFunctions.containsKey(app.getIdentifier()) && !isGround(app.getArguments())) {
+					reject("unsupported: application of `rec` function `" + strataName(app.getIdentifier())
+							+ "` to arguments that are not ground values (literals and constructor terms): Ultimate "
+							+ "gets the function without its definition, and its value only for ground arguments, "
+							+ "which the exporter computes; elsewhere the uninterpreted function can take values "
+							+ "the real one never takes, which could give a false UNSAFE", app);
+				}
+				return true;
+			}
+		});
+	}
+
+	private boolean isGround(final Expression[] args) {
+		final boolean[] ground = { true };
+		for (final Expression a : args) {
+			a.accept(new GeneratedBoogieAstVisitor() {
+				@Override
+				public boolean visit(final IdentifierExpression id) {
+					if (!mConstants.contains(id.getIdentifier())) {
+						ground[0] = false;
+					}
+					return true;
+				}
+			});
+		}
+		return ground[0];
+	}
+
+	// ---------------------------------------------------------------- axioms
+
+	private void checkAxiom(final Axiom ax, final Attribute[] attrs, final Procedure firstProcedure) {
+		final boolean isAxiom = hasAttribute(attrs, ATTR_AXIOM);
+		final boolean isDistinct = hasAttribute(attrs, ATTR_DISTINCT);
+		if ((isAxiom || isDistinct) && firstProcedure != null) {
+			final String what = isDistinct ? "`distinct`" : "axiom";
+			reject("unsupported: " + what + " after the first procedure or lemma (" + describe(firstProcedure)
+					+ "): Strata applies it only to later declarations, Boogie to all of them; declare it before "
+					+ "every procedure and lemma", ax);
+		}
+		checkRecApplications(ax.getFormula());
+		if (isDistinct) {
+			checkWitnesses(ax.getFormula(), Pol.BOTH, Role.BOTH, "in a `distinct`");
+		} else if (isAxiom) {
+			checkWitnesses(ax.getFormula(), Pol.POS, Role.ASSUMED, "in an axiom");
+		} else {
+			// The exporter's own axioms: the values of constants and datatype facts.
+			checkWitnesses(ax.getFormula(), Pol.BOTH, Role.PROVED,
+					"in the value of a constant, which claims can use either way");
+		}
+	}
+
+	private String describe(final Procedure proc) {
+		final ProcedureInfo info = mMap.getProcedures().get(proc.getIdentifier());
+		final String name = info == null ? proc.getIdentifier() : info.info().name();
+		final String kind;
+		if (hasAttribute(proc.getAttributes(), ATTR_GENERATED)) {
+			kind = "check `" + name + "` that Strata generates";
+		} else if (info != null && "lemma".equals(info.info().kind())) {
+			kind = "lemma `" + name + "`";
+		} else {
+			kind = "procedure `" + name + "`";
+		}
+		final int line = info == null ? -1 : info.info().line();
+		return line < 0 ? kind : kind + ", line " + line;
+	}
+
+	// ---------------------------------------------------------------- procedures
+
+	private void checkProcedure(final Procedure proc) {
+		final boolean hasBody = proc.getBody() != null;
+		final ProcedureInfo info = mMap.getProcedures().get(proc.getIdentifier());
+		final boolean opaqueBody = info != null && "opaqueBody".equals(info.info().kind());
+		if (proc.getSpecification() != null) {
+			for (final Specification spec : proc.getSpecification()) {
+				if (spec instanceof RequiresSpecification) {
+					final RequiresSpecification req = (RequiresSpecification) spec;
+					checkRecApplications(req.getFormula());
+					if (req.isFree()) {
+						checkWitnesses(req.getFormula(), Pol.POS, Role.ASSUMED, "in a `free requires`, which is assumed");
+					} else if (hasBody) {
+						checkWitnesses(req.getFormula(), Pol.POS, Role.BOTH,
+								"in a `requires`, which the calls prove and the body assumes");
+					} else {
+						checkWitnesses(req.getFormula(), Pol.POS, Role.PROVED, "in a `requires`, which the calls prove");
+					}
+				} else if (spec instanceof EnsuresSpecification) {
+					final EnsuresSpecification ens = (EnsuresSpecification) spec;
+					checkRecApplications(ens.getFormula());
+					if (ens.isFree()) {
+						checkWitnesses(ens.getFormula(), Pol.POS, Role.ASSUMED, "in a `free ensures`, which callers assume");
+					} else if (!hasBody) {
+						checkWitnesses(ens.getFormula(), Pol.POS, Role.ASSUMED,
+								"in an `ensures` of a procedure without a body, which callers assume");
+					} else if (opaqueBody) {
+						checkWitnesses(ens.getFormula(), Pol.POS, Role.BOTH,
+								"in an `ensures` of an `opaque` procedure, which its body proves and callers assume");
+					} else {
+						checkWitnesses(ens.getFormula(), Pol.POS, Role.PROVED, "in an `ensures`, which the body proves");
+					}
+				}
+			}
+		}
+		if (hasBody) {
+			checkStatements(proc.getBody().getBlock());
+		}
+	}
+
+	private void checkStatements(final Statement[] statements) {
+		for (final Statement s : statements) {
+			checkStatement(s);
+		}
+	}
+
+	private void checkStatement(final Statement s) {
+		final LineInfo line = mMap.getLineInfo(s.getLocation().getStartLine());
+		final boolean value = line != null && line.value();
+		if (s instanceof AssertStatement) {
+			final Expression f = ((AssertStatement) s).getFormula();
+			checkRecApplications(f);
+			if (value) {
+				checkWitnesses(f, Pol.BOTH, Role.PROVED, VALUE_PLACE);
+			} else {
+				checkWitnesses(f, Pol.POS, Role.PROVED, PROVED_PLACE);
+			}
+		} else if (s instanceof AssumeStatement) {
+			final Expression f = ((AssumeStatement) s).getFormula();
+			checkRecApplications(f);
+			if (value) {
+				checkWitnesses(f, Pol.BOTH, Role.PROVED, VALUE_PLACE);
+			} else if (line == null || line.generated() == null) {
+				checkWitnesses(f, Pol.POS, Role.ASSUMED, "in an assumption (`assume`)");
+			}
+		} else if (s instanceof AssignmentStatement) {
+			for (final Expression e : ((AssignmentStatement) s).getRhs()) {
+				checkRecApplications(e);
+				checkWitnesses(e, Pol.BOTH, Role.PROVED, VALUE_PLACE);
+			}
+		} else if (s instanceof CallStatement) {
+			for (final Expression e : ((CallStatement) s).getArguments()) {
+				checkRecApplications(e);
+				checkWitnesses(e, Pol.BOTH, Role.PROVED, VALUE_PLACE);
+			}
+		} else if (s instanceof IfStatement) {
+			final IfStatement is = (IfStatement) s;
+			checkRecApplications(is.getCondition());
+			checkWitnesses(is.getCondition(), Pol.BOTH, Role.PROVED, VALUE_PLACE);
+			checkStatements(is.getThenPart());
+			if (is.getElsePart() != null) {
+				checkStatements(is.getElsePart());
+			}
+		} else if (s instanceof WhileStatement) {
+			final WhileStatement ws = (WhileStatement) s;
+			checkRecApplications(ws.getCondition());
+			checkWitnesses(ws.getCondition(), Pol.BOTH, Role.PROVED, VALUE_PLACE);
+			for (final LoopInvariantSpecification inv : ws.getInvariants()) {
+				checkRecApplications(inv.getFormula());
+				checkWitnesses(inv.getFormula(), Pol.POS, Role.PROVED, PROVED_PLACE);
+			}
+			checkStatements(ws.getBody());
+		}
+	}
+
+	// ---------------------------------------------------------------- datatype quantifiers
+
+	/**
+	 * Rejects a quantifier over a datatype in {@code e} that has existential force where {@code e} is proved, or
+	 * universal force where it is assumed. {@code p} is the polarity of {@code e} in the formula.
+	 */
+	private void checkWitnesses(final Expression e, final Pol p, final Role role, final String place) {
+		if (mDatatypes.isEmpty() || e == null) {
+			return;
+		}
+		if (e instanceof QuantifierExpression) {
+			final QuantifierExpression q = (QuantifierExpression) e;
+			final ASTType dt = datatypeType(q.getParameters());
+			if (dt != null) {
+				final boolean all = q.isUniversal();
+				final boolean exForce = p == Pol.BOTH || (all ? p == Pol.NEG : p == Pol.POS);
+				final boolean allForce = p == Pol.BOTH || (all ? p == Pol.POS : p == Pol.NEG);
+				final String kw = all ? "forall" : "exists";
+				final String neg = p == Pol.NEG ? "under a negation " : "";
+				final String head = "unsupported: `" + kw + "` over `" + typeString(dt) + "` " + neg + place + " (";
+				if (exForce && role != Role.ASSUMED) {
+					reject(head + "the exporter's datatype facts cover only the terms the program mentions, so a "
+							+ "witness that it does not mention is missed, which could give a false UNSAFE)", q);
+				}
+				if (allForce && role != Role.PROVED) {
+					reject(head + "the exporter's datatype facts cover only the terms the program mentions, so an "
+							+ "assumption that only an unmentioned value refutes is not seen to be false, and the "
+							+ "code after it stays reachable, which could give a false UNSAFE)", q);
+				}
+			}
+			checkWitnesses(q.getSubformula(), p, role, place);
+		} else if (e instanceof BinaryExpression) {
+			final BinaryExpression b = (BinaryExpression) e;
+			switch (b.getOperator()) {
+			case LOGICAND:
+			case LOGICOR:
+				checkWitnesses(b.getLeft(), p, role, place);
+				checkWitnesses(b.getRight(), p, role, place);
+				break;
+			case LOGICIMPLIES:
+				checkWitnesses(b.getLeft(), p.flip(), role, place);
+				checkWitnesses(b.getRight(), p, role, place);
+				break;
+			default:
+				checkWitnesses(b.getLeft(), Pol.BOTH, role, place);
+				checkWitnesses(b.getRight(), Pol.BOTH, role, place);
+				break;
+			}
+		} else if (e instanceof UnaryExpression) {
+			final UnaryExpression u = (UnaryExpression) e;
+			checkWitnesses(u.getExpr(), u.getOperator() == UnaryExpression.Operator.LOGICNEG ? p.flip() : Pol.BOTH,
+					role, place);
+		} else if (e instanceof IfThenElseExpression) {
+			final IfThenElseExpression ite = (IfThenElseExpression) e;
+			checkWitnesses(ite.getCondition(), Pol.BOTH, role, place);
+			checkWitnesses(ite.getThenPart(), p, role, place);
+			checkWitnesses(ite.getElsePart(), p, role, place);
+		} else {
+			// Function applications, map accesses and the like: their subformulas count either way.
+			for (final BoogieASTNode child : e.getOutgoingNodes()) {
+				if (child instanceof Expression) {
+					checkWitnesses((Expression) child, Pol.BOTH, role, place);
+				}
+			}
+		}
+	}
+
+	/** The first type of the quantified variables that mentions a datatype, or null. */
+	private ASTType datatypeType(final VarList[] params) {
+		for (final VarList vl : params) {
+			if (mentionsDatatype(vl.getType())) {
+				return vl.getType();
+			}
+		}
+		return null;
+	}
+
+	private boolean mentionsDatatype(final ASTType type) {
+		if (type instanceof NamedType) {
+			final NamedType nt = (NamedType) type;
+			if (mDatatypes.contains(nt.getName())) {
+				return true;
+			}
+			return nt.getTypeArgs() != null && Arrays.stream(nt.getTypeArgs()).anyMatch(this::mentionsDatatype);
+		}
+		if (type instanceof ArrayType) {
+			final ArrayType at = (ArrayType) type;
+			return mentionsDatatype(at.getValueType())
+					|| Arrays.stream(at.getIndexTypes()).anyMatch(this::mentionsDatatype);
+		}
+		return false;
+	}
+
+	private String typeString(final ASTType type) {
+		if (type instanceof NamedType) {
+			final NamedType nt = (NamedType) type;
+			final String name = strataTypeName(nt.getName());
+			if (nt.getTypeArgs() == null || nt.getTypeArgs().length == 0) {
+				return name;
+			}
+			final StringBuilder sb = new StringBuilder("(").append(name);
+			for (final ASTType a : nt.getTypeArgs()) {
+				sb.append(' ').append(typeString(a));
+			}
+			return sb.append(')').toString();
+		}
+		if (type instanceof ArrayType) {
+			final ArrayType at = (ArrayType) type;
+			final StringBuilder sb = new StringBuilder("(Map");
+			for (final ASTType i : at.getIndexTypes()) {
+				sb.append(' ').append(typeString(i));
+			}
+			return sb.append(' ').append(typeString(at.getValueType())).append(')').toString();
+		}
+		return String.valueOf(type);
+	}
+
+	private static String strataTypeName(final String boogieName) {
+		return StrataNames.unescape(boogieName);
+	}
+
+	// ---------------------------------------------------------------- termination lemmas
+
+	/**
+	 * The termination lemma without its hypotheses that are universal quantifiers mentioning a rank function. The
+	 * lemma's formula is {@code forall xs :: ... A1 ==> ... ==> Ak ==> P ==> rank(tl) < rank(xs)}, where the
+	 * {@code Ai} are Strata's rank axioms.
+	 */
+	private Procedure dropRankHypotheses(final Procedure proc) {
+		if (mRankFunctions.isEmpty()) {
+			return proc;
+		}
+		final Body body = proc.getBody();
+		final Statement[] block = body.getBlock().clone();
+		for (int i = 0; i < block.length; i++) {
+			if (block[i] instanceof AssertStatement) {
+				final AssertStatement as = (AssertStatement) block[i];
+				final Expression f = dropRankHyps(as.getFormula());
+				if (f != as.getFormula()) {
+					block[i] = new AssertStatement(as.getLocation(), as.getAttributes(), f);
+					// The Check annotation of the assertion, which Ultimate needs for its error location.
+					ModelUtils.copyAnnotations(as, block[i]);
+				}
+			}
+		}
+		final Body newBody = new Body(body.getLocation(), body.getLocalVars(), block);
+		ModelUtils.copyAnnotations(body, newBody);
+		final Procedure result = new Procedure(proc.getLocation(), proc.getAttributes(), proc.getIdentifier(),
+				proc.getTypeParams(), proc.getInParams(), proc.getOutParams(), proc.getSpecification(), newBody);
+		ModelUtils.copyAnnotations(proc, result);
+		return result;
+	}
+
+	private Expression dropRankHyps(final Expression e) {
+		if (e instanceof QuantifierExpression && ((QuantifierExpression) e).isUniversal()) {
+			final QuantifierExpression q = (QuantifierExpression) e;
+			final Expression sub = dropRankHyps(q.getSubformula());
+			return sub == q.getSubformula() ? q
+					: new QuantifierExpression(q.getLocation(), q.isUniversal(), q.getTypeParams(), q.getParameters(),
+							q.getAttributes(), sub);
+		}
+		if (e instanceof BinaryExpression && ((BinaryExpression) e).getOperator() == BinaryExpression.Operator.LOGICIMPLIES) {
+			final BinaryExpression b = (BinaryExpression) e;
+			final Expression right = dropRankHyps(b.getRight());
+			if (b.getLeft() instanceof QuantifierExpression && ((QuantifierExpression) b.getLeft()).isUniversal()
+					&& mentionsRank(b.getLeft())) {
+				return right;
+			}
+			return right == b.getRight() ? b
+					: new BinaryExpression(b.getLocation(), b.getOperator(), b.getLeft(), right);
+		}
+		return e;
+	}
+
+	private boolean mentionsRank(final Expression e) {
+		final boolean[] found = { false };
+		e.accept(new GeneratedBoogieAstVisitor() {
+			@Override
+			public boolean visit(final FunctionApplication app) {
+				if (mRankFunctions.contains(app.getIdentifier())) {
+					found[0] = true;
+				}
+				return !found[0];
+			}
+		});
+		return found[0];
+	}
+
+	// ---------------------------------------------------------------- helpers
+
+	private void reject(final String message, final BoogieASTNode node) {
+		mRejections.add(new Rejection(message, mMap.getLocation(node.getLocation().getStartLine())));
+	}
+
+	private String strataName(final String boogieName) {
+		final NameInfo info = mMap.getGlobals().get(boogieName);
+		return info == null ? boogieName : info.name();
+	}
+
+	private static int parameterCount(final VarList[] params) {
+		int n = 0;
+		for (final VarList vl : params) {
+			n += vl.getIdentifiers().length;
+		}
+		return n;
+	}
+
+	static boolean hasAttribute(final Attribute[] attrs, final String name) {
+		if (attrs == null) {
+			return false;
+		}
+		for (final Attribute a : attrs) {
+			if (a instanceof NamedAttribute && name.equals(((NamedAttribute) a).getName())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The first string value of the named attribute; "" if it has none; null if there is no such attribute. */
+	static String attributeString(final Attribute[] attrs, final String name) {
+		if (attrs == null) {
+			return null;
+		}
+		for (final Attribute a : attrs) {
+			if (a instanceof NamedAttribute && name.equals(((NamedAttribute) a).getName())) {
+				final Expression[] values = ((NamedAttribute) a).getValues();
+				if (values.length > 0 && values[0] instanceof StringLiteral) {
+					return ((StringLiteral) values[0]).getValue();
+				}
+				return "";
+			}
+		}
+		return null;
+	}
+}

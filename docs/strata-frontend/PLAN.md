@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-9 done; steps 10-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-10 done; steps 11-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 ## Context
 
@@ -405,7 +405,39 @@ without a defining axiom, and document the limitations and the design choices be
   With it, the census is the list of the exporter's refusals that steps 10 to 14 remove.
 - **Tests:** the 67 golden tests pass.
 
-### Steps 10-14: the exporter exports everything Strata supports (planned)
+### Step 10: the support checker in the plugin (done)
+- **Plugin:** `StrataSupportChecker` runs after the Boogie parser and before relocation. It reads the exporter's
+  `{:strata_...}` markers (`EXCHANGE.md` §2.4) and rejects, each as an `UnsupportedSyntaxResult` at its Strata
+  location:
+  - an axiom or `distinct` after the first procedure or lemma (Strata's axiom scope);
+  - a datatype quantifier that needs a witness (`LIMITATIONS.md` §4.4), with the polarity rules of the exporter;
+  - `rec` functions that are unverified, without parameters or without a body; applications of `rec` functions to
+    arguments that are not ground; ground applications whose value Strata's evaluator does not compute.
+
+  It also drops what Ultimate cannot use: the `rec` definitions, and the rank hypotheses of termination lemmas.
+- **Exporter:** none of these rules is left in it. It writes every axiom and `distinct` in Strata's order, marked;
+  `rec` functions marked, each with its definition as a marked axiom; the values of ground applications marked, and
+  the ones it does not compute as `{:strata_rec_no_value "why"}`; datatype declarations marked; termination lemmas
+  with their full hypotheses, marked. The source map marks the lines whose formula is a value or condition
+  (`"value": true`), which the witness rule needs.
+- **Same Boogie for Ultimate.** On the corpus (step 7's 2865 programs):
+  - All 1659 programs that step 8 exported still export, and the plugin accepts each of them. After the markers are
+    removed, 1623 exports are the text of step 8 plus the `rec` definitions. The other 36 differ only in the hypotheses
+    of termination lemmas. For all 1659, Ultimate's Boogie printer gives the same program from the plugin's output as
+    from step 8's export (the 36 compared one by one, the 1623 in bulk).
+  - The 81 programs that step 8 refused for one of these rules now export, and the plugin rejects each for the same
+    construct. Its location is the Strata range of the Boogie line that contains the construct: the statement,
+    clause or declaration, which contains the exporter's old range. In 34 programs it is the same line; in 47 the
+    construct starts later in a statement or declaration that spans several lines.
+  - One program that step 8 exported is now refused, `e_dc85c8067c`: the body of its `rec` function applies a
+    lambda, and the exporter, which now writes `rec` definitions, does not write lambdas before step 13.
+- **Tests:**
+  - 20 exporter tests became `Plugin*` tests: the exporter writes the program, and a regression test
+    `unsupported_*.core.st` with the new first line `//#Unsupported` checks the plugin's rejection and its message.
+  - Golden tests: 67 of 67 pass. Regression suite: 216 tests (108 files, two settings), 214 pass. The 2 failures were a
+    wrong line in one test's expected message, since fixed; that file passes on its own under both settings.
+
+### Steps 11-14: the exporter exports everything Strata supports (planned)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,
 and the plugin rejects it with the message and Strata range the exporter used before.
 

@@ -3,14 +3,14 @@ axiom two == 2;
 function f(x: int): int { x + 1 }
 function pdiv(x: int, y: int): int { x / y }
 
-procedure lemma$half_body_calls_pdiv_0()
+procedure {:strata_generated} lemma$half_body_calls_pdiv_0()
 {
   assert {:label "half_body_calls_pdiv_0"} (forall x$q0: int :: (two > 0));
 }
 
 function half(x: int): int { pdiv(x, two) }
 
-procedure lemma$wf_body_calls_Int$2ESafeDiv_0()
+procedure {:strata_generated} lemma$wf_body_calls_Int$2ESafeDiv_0()
 {
   assert {:label "wf_body_calls_Int.SafeDiv_0"} (forall x$q0: int :: (forall y$q1: int :: ((y$q1 != 0) ==> (y$q1 != 0))));
 }
