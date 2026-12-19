@@ -57,14 +57,30 @@ def sourceMap (out : Output) : String := Id.run do
 
 /-- Each `@[loopInvariant = (e)]` of a CFG block becomes `assert [loopInvariant]: e` at the start
     of the block, which is how the exporter writes it anyway. Precondition elimination refuses a
-    block that still has the annotation, and checks the asserted expression like any other. -/
-def hoistCfgInvariants (prog : Core.Program) : Core.Program :=
-  { prog with decls := prog.decls.map fun d => match d with
+    block that still has the annotation, and checks the asserted expression like any other.
+
+    As Strata's `cfgLoopElim` does, the annotations of a block that is not reachable from the
+    entry are dropped first: no execution reaches the block, so its invariants are never checked
+    or assumed. On a reachable block, an annotation that is not an expression
+    (`@[loopInvariant = "y >= 0"]`) is an error, with Strata's message. -/
+def hoistCfgInvariants (prog : Core.Program) (fm : Lean.FileMap) :
+    Except (String × Option Range) Core.Program := do
+  let decls ← prog.decls.mapM fun d => match d with
     | .proc p md =>
       match p.body with
-      | .cfg g o =>
+      | .cfg g o => do
         let uri := (Imperative.getFileRange md).map (·.file)
+        let reachable := g.reachableLabels
+        for (l, blk) in g.blocks do
+          if reachable.contains l &&
+              blk.md.loopInvariantValues.any (fun v => match v with | .expr _ => false | _ => true) then
+            throw (s!"procedure '{p.header.name.name}': the `loopInvariant` metadata of block " ++
+              s!"'{l}' must be an expression, `@[loopInvariant = (e)]`", mdRangeOf fm md)
         let blocks := g.blocks.map fun (l, blk) =>
+          let blk := if reachable.contains l then blk
+            else { blk with md := blk.md.filter fun e => match e.fld with
+              | .label "loopInvariant" => false
+              | _ => true }
           let invs := loopInvariants blk.md
           if invs.isEmpty then (l, blk) else
           let asserts : List Core.Command := invs.map fun inv =>
@@ -78,9 +94,10 @@ def hoistCfgInvariants (prog : Core.Program) : Core.Program :=
             | .label "loopInvariant" => false
             | _ => true
           (l, { blk with cmds := asserts ++ blk.cmds, md := md' })
-        .proc { p with body := .cfg { g with blocks } o } md
-      | _ => d
-    | d => d }
+        pure (.proc { p with body := .cfg { g with blocks } o } md)
+      | _ => pure d
+    | d => pure d
+  return { prog with decls }
 
 inductive PassErr where
   | unsupported (msg : String) (range : Option Range)
@@ -103,7 +120,9 @@ def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) :
         some (.unsupported "polymorphic lemma" (mdRangeOf fm md))
     | _ => none
   if let some e := polyCheck prog then return .error e
-  let prog := hoistCfgInvariants prog
+  let prog ← match hoistCfgInvariants prog fm with
+    | .ok p => pure p
+    | .error (msg, r) => return .error (.user msg r)
   let init := { Core.Transform.CoreTransformState.emp with factory := Core.Factory }
   let phases := [Core.eraseAscriptionsPipelinePhase, Core.termCheckPipelinePhase,
                  Core.precondElimPipelinePhase .lemmas]
@@ -126,6 +145,37 @@ def runPasses (prog : Core.Program) (fm : Lean.FileMap := default) :
   match r with
   | .ok (prog, st) => return .ok (prog, st.factory)
   | .error m => return .error (.unsupported m.message (Range.ofSourceRange fm m.fileRange.range))
+
+/-- What the exporter needs about `rec` functions (`RecAux`): `prog` is the type-checked program,
+    `passed` the program after Strata's passes.
+    - The rank functions are the functions `D..adtRank` (or `D..adtRank_k`) of one parameter of a
+      datatype `D` that `termCheck` added: bodyless, not declared in `prog`.
+    - The preconditions of the `rec` functions, from `prog`: precondition elimination has turned
+      them into guards of the bodies in `passed`.
+    - The factory of Strata's evaluator for `passed`, as Strata's concrete interpreter builds it
+      (`Program.run`), with every non-recursive function with a body unfolded at each call
+      (`inlineBodiedFunctions`). -/
+def recAux (prog passed : Core.Program) : RecAux := Id.run do
+  let before : Std.HashSet String := .ofList (prog.decls.flatMap fun d => d.funcNames.map (·.name))
+  let mut rankFuncs : Std.HashMap String String := {}
+  for d in passed.decls do
+    if let .func f _ := d then
+      if before.contains f.name.name || f.body.isSome then continue
+      match f.inputs.values, f.output with
+      | [.tcons dt []], .tcons "int" [] =>
+        if f.name.name.startsWith (Lambda.adtRankFuncName dt) then
+          rankFuncs := rankFuncs.insert f.name.name dt
+      | _, _ => pure ()
+  let mut recPre : Std.HashMap String (List Core.CoreIdent × List Core.Expression.Expr) := {}
+  for d in prog.decls do
+    if let .recFuncBlock fs _ := d then
+      for f in fs do
+        recPre := recPre.insert f.name.name (f.inputs.keys, f.preconditions.map (·.expr))
+  let evalFactory := if recPre.isEmpty then .error "no rec function" else
+    match Core.Program.run (Core.Program.inlineBodiedFunctions passed) with
+    | .ok E => .ok E.exprEnv.config.factory
+    | .error m => .error (toString m.message)
+  return { rankFuncs, recPre, evalFactory }
 
 def run (inFile outFile : String) : IO UInt32 := do
   let text ← IO.FS.readFile inFile
@@ -155,9 +205,23 @@ def run (inFile outFile : String) : IO UInt32 := do
   let prog ← match _root_.Core.typeCheck _root_.Core.VerifyOptions.quiet prog with
     | .ok p => pure p
     | .error m =>
-      diagnostic "type" m.message (Range.ofSourceRange fm m.fileRange.range)
+      let r := Range.ofSourceRange fm m.fileRange.range
+      -- Strata's own test for a program written for its heap API (`--heap-api on`): the error
+      -- names hosted heap vocabulary (`Heap`, `Ref`, `Field`, ...) that the program does not
+      -- declare. The exporter has no such option.
+      let msg := toString m.message
+      let hinted := toString (Core.Heap.Hosting.withHostedHint prog m).message
+      if hinted != msg then
+        let hint := (hinted.drop msg.length).toString.trimAscii.toString
+        let name := ((hint.splitOn " is hosted heap vocabulary").headD "").trimAscii.toString
+        diagnostic "unsupported" (s!"unsupported: the heap API (`{name}` is Strata's hosted " ++
+          s!"heap vocabulary, which `strata verify --heap-api on` provides; Strata's type error " ++
+          s!"without it: {msg})") r
+        return exitUnsupported
+      diagnostic "type" m.message r
       return exitUserError
   -- Strata's own passes, as Lean functions (see README.md, "Strata passes").
+  let typed := prog
   let (prog, factory) ← match ← runPasses prog fm with
     | .ok p => pure p
     | .error (.unsupported msg r) =>
@@ -173,7 +237,7 @@ def run (inFile outFile : String) : IO UInt32 := do
   if let some path := (← IO.getEnv "STRATA_TO_BOOGIE_DUMP") then
     IO.FS.writeFile path (toString (Std.format prog) ++ "\n")
   -- Export.
-  match exportProgram fm factory prog with
+  match exportProgram fm factory prog (recAux typed prog) with
   | .error (.unsupported msg r) =>
     diagnostic "unsupported" s!"unsupported: {msg}" r
     return exitUnsupported

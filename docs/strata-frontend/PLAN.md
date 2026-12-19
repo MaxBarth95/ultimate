@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-7 done.** Open decisions are listed at the end of step 7. Each later step ends with a commit and push, then waits for approval.
+Status: **steps 0-8 done.** Limitations and design choices: `LIMITATIONS.md`. Each later step ends with a commit and push, then waits for approval.
 
 ## Context
 
@@ -15,7 +15,7 @@ A study preceded this plan:
 - Results: `ultimate-fork/strata-study/STUDY-RESULTS.md`, outside this repository.
 - Evidence: 116 Boogie probes run through Automizer, and their Strata twins run through `strata verify`.
 
-The study references below (S1, E3, U1 and so on) point to that document's section 5.
+The study references below (S1, E3, U1 and so on) point to that document's section 5; C1-C5 are numbered in the study's `04-comparison.md`.
 
 ## Decisions
 
@@ -69,7 +69,7 @@ rejected with exit code 4 and a Strata position.
 | `lemma L` | Procedure `lemma$L` asserting the formula, never an axiom | S6 |
 | `cover` | Rejected | S7 |
 | Function with a body, not recursive | Boogie function with a body | |
-| `rec function` | **Rejected for now** (see step 4). Commit `92ce61a1e3` has a sound axiom encoding, guarded by Strata's termination lemmas, that is too slow for z3 | Contradictory axioms (S5), stack overflow (C2) |
+| `rec function` | Uninterpreted function; Strata's termination lemmas kept as `lemma$` procedures (`adtRank` as `$size`); the value of each application to ground arguments, computed by Strata's evaluator, as an axiom. Any other application rejected (step 8; history in steps 4 and 8) | Contradictory axioms (S5), stack overflow (C2), false UNSAFE from an uninterpreted function |
 | Function `requires`, safe operators | Strata's `precondElim` pass, which turns them into asserts | S4, short-circuit guards (U3) |
 | `int.div`, `int.mod` | `/`, `%` (the same Euclidean SMT meaning) | |
 | `int.divT`, `int.modT` | Functions `$divT`, `$modT` with bodies, as in Strata's SMT encoding (truncating, `modT(a, 0) = a`) | E5 |
@@ -309,6 +309,51 @@ Branch, worktree `ultimate-fork/ultimate-strata`, this file.
     - **Datatype assumption gap** (`dt_assume_vacuous`, step 6):
       - only 2 exported programs have a datatype quantifier in an assumed position, both in an `axiom`;
       - the stricter rule would lose those 2 and change 3 step-6 regression files.
+
+### Step 8: closing the gaps found in steps 6 and 7, and documentation
+Your decisions after step 7: adopt the stricter datatype rule, fix the two exporter findings, encode `rec` functions
+without a defining axiom, and document the limitations and the design choices behind them.
+- **Datatype quantifiers:** also reject a datatype quantifier that an assumption needs a witness to refute (a `forall`
+  in `assume`, an axiom, a `requires` the callee assumes, a free clause). This closes `dt_assume_vacuous`.
+- **`rec` functions:**
+  - the function stays uninterpreted and Strata's termination lemmas are kept, with `adtRank` mapped to `$size`;
+  - for each application to ground arguments, the exporter computes the value and assumes it as a fact;
+  - any other application is rejected, because an uninterpreted function can take values the real one never takes,
+    which gives false UNSAFEs;
+  - there is no defining axiom.
+- **Findings 1 and 2 of step 7:** heap-API programs become exit 4 "unsupported"; a string `@[loopInvariant]` on an
+  unreachable `cfg` block no longer fails the export.
+- **Evaluation rerun** with the step-7 scripts; `evaluation.md` gets the new numbers.
+- **`LIMITATIONS.md`:** every limitation and every design choice, each with its reason and evidence.
+- **Done.** Result:
+  - **Datatype rule:** `checkWitnesses` now tracks whether a formula is proved, assumed or both.
+    - A datatype quantifier is rejected where it has existential force and is proved, or universal force and is
+      assumed (`assume`, axioms, free clauses, a `requires` the callee assumes). In a position that is both, either
+      force is rejected.
+    - A `forall` in a check, and an `exists` in an assumption, stay allowed.
+    - `dt_assume_vacuous` is now the golden rejection `RejectDatatypeAssumeVacuous`. Corpus cost: exactly the
+      2 programs predicted.
+    - The nullary size fact is now `size(C) >= 0`, so every `$size` fact is an instance of Strata's rank axioms.
+  - **`rec` functions** are uninterpreted, with no defining axiom.
+    - The value of each ground application is computed by Strata's own evaluator (`LExpr.evalCounted`, 1M steps)
+      and written as an axiom, e.g. `axiom fib(14) == 377;`. If the precondition is false there, no axiom is
+      written.
+    - Termination lemmas are kept, with `adtRank` as `D$size`. Their rank hypotheses, datatype `forall`s that the
+      witness rule rejected (83 of step 7's 89 witness rejections), are dropped. Dropping a hypothesis only makes a
+      lemma harder to prove, and the `$size` facts still prove structural recursion. That no true lemma is reported
+      violated this way is argued, not proved (`LIMITATIONS.md` §1.3).
+    - Rejected: symbolic applications, values the evaluator does not reach, and `rec` functions without parameters.
+  - **Step-7 findings:** heap-API programs give exit 4, detected with Strata's `withHostedHint`. A `loopInvariant`
+    on an unreachable `cfg` block is dropped first, as Strata's `cfgLoopElim` does.
+  - **Evaluation, before → after:**
+    - exported: 1581 → 1660 (61 % → 64 % of the programs Strata accepts);
+    - full-set agreement: 186/205 → 190/213, still with no opposite verdicts;
+    - datatype-witness rejections: 89 → 8;
+    - `rec`-only programs exported: 0 → 80 of 164 (40 SAFE/pass, 28 UNSAFE/fail).
+  - **`LIMITATIONS.md`** was written by an agent that had not seen these notes, checking claims against the code and
+    tests. Five contradictions it found were fixed: the `rec` rule here, the study reference, a stale test comment,
+    a code comment, and the exporter README's claim about suffixes in traces.
+  - **Counts:** golden tests 67 of 67. `StrataRegressionTestSuite`: 176 run, 0 failures.
 
 ## Verification, per step
 - **Lean:** `lake build strataToBoogie` and golden tests; Automizer on the emitted `.bpl`.

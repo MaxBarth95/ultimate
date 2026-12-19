@@ -1,0 +1,2 @@
+exit: 1
+{"kind":"type","message":"procedure 'P': the `loopInvariant` metadata of block 'loop' must be an expression, `@[loopInvariant = (e)]`","range":{"endColumn":3,"endLine":10,"startColumn":1,"startLine":5},"severity":"error"}

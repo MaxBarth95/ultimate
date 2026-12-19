@@ -1,15 +1,19 @@
-# Step 7: evaluation
+# Step 7: evaluation (rerun in step 8)
 
 All of Strata's Core programs were run through the exporter. The full-comparison set also went through Automizer
 (via the plugin) and through `strata verify`. Scripts and raw results are in [`eval/`](eval/); the generated
 programs and logs are not kept.
 
+Step 8 changed the exporter (`rec` functions as ground facts, the stricter datatype rule, heap API as exit 4, string
+`loopInvariant`s on unreachable `cfg` blocks), and the evaluation was rerun with it. The numbers below are those of
+step 8. Where the comparison helps, the step-7 numbers are kept as "before step 8".
+
 ## Method
 
 **Versions.**
-- This branch at `eb0482ff0c`:
+- Step 8: this branch at `1411f56f93` with the step-8 changes. Step 7 (before step 8): `eb0482ff0c`. In both:
   - the exporter, built from it (`trunk/source/StrataToBoogie/.lake/build/bin/strataToBoogie`);
-  - the Automizer build `releaseScripts/default/UAutomizer-linux`. Its plugin jar dates from step 5, and step 6
+  - the Automizer build `releaseScripts/default/UAutomizer-linux`. Its plugin jar dates from step 5; steps 6 to 8
     changed no Java code.
 - Strata `f4cb73261`, the pinned revision. Strata-CLI `0534f77` for `strata verify`.
 - z3 4.15.4, the one bundled with Automizer, first on `PATH` for both tools.
@@ -27,6 +31,8 @@ programs and logs are not kept.
   solver timeout per query, and 60 s per program.
 - Rerun with `--heap-api on` when Strata asks for it ("hosted heap vocabulary"): 41 programs.
 - Rerun with `--vcgen symexec` when `wp` refuses a CFG body: 9 programs.
+- Strata and the programs did not change in step 8, so the step-8 run reused the step-7 `strata verify` results of
+  the full set (`strata.csv`, `standalone.csv`).
 - Verdict per program: `all pass`, `some fail` (at least one ❌), `unknown` (no ❌, at least one ❓ or 🚨), or
   `error` (no obligation reported: a parse, type or pipeline error).
 
@@ -74,6 +80,8 @@ docs/strata-frontend/eval/run.sh trunk/source/StrataToBoogie/.lake/build/bin/str
     releaseScripts/default/UAutomizer-linux <Strata-CLI>/.lake/build/bin/strata <Strata> <work>
 python3 docs/strata-frontend/eval/rec_probe.py <exporter> <work>          # rec question
 python3 docs/strata-frontend/eval/rec_axiom.py --old-exporter … --work <work>   # rec question, commit 92ce61a1e3
+python3 docs/strata-frontend/eval/rec_ground.py --automizer … --strata … --exporter … --regdir … --work <work>
+                                                                             # step 8: rec programs in both sets
 python3 docs/strata-frontend/eval/analyze.py <work> [docs/strata-frontend/eval/results.csv]
 ```
 
@@ -84,40 +92,51 @@ Files in `eval/`:
 | `extract.py` | the extractor |
 | `run.sh`, `run.py` | the driver |
 | `rec_stub.py`, `rec_probe.py`, `rec_axiom.py` | the `rec` question |
+| `rec_ground.py` | step 8: Automizer and `strata verify` on every `rec` program that the exporter exports, also in the coverage set |
 | `analyze.py` | the classification, including the hand-classified disagreements, and the tables below |
 | `results.csv` | one row per program: exporter, Strata type check, Automizer, `strata verify`, `#guard_msgs`, class and note |
 | `rec.csv`, `rec_axiom.csv` | raw data for question 1 |
+| `rec_ground.csv` | raw data for question 1, step 8 |
 
-- `run.sh` took about 45 min (Automizer: 410 runs, 2123 s of run time in total).
-- The exporter needs at most 1.1 s per program, with a median of 0.12 s.
+- `run.sh` took about 45 min in step 7 (Automizer: 410 runs, 2123 s of run time in total); in step 8, without
+  `strata verify`, 15 min (3428 s of Automizer run time, 4 runs at a time, with other jobs on the machine).
+- The exporter needs a median of 0.1 s per program. In step 7 at most 1.1 s; in step 8 at most 8.6 s under load, and
+  the slowest programs take 0.1-0.3 s when run alone. Evaluating ground `rec` applications is bounded by 1,000,000
+  steps (`fib(20)` takes 0.09 s; `fib(25)` is rejected after 0.2 s).
 - `strata verify` needs at most 6.2 s per program.
 
 ## Summary
 
 **Full set (410 programs).**
 
-| Outcome | Programs |
-|---|---|
-| exported | 205 |
-| rejected as unsupported (exit 4) | 137 |
-| heap API: needs `--heap-api on`, so the exporter reports Strata's type error | 35 |
-| not standalone: Strata rejects it too | 33 |
+| Outcome | Programs | Before step 8 |
+|---|---|---|
+| exported | 213 | 205 |
+| rejected as unsupported (exit 4) | 129 | 137 |
+| heap API: needs `--heap-api on`; exit 4 since step 8, a type error (exit 1) before | 35 | 35 |
+| not standalone: Strata rejects it too | 33 | 33 |
 
-Results for the 205 exported programs:
+- 9 programs are newly exported, all with `rec` functions: 2 that were rejected for the `rec` function itself and 7
+  that were rejected for the rank hypotheses of their termination lemmas (datatype witness rule).
+- 1 is newly rejected by the stricter datatype rule: `RemoveIrrelevantDatatypes.lean#4` (SAFE / all pass before).
+
+Results for the 213 exported programs:
 
 | Automizer \ `strata verify` | all pass | some fail | unknown | Total |
 |---|---|---|---|---|
-| SAFE | **139** | 0 | 4 | 143 |
-| UNSAFE | 0 | **47** | 8 | 55 |
+| SAFE | **141** | 0 | 4 | 145 |
+| UNSAFE | 0 | **49** | 12 | 61 |
 | TIMEOUT | 5 | 0 | 0 | 5 |
 | ERROR | 1 | 1 | 0 | 2 |
 
-- **Agreement: 186 of 205 (91 %).**
-  - In the 139 SAFE/all-pass programs, Strata proves 338 obligations and Automizer reports 339 checks that hold.
-  - In all 47 UNSAFE/some-fail programs, the check that Automizer reports violated is one that Strata fails, with
+- **Agreement: 190 of 213 (89 %)**; before step 8, 186 of 205 (91 %).
+  - In the 141 SAFE/all-pass programs, Strata proves 344 obligations and Automizer reports 345 checks that hold.
+  - In all 49 UNSAFE/some-fail programs, the check that Automizer reports violated is one that Strata fails, with
     the same label.
-- **The tools never decide the same program differently**: no SAFE against fail, no UNSAFE against all pass.
-- **The 19 differences:**
+- **The tools never decide the same program differently**: no SAFE against fail, no UNSAFE against all pass. This
+  also holds for the 71 coverage-set programs with `rec` functions that step 8 exports (question 1).
+- No exported program changed its Automizer verdict in step 8.
+- **The 23 differences** (before step 8: 19):
 
   | Class | Count | What it means |
   |---|---|---|
@@ -125,43 +144,56 @@ Results for the 205 exported programs:
   | (b) known gap | 0 | |
   | (c) bug | 0 | |
   | (d) Ultimate weakness | 7 | Strata decides, Automizer times out or fails |
-  | (e) Strata weakness | 6 | Automizer decides correctly where Strata reports `unknown` |
+  | (e) Strata weakness | 10 (6) | Automizer decides correctly where Strata reports `unknown`; the 4 new ones are termination lemmas of `rec` functions that do not terminate |
 
-  Automizer decides 12 programs that Strata leaves `unknown`, and Strata decides 7 that Automizer does not.
+  Automizer decides 16 programs that Strata leaves `unknown` (before: 12), and Strata decides 7 that Automizer
+  does not.
 
 **Coverage set (2455 programs).**
-- 1376 exported (56 %), 847 unsupported, 223 not standalone, 8 heap API.
-- 1 parse/type error on a program that Strata accepts (finding 2 below).
+- 1447 exported (59 %; before step 8, 1376), 777 unsupported (847), 223 not standalone, 8 heap API.
+- 71 programs are newly exported, all with `rec` functions, and 1 is newly rejected
+  (`CounterexampleAxiomGateTest.lean#7`, the stricter datatype rule).
+- The parse/type error on a program that Strata accepts (finding 2 below) is fixed: it is exported.
 - No internal error (exit 3) and no crash.
 
 **Both sets (2865 programs).**
-- 1581 exported, 984 unsupported, 256 not standalone, 43 heap API, 1 parse/type error.
-- Without the not-standalone programs, the exporter accepts **1581 of 2609 (61 %)**.
+- 1660 exported (before step 8: 1581), 906 unsupported (984), 256 not standalone, 43 heap API, 0 parse/type
+  errors on programs that Strata accepts (1).
+- Without the not-standalone programs, the exporter accepts **1660 of 2609 (64 %)**; before step 8, 1581 (61 %).
 
 ### First unsupported feature (exit 4)
 
-The exporter reports the first unsupported construct it meets. The next section measures how many programs `rec`
-alone blocks.
+The exporter reports the first unsupported construct it meets. Question 1 measures how many programs `rec` alone
+blocks. A program moves to another row when step 8 lifts the construct that came first. Of the programs rejected
+before step 8 for `rec` (80) or for a datatype quantifier (89), 80 are exported, 44 are rejected for an application
+of a `rec` function to non-ground arguments, 3 because the evaluator does not reach a ground value, 2 for a `rec`
+function without parameters, and 34 meet a construct that came later: 18 a lambda or function-typed value (often
+Strata's abstraction of a call in a termination lemma, a variable `f_fn` of function type), 6 an axiom after a
+generated lemma, 5 strings, 5 `cover`. 6 stay rejected for a datatype quantifier.
 
-| Feature | Full | Coverage | Total |
-|---|---|---|---|
-| strings, regular expressions | 23 | 161 | 184 |
-| lambdas, function-typed values | 8 | 141 | 149 |
-| sequences | 22 | 97 | 119 |
-| `cover` | 17 | 73 | 90 |
-| datatype quantifier that needs a witness (83 of the 89 come from Strata's termination lemmas of `rec` functions; see below) | 16 | 73 | 89 |
-| `rec` function | 2 | 78 | 80 |
-| datatype with type parameters | 5 | 70 | 75 |
-| polymorphic procedure | 1 | 69 | 70 |
-| polymorphic function with generated lemmas (polymorphic `rec`, or partial operators in the body) | 4 | 32 | 36 |
-| sets | 24 | 2 | 26 |
-| axiom or `distinct` after the first procedure or lemma | 5 | 18 | 23 |
-| polymorphic lemma | 1 | 18 | 19 |
-| type with parameters | 7 | 11 | 18 |
-| top-level block command | 1 | 3 | 4 |
-| map operation (`update` on a constant map) | 1 | 0 | 1 |
-| bit-vector conversion | 0 | 1 | 1 |
-| **total** | **137** | **847** | **984** |
+| Feature | Full | Coverage | Total | Before step 8 |
+|---|---|---|---|---|
+| strings, regular expressions | 23 | 166 | 189 | 184 |
+| lambdas, function-typed values | 12 | 155 | 167 | 149 |
+| sequences | 22 | 97 | 119 | 119 |
+| `cover` | 17 | 78 | 95 | 90 |
+| datatype with type parameters | 5 | 70 | 75 | 75 |
+| polymorphic procedure | 1 | 69 | 70 | 70 |
+| `rec` function applied to arguments that are not ground | 2 | 42 | 44 | (`rec` function: 80) |
+| polymorphic function with generated lemmas (polymorphic `rec`, or partial operators in the body) | 4 | 32 | 36 | 36 |
+| axiom or `distinct` after the first procedure or lemma | 5 | 24 | 29 | 23 |
+| sets | 24 | 2 | 26 | 26 |
+| polymorphic lemma | 1 | 18 | 19 | 19 |
+| type with parameters | 7 | 11 | 18 | 18 |
+| datatype quantifier that needs a witness | 3 | 5 | 8 | 89 (83 from termination lemmas) |
+| top-level block command | 1 | 3 | 4 | 4 |
+| `rec` function: value at ground arguments not computed | 1 | 2 | 3 | |
+| `rec` function without parameters | 0 | 2 | 2 | |
+| map operation (`update` on a constant map) | 1 | 0 | 1 | 1 |
+| bit-vector conversion | 0 | 1 | 1 | 1 |
+| **total** | **129** | **777** | **906** | **984** |
+
+The heap API is not in this table: the 43 heap-API programs are counted separately above, as before step 8.
 
 ## Disagreements
 
@@ -184,8 +216,10 @@ cut loop makes the model possibly spurious. Automizer's traces are real executio
 
 ### (b) Known documented gaps (0)
 
-- No exported program hit the datatype witness gap (`dt_assume_vacuous`); see the datatype question below.
-- `rec` functions are rejected, so they produce no disagreement.
+- The datatype witness gap of step 6 (`dt_assume_vacuous`) is closed by the stricter rule; see the datatype
+  question below. Before step 8 no exported program hit it.
+- `rec` functions: an application whose value the exporter does not state is rejected, so they produce no
+  disagreement.
 
 ### (c) Bugs in exporter or plugin (0)
 
@@ -204,7 +238,7 @@ findings".
 | `EqualitySimplification.lean#21` | ERROR | all pass | `UnsupportedOperationException: support for alternating quantifiers not yet implemented`, from `assume forall y :: g(y); assume exists y :: !g(y)`. Same with FPandBP |
 | `EqualitySimplification.lean#29` | ERROR | some fail | same exception |
 
-### (e) Strata weaknesses (6)
+### (e) Strata weaknesses (10; 6 before step 8)
 
 In each case Automizer's verdict was checked by hand. In each case z3, as Strata calls it, does not decide the
 quantified axiom, or Strata cannot confirm the model.
@@ -217,6 +251,13 @@ quantified axiom, or Strata cannot confirm the model.
 | `Lemmas.lean#1` | UNSAFE `f_big` | unknown | `f(0) > 1` is false: `f = 1` satisfies `f(x) > 0` |
 | `TypeAscription.lean#8` | UNSAFE `wrong` | unknown | `f(3) == 4` is false under `forall x :: f(x) == x` |
 | `TypeAscription.lean#9` | UNSAFE `wrong` | unknown | as above, without ascriptions |
+| `AbstractedLemmas.lean#1` | UNSAFE `loop_terminates_0` | unknown | `loop(xs)` calls `loop(xs)`: no termination; `adtRank(xs) < adtRank(xs)` is false for every `xs = Cons(…)` |
+| `AbstractedLemmas.lean#5` | UNSAFE `f_terminates_0` | unknown | `f(Nil)` calls `f(Nil)`; `0 < adtRank(Nil)` does not follow from the rank axioms |
+| `AbstractedLemmas.lean#6` | UNSAFE `g_terminates_0` | unknown | `f(Nil)` calls `g(Nil)`, which calls `f(Nil)` |
+| `AbstractedLemmas.lean#15` | UNSAFE `f_terminates_0` | unknown | `f(t, k)` calls `f(t, k)` for a `Leaf` |
+
+The four new cases are the programs that the Lean file names `nonTerminatingPgm`, `rankZeroSelfCallPgm`,
+`rankZeroMutualCallPgm` and `mixedBoundGuardElsePgm`; its `#guard_msgs` expect `unknown` too.
 
 ## Question 1: `rec` functions
 
@@ -283,6 +324,64 @@ This handles up to 118 of the 164 programs (15 of them in the full set) with no 
 polymorphic and 8 lambda cases still need monomorphized lemmas and lambda lifting. The defining axiom should not
 come back: in this corpus it never decided a program that needed it.
 
+### Step 8: the recommendation, implemented
+
+Step 8 implements the recommendation (the exporter's README, "Step 8: `rec` functions"):
+- each function of a `rec` block is declared without a body or axiom;
+- Strata's termination and well-formedness lemmas become `lemma$` procedures. In a structural termination lemma the
+  exporter drops the rank hypotheses and writes `D..adtRank` as `D$size`;
+- for each application to closed arguments, Strata's evaluator (`LExpr.evalCounted`, at most 1,000,000 steps and
+  20,000 nested calls) computes the value, and `axiom f(c̄) == v;` states it. No axiom is written where the
+  precondition is false;
+- any other application is rejected, and so is a ground one whose value the evaluator does not reach.
+
+**The 164 programs that only `rec` blocked** (`eval/rec_ground.py`, `rec_ground.csv`):
+
+| | No uses | Only ground uses | Symbolic uses | Total |
+|---|---|---|---|---|
+| exported | **65** | **15** | 0 | **80** (9 full, 71 coverage) |
+| rejected: application to non-ground arguments | 1 | 1 | 42 | 44 |
+| rejected: the evaluator does not reach the value (a function that does not terminate; a violated precondition inside) | 0 | 3 | 0 | 3 |
+| rejected: lambda or function-typed value in a generated lemma (`f_fn`) | 12 | 8 | 2 | 22 |
+| rejected: polymorphic lemma, or `rec` function without parameters | 6 | 3 | 2 | 11 |
+| rejected: axiom or `distinct` after a generated lemma | 0 | 4 | 0 | 4 |
+
+The 1 "no use" and 1 "only ground" program with a non-ground application apply a `rec` function in another `rec`
+function's `requires` or `decreases`, which the regex of `rec_probe.py` does not count as a use.
+
+All 267 programs with `rec`: 80 exported (before step 8: 0).
+
+**Verdicts of the 80 exported programs** (Automizer with the default settings, `strata verify` as above):
+
+| Automizer \ `strata verify` | all pass | some fail | unknown |
+|---|---|---|---|
+| SAFE | **40** | 0 | 1 |
+| UNSAFE | 0 | **28** | 11 |
+
+- No TIMEOUT: Automizer needs at most 16.9 s (median 12.2 s, with 4 runs in parallel and other jobs on the
+  machine). The axiom encoding of step 4 timed out on 37 of its 60.
+- In all 28 UNSAFE/some-fail programs, Automizer's violated check is one that Strata fails.
+- **No opposite verdicts.** Each of the 12 other programs was checked by hand:
+  - 9 UNSAFE at a termination lemma of a function that does not terminate: `bad(xs)` calls `bad(xs)` or
+    `bad(Cons(1, xs))`, `f(Nil)` calls `f(Nil)`, `badList(xs)` calls `badTree(Node(xs))`, which calls
+    `badList(xs)`, `bad(g(xs))` with `g` the identity, and `(fun ignored => 0)(bad(xs))`. The lemma is false; Strata
+    reports `unknown` (it cannot confirm the model). Strata's tests expect that (`TerminationCheckTests`,
+    `AbstractedLemmas`). Class (e).
+  - `RecursivePreconditionTests.lean#1`: UNSAFE `f_goal`; `ensures x == 7` with `x` a free parameter is false. The
+    callee's `free ensures` mentions `bad2(Nil())`, whose precondition `false` fails, so no value is stated. Class (e).
+  - `CFGCounterexampleGatingTest.lean#11`: UNSAFE `ybig`; the loop leaves with `y == 3`, so `y > 3` fails. Strata
+    cuts the loop. Class (a).
+  - `CounterexampleWorkBudgetTest.lean#29`: SAFE where Strata says `unknown`. `H`'s body sets `r := 20`, which
+    contradicts its `free ensures r < 10`, so the path ends at the call (as `FreeRequireEnsure.lean#1`). Class (a).
+- `strata verify` itself fails true claims about `rec` functions in constant values, quantifier bodies and function
+  bodies (it unfolds only the ground calls in procedure statements); the golden test `RecGround` shows three. The
+  corpus has none of these.
+
+Compared with the step-7 estimate (118 of 164): the 84 programs without uses and the 34 with ground uses are
+handled, except where a generated lemma has a lambda or function-typed variable, is polymorphic, or comes before an
+axiom (37), or where the value is not computed (3). Those were hidden behind the datatype-witness rejection of the
+rank hypotheses.
+
 ## Question 2: the datatype assumption gap (`dt_assume_vacuous`)
 
 **Question.** How many exported programs have a `forall` (or a negated `exists`) over a datatype-typed variable in a
@@ -315,10 +414,23 @@ position), since it costs almost nothing on Strata's corpus and closes the last 
 alternative worth keeping in mind is to accept such an axiom when it is closed and has no free program variables, as
 in both programs, and to warn instead. That is more work for 2 programs.
 
+### Step 8: the stricter rule, implemented
+
+Step 8 adopts the stricter rule, with roles: a datatype quantifier is rejected where it has existential force in a
+proved position, and where it has universal force in an assumed position (the exporter's README, "Quantifiers that
+need a witness"). Measured with the step-8 exporter:
+- Exactly the **2 programs** predicted above are lost: `RemoveIrrelevantDatatypes.lean#4` and
+  `CounterexampleAxiomGateTest.lean#7`, both "`forall` over … in an axiom".
+- The 3 regression files changed: `dt_assume_vacuous` became the golden rejection `RejectDatatypeAssumeVacuous`;
+  `dt_claims` and `dt_quant_allowed` lost their assumed `forall`s (golden rejections `RejectDatatypeForallAxiom`,
+  `RejectDatatypeForallRequires`, ...).
+- 8 programs are rejected for a datatype quantifier in step 8 (before: 89). The 83 rejections of rank hypotheses in
+  termination lemmas are gone, because the exporter drops those hypotheses.
+
 ## Bugs and findings
 
 **No wrong verdicts.** No exporter crash or internal error (0 of 2865), no Boogie parse error on an exported
-program, and no plugin error. No small fixes were made in this step.
+program, and no plugin error, in step 7 and in step 8. Step 7 made no fixes; step 8 fixed findings 1 and 2.
 
 1. **Heap-API programs are reported as type errors.** This affects 43 programs, among them all 41
    `CounterFixtures`.
@@ -329,6 +441,12 @@ program, and no plugin error. No small fixes were made in this step.
    - Suggestion: report these as `unsupported: heap API` (exit 4). Behaviour does not change; only the
      classification and the message do.
    - Reproducer: `StrataTest/Transform/CounterFixtures/Account.core.st`.
+   - **Fixed in step 8.** When Strata's type check fails, the exporter asks Strata's own
+     `Core.Heap.Hosting.withHostedHint` whether the error names hosted heap vocabulary; if so it reports
+     "unsupported: the heap API (`Field` is Strata's hosted heap vocabulary, which `strata verify --heap-api on`
+     provides; Strata's type error without it: …)", exit 4, with the range of the type error. 56 programs get
+     it: the 43 that Strata verifies with `--heap-api on`, and 13 that Strata rejects also then. Golden test
+     `RejectHeapApi`.
 2. **A CFG `loopInvariant` given as a string on an unreachable block** is rejected with exit 1:
    "procedure 'P': block 'dead' has a `loopInvariant`; run `cfgLoopElim` before precondition elimination".
    - `strata verify --vcgen symexec` drops the annotation and passes `y0`. This is
@@ -350,6 +468,11 @@ program, and no plugin error. No small fixes were made in this step.
 
    - Suggestion: `hoistCfgInvariants` could drop a non-expression `loopInvariant` on an unreachable block, as
      `cfgLoopElim` does, or report it as `unsupported`. Not fixed: it is a rejection, not a wrong translation.
+   - **Fixed in step 8.** As `cfgLoopElim` does, the exporter drops the `loopInvariant` annotations of blocks that
+     the entry does not reach, before it reads the others. That is sound: no execution reaches the block, so its
+     invariant is never checked or assumed. `#15` is exported (SAFE in Automizer, as in Strata); `#14`, with the
+     annotation on a reachable block, is still Strata's error. Golden tests `CfgDeadInvariant`,
+     `RejectCfgStringInvariant`.
 3. **Ultimate (not the frontend): alternating quantifiers** in assumptions throw
    `UnsupportedOperationException`. Reproducer, `EqualitySimplification.lean#21`:
 
@@ -411,26 +534,26 @@ file, starting on line l.
 | 28 | `StrataTest/Backends/CBMC/strings/tests/string_function.core.st` | rejected | some fail (3 of 5) | rejected: strings, regex |  |
 | 29 | `StrataTest/Backends/CBMC/strings/tests/string_loop.core.st` | rejected | some fail (1 of 5) | rejected: strings, regex |  |
 | 30 | `StrataTest/Backends/CBMC/strings/tests/string_tmp_collision.core.st` | rejected | some fail (3 of 6) | rejected: strings, regex |  |
-| 31 | `Core/Examples/AbstractedLemmas.lean#1@30` | rejected | unknown (1 of 1) | rejected: datatype quantifier that needs a witness |  |
-| 32 | `Core/Examples/AbstractedLemmas.lean#2@55` | rejected | some fail (1 of 4) | rejected: datatype quantifier that needs a witness |  |
-| 33 | `Core/Examples/AbstractedLemmas.lean#3@92` | rejected | all pass (3) | rejected: rec function |  |
-| 34 | `Core/Examples/AbstractedLemmas.lean#4@127` | rejected | some fail (1 of 2) | rejected: datatype quantifier that needs a witness |  |
-| 35 | `Core/Examples/AbstractedLemmas.lean#5@158` | rejected | unknown (1 of 1) | rejected: datatype quantifier that needs a witness |  |
-| 36 | `Core/Examples/AbstractedLemmas.lean#6@182` | rejected | unknown (2 of 2) | rejected: datatype quantifier that needs a witness |  |
+| 31 | `Core/Examples/AbstractedLemmas.lean#1@30` | UNSAFE (lemma loop_terminates_0, line 5) | unknown (1 of 1) | (e) | loop(xs) calls loop(xs): does not terminate; the lemma is false for xs = Cons(..), Strata cannot confirm the model |
+| 32 | `Core/Examples/AbstractedLemmas.lean#2@55` | rejected | some fail (1 of 4) | rejected: lambdas, function-typed values |  |
+| 33 | `Core/Examples/AbstractedLemmas.lean#3@92` | SAFE | all pass (3) | agree |  |
+| 34 | `Core/Examples/AbstractedLemmas.lean#4@127` | rejected | some fail (1 of 2) | rejected: lambdas, function-typed values |  |
+| 35 | `Core/Examples/AbstractedLemmas.lean#5@158` | UNSAFE (lemma f_terminates_0, line 5) | unknown (1 of 1) | (e) | f(Nil) calls f(Nil): does not terminate; adtRank(Nil) = 0 refutes 0 < adtRank(xs); Strata cannot confirm the model |
+| 36 | `Core/Examples/AbstractedLemmas.lean#6@182` | UNSAFE (lemma g_terminates_0, line 5) | unknown (2 of 2) | (e) | f(Nil) calls g(Nil) calls f(Nil): does not terminate; Strata cannot confirm the model |
 | 37 | `Core/Examples/AbstractedLemmas.lean#7@218` | rejected (parse/type error) | error | not standalone | Strata rejects it: 46ef5622ef.core.st((5, 0)-(8, 2)) termination checking 'f': decreasing argument contains a |
 | 38 | `Core/Examples/AbstractedLemmas.lean#8@241` | rejected (parse/type error) | error | not standalone | Strata rejects it: 5577504653.core.st((5, 0)-(8, 2)) termination checking 'f': decreasing argument contains a |
 | 39 | `Core/Examples/AbstractedLemmas.lean#9@262` | rejected (parse/type error) | error | not standalone | Strata rejects it: 41252cbe49.core.st((5, 0)-(8, 2)) termination checking 'f': decreasing argument contains a |
 | 40 | `Core/Examples/AbstractedLemmas.lean#10@282` | rejected (parse/type error) | error | not standalone | Strata rejects it: 3eb910b030.core.st((5, 0)-(8, 2)) termination checking 'f': decreasing argument contains a |
 | 41 | `Core/Examples/AbstractedLemmas.lean#11@302` | rejected (parse/type error) | error | not standalone | Strata rejects it: de8bf1e166.core.st(4, (0-50)) ❌ Type checking error. Error in constructor Wrap: Datatype T |
-| 42 | `Core/Examples/AbstractedLemmas.lean#12@328` | rejected | some fail (1 of 2) | rejected: datatype quantifier that needs a witness |  |
-| 43 | `Core/Examples/AbstractedLemmas.lean#13@359` | rejected | unknown (1 of 2) | rejected: datatype quantifier that needs a witness |  |
-| 44 | `Core/Examples/AbstractedLemmas.lean#14@393` | rejected | all pass (2) | rejected: datatype quantifier that needs a witness |  |
-| 45 | `Core/Examples/AbstractedLemmas.lean#15@423` | rejected | unknown (1 of 1) | rejected: datatype quantifier that needs a witness |  |
-| 46 | `Core/Examples/AbstractedLemmas.lean#16@448` | rejected | some fail (1 of 2) | rejected: datatype quantifier that needs a witness |  |
+| 42 | `Core/Examples/AbstractedLemmas.lean#12@328` | UNSAFE (check f_body_calls_Tree..l_0, line 5) | some fail (1 of 2) | agree |  |
+| 43 | `Core/Examples/AbstractedLemmas.lean#13@359` | rejected | unknown (1 of 2) | rejected: rec function: value at ground arguments not computed |  |
+| 44 | `Core/Examples/AbstractedLemmas.lean#14@393` | SAFE | all pass (2) | agree |  |
+| 45 | `Core/Examples/AbstractedLemmas.lean#15@423` | UNSAFE (lemma f_terminates_0, line 5) | unknown (1 of 1) | (e) | f(t, k) calls f(t, k) on a Leaf: does not terminate; Strata cannot confirm the model |
+| 46 | `Core/Examples/AbstractedLemmas.lean#16@448` | UNSAFE (check f_body_calls_Tree..l_0, line 5) | some fail (1 of 2) | agree |  |
 | 47 | `Core/Examples/AbstractedLemmas.lean#17@475` | SAFE | all pass (2) | agree |  |
 | 48 | `Core/Examples/AbstractedLemmas.lean#18@509` | rejected | some fail (1 of 8) | rejected: polymorphic function with generated lemmas |  |
-| 49 | `Core/Examples/AbstractedLemmas.lean#19@571` | rejected | all pass (4) | rejected: datatype quantifier that needs a witness |  |
-| 50 | `Core/Examples/AbstractedLemmas.lean#20@615` | rejected | some fail (1 of 3) | rejected: datatype quantifier that needs a witness |  |
+| 49 | `Core/Examples/AbstractedLemmas.lean#19@571` | rejected | all pass (4) | rejected: lambdas, function-typed values |  |
+| 50 | `Core/Examples/AbstractedLemmas.lean#20@615` | rejected | some fail (1 of 3) | rejected: rec function applied to non-ground arguments |  |
 | 51 | `Core/Examples/AbstractedLemmas.lean#21@681` | rejected | some fail (1 of 12) | rejected: polymorphic function with generated lemmas |  |
 | 52 | `Core/Examples/AbstractedLemmas.lean#22@758` | rejected | all pass (7) | rejected: polymorphic function with generated lemmas |  |
 | 53 | `Core/Examples/AbstractedLemmas.lean#23@814` | rejected (parse/type error) | error | not standalone | Strata rejects it: 2263d0f364.core.st((5, 0)-(14, 2)) ❌ Type checking error. Function 'f': the body, the decr |
@@ -443,7 +566,7 @@ file, starting on line l.
 | 60 | `Core/Examples/Axioms.lean#1@17` | TIMEOUT | all pass (4) | (d) | axiom forall y :: f(y) > y; timeout in IcfgBuilder, also with FPandBP |
 | 61 | `Core/Examples/Axioms.lean#2@73` | SAFE | all pass (1) | agree |  |
 | 62 | `Core/Examples/Axioms.lean#3@116` | SAFE | all pass (1) | agree |  |
-| 63 | `Core/Examples/BinaryTreeSize.lean#1@25` | rejected | all pass (22) | rejected: datatype quantifier that needs a witness |  |
+| 63 | `Core/Examples/BinaryTreeSize.lean#1@25` | rejected | all pass (22) | rejected: rec function applied to non-ground arguments |  |
 | 64 | `Core/Examples/BitVecParse.lean#1@17` | UNSAFE (assertion bitvec64_test, line 6) | some fail (1 of 2) | agree |  |
 | 65 | `Core/Examples/CallElim.lean#1@18` | SAFE | all pass (2) | agree |  |
 | 66 | `Core/Examples/CollectionLiterals.lean#1@25` | SAFE | all pass (6) | agree |  |
@@ -599,7 +722,7 @@ file, starting on line l.
 | 216 | `Core/Examples/Lemmas.lean#3@95` | rejected | all pass (1) | rejected: polymorphic lemma |  |
 | 217 | `Core/Examples/Lemmas.lean#4@118` | rejected (parse/type error) | error | not standalone | Strata rejects it: 2122555f20.core.st(3, (0-32)) ❌ Type checking error. Error in lemma bad: Rigid type variab |
 | 218 | `Core/Examples/Lemmas.lean#5@144` | UNSAFE (check ldiv_calls_Int.SafeDiv_0, line 3) | some fail (2 of 3) | agree |  |
-| 219 | `Core/Examples/Lemmas.lean#6@173` | rejected | all pass (2) | rejected: rec function |  |
+| 219 | `Core/Examples/Lemmas.lean#6@173` | SAFE | all pass (2) | agree |  |
 | 220 | `Core/Examples/Lemmas.lean#7@199` | rejected | some fail (1 of 1) | rejected: axiom or distinct after the first procedure |  |
 | 221 | `Core/Examples/Lemmas.lean#8@224` | UNSAFE (check P_pre_L_calls_g_0, line 8) | some fail (3 of 4) | agree |  |
 | 222 | `Core/Examples/Lemmas.lean#9@266` | UNSAFE (check assert_a_body_calls_Int.SafeDiv_0_1, line 7) | some fail (2 of 3) | agree |  |
@@ -652,7 +775,7 @@ file, starting on line l.
 | 269 | `Core/Examples/RemoveIrrelevantDatatypes.lean#1@64` | SAFE | all pass (1) | agree |  |
 | 270 | `Core/Examples/RemoveIrrelevantDatatypes.lean#2@100` | UNSAFE (assertion goal, line 14) | some fail (1 of 1) | agree |  |
 | 271 | `Core/Examples/RemoveIrrelevantDatatypes.lean#3@123` | rejected | all pass (1) | rejected: datatype quantifier that needs a witness |  |
-| 272 | `Core/Examples/RemoveIrrelevantDatatypes.lean#4@148` | SAFE | all pass (1) | agree |  |
+| 272 | `Core/Examples/RemoveIrrelevantDatatypes.lean#4@148` | rejected | all pass (1) | rejected: datatype quantifier that needs a witness |  |
 | 273 | `Core/Examples/RemoveIrrelevantDatatypes.lean#5@175` | SAFE | all pass (1) | agree |  |
 | 274 | `Core/Examples/RemoveIrrelevantDatatypes.lean#6@203` | SAFE | all pass (1) | agree |  |
 | 275 | `Core/Examples/RemoveIrrelevantDatatypes.lean#7@244` | SAFE | all pass (1) | agree |  |
@@ -712,7 +835,7 @@ file, starting on line l.
 | 329 | `Core/Examples/String.lean#1@21` | rejected | all pass (39) | rejected: strings, regex |  |
 | 330 | `Core/Examples/SubstFvarsCaptureTests.lean#1@28` | UNSAFE (assertion fooEq, line 8) | some fail (1 of 1) | agree |  |
 | 331 | `Core/Examples/SubstFvarsCaptureTests.lean#2@55` | UNSAFE (precondition P_requires_0 of P, line 14) | some fail (1 of 1) | agree |  |
-| 332 | `Core/Examples/TermFormula.lean#1@29` | rejected | all pass (62) | rejected: datatype quantifier that needs a witness |  |
+| 332 | `Core/Examples/TermFormula.lean#1@29` | rejected | all pass (62) | rejected: lambdas, function-typed values |  |
 | 333 | `Core/Examples/TypeAlias.lean#1@17` | rejected (parse/type error) | error | not standalone | Strata rejects it: 055b470a2f.core.st(10, (2-50)) ❌ Type checking error. Procedure 'P': Impossible to unify ( |
 | 334 | `Core/Examples/TypeAlias.lean#2@45` | rejected | all pass (1) | rejected: type with parameters |  |
 | 335 | `Core/Examples/TypeAlias.lean#3@102` | SAFE | all pass (1) | agree |  |
@@ -750,45 +873,44 @@ file, starting on line l.
 | 367 | `Core/Examples/TypeVarImplicitlyQuantified.lean#1@17` | SAFE | all pass (0) | agree |  |
 | 368 | `Core/Examples/UnreachableAssert.lean#1@16` | SAFE | all pass (3) | agree |  |
 | 369 | `Core/Examples/VerdictNamedConstructors.lean#1@31` | UNSAFE (assertion fails_sat, line 20) | some fail (3 of 6) | agree |  |
-| 370 | `StrataTest/Transform/CounterFixtures/Account.core.st` | rejected (parse/type error) | unknown (1 of 13) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 371 | `StrataTest/Transform/CounterFixtures/AllocationChoice.core.st` | rejected (parse/type error) | error [--heap-api on] | not standalone | Strata rejects it: AllocationChoice.core.st((4, 0)-(6, 28)) heapWellFormed (reserve comparisons): noRoom: com |
-| 372 | `StrataTest/Transform/CounterFixtures/AllocationLaws.core.st` | rejected (parse/type error) | unknown (1 of 10) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 373 | `StrataTest/Transform/CounterFixtures/AllocationReserve.core.st` | rejected (parse/type error) | error [--heap-api on] | not standalone | Strata rejects it: AllocationReserve.core.st((10, 0)-(14, 2)) heapWellFormed (reserve comparisons): full: com |
-| 374 | `StrataTest/Transform/CounterFixtures/AssumedAllocatesExactly.core.st` | rejected (parse/type error) | some fail (2 of 7) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 375 | `StrataTest/Transform/CounterFixtures/CFGLoop.core.st` | rejected (parse/type error) | unknown (2 of 18) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
-| 376 | `StrataTest/Transform/CounterFixtures/CallerDatatypeScope.core.st` | rejected (parse/type error) | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 377 | `StrataTest/Transform/CounterFixtures/CheckedFieldAccess.core.st` | rejected (parse/type error) | some fail (2 of 9) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 378 | `StrataTest/Transform/CounterFixtures/ClientAllocationName.core.st` | rejected (parse/type error) | unknown (1 of 4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 379 | `StrataTest/Transform/CounterFixtures/DistinctObjectWrite.core.st` | rejected (parse/type error) | unknown (1 of 2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 380 | `StrataTest/Transform/CounterFixtures/EscapedFootprint.core.st` | rejected (parse/type error) | unknown (3 of 3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 381 | `StrataTest/Transform/CounterFixtures/FailoverReturn.core.st` | rejected (parse/type error) | unknown (1 of 4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 382 | `StrataTest/Transform/CounterFixtures/FailoverReturnFixed.core.st` | rejected (parse/type error) | all pass (4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 383 | `StrataTest/Transform/CounterFixtures/FootprintObjects.core.st` | rejected (parse/type error) | all pass (2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 384 | `StrataTest/Transform/CounterFixtures/FootprintSnapshots.core.st` | rejected (parse/type error) | all pass (9) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 385 | `StrataTest/Transform/CounterFixtures/FootprintUnion.core.st` | rejected (parse/type error) | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 386 | `StrataTest/Transform/CounterFixtures/ForwardObserver.core.st` | rejected (parse/type error) | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 387 | `StrataTest/Transform/CounterFixtures/FrameWriteClosure.core.st` | rejected (parse/type error) | unknown (1 of 3) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
-| 388 | `StrataTest/Transform/CounterFixtures/FreshObjectMapKey.core.st` | rejected (parse/type error) | unknown (2 of 2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 370 | `StrataTest/Transform/CounterFixtures/Account.core.st` | rejected | unknown (1 of 13) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 371 | `StrataTest/Transform/CounterFixtures/AllocationChoice.core.st` | rejected | error [--heap-api on] | not standalone | Strata rejects it, also with --heap-api on: AllocationChoice.core.st((4, 0)-(6, 28)) heapWellFormed (reserve comparisons): noRoom: com |
+| 372 | `StrataTest/Transform/CounterFixtures/AllocationLaws.core.st` | rejected | unknown (1 of 10) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 373 | `StrataTest/Transform/CounterFixtures/AllocationReserve.core.st` | rejected | error [--heap-api on] | not standalone | Strata rejects it, also with --heap-api on: AllocationReserve.core.st((10, 0)-(14, 2)) heapWellFormed (reserve comparisons): full: com |
+| 374 | `StrataTest/Transform/CounterFixtures/AssumedAllocatesExactly.core.st` | rejected | some fail (2 of 7) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 375 | `StrataTest/Transform/CounterFixtures/CFGLoop.core.st` | rejected | unknown (2 of 18) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
+| 376 | `StrataTest/Transform/CounterFixtures/CallerDatatypeScope.core.st` | rejected | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 377 | `StrataTest/Transform/CounterFixtures/CheckedFieldAccess.core.st` | rejected | some fail (2 of 9) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 378 | `StrataTest/Transform/CounterFixtures/ClientAllocationName.core.st` | rejected | unknown (1 of 4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 379 | `StrataTest/Transform/CounterFixtures/DistinctObjectWrite.core.st` | rejected | unknown (1 of 2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 380 | `StrataTest/Transform/CounterFixtures/EscapedFootprint.core.st` | rejected | unknown (3 of 3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 381 | `StrataTest/Transform/CounterFixtures/FailoverReturn.core.st` | rejected | unknown (1 of 4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 382 | `StrataTest/Transform/CounterFixtures/FailoverReturnFixed.core.st` | rejected | all pass (4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 383 | `StrataTest/Transform/CounterFixtures/FootprintObjects.core.st` | rejected | all pass (2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 384 | `StrataTest/Transform/CounterFixtures/FootprintSnapshots.core.st` | rejected | all pass (9) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 385 | `StrataTest/Transform/CounterFixtures/FootprintUnion.core.st` | rejected | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 386 | `StrataTest/Transform/CounterFixtures/ForwardObserver.core.st` | rejected | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 387 | `StrataTest/Transform/CounterFixtures/FrameWriteClosure.core.st` | rejected | unknown (1 of 3) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
+| 388 | `StrataTest/Transform/CounterFixtures/FreshObjectMapKey.core.st` | rejected | unknown (2 of 2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
 | 389 | `StrataTest/Transform/CounterFixtures/HiddenAlloc.core.st` | rejected (parse/type error) | error [--heap-api on] | not standalone | Strata rejects it: Exception: 1 error(s) reading <strata>/StrataTest/Transform/C |
-| 390 | `StrataTest/Transform/CounterFixtures/InstallReplacement.core.st` | rejected (parse/type error) | unknown (1 of 3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 391 | `StrataTest/Transform/CounterFixtures/InstallReplacementFixed.core.st` | rejected (parse/type error) | all pass (3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 392 | `StrataTest/Transform/CounterFixtures/InstallSeats.core.st` | rejected (parse/type error) | all pass (3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 393 | `StrataTest/Transform/CounterFixtures/MixedFieldWrite.core.st` | rejected (parse/type error) | unknown (1 of 2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 394 | `StrataTest/Transform/CounterFixtures/ObjectCallFrame.core.st` | rejected (parse/type error) | unknown (1 of 6) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 395 | `StrataTest/Transform/CounterFixtures/ObservableAllocationArray.core.st` | rejected (parse/type error) | some fail (1 of 1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 396 | `StrataTest/Transform/CounterFixtures/ObservableAllocationWitness.core.st` | rejected (parse/type error) | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 397 | `StrataTest/Transform/CounterFixtures/OpaqueFrameFreshWrite.core.st` | rejected (parse/type error) | unknown (1 of 1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 398 | `StrataTest/Transform/CounterFixtures/OpaqueFramePreservation.core.st` | rejected (parse/type error) | all pass (6) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 399 | `StrataTest/Transform/CounterFixtures/OpenBundle.core.st` | rejected (parse/type error) | unknown (1 of 4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 400 | `StrataTest/Transform/CounterFixtures/OpenBundleFixed.core.st` | rejected (parse/type error) | all pass (4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 401 | `StrataTest/Transform/CounterFixtures/PolymorphicCall.core.st` | rejected (parse/type error) | all pass (3) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
-| 402 | `StrataTest/Transform/CounterFixtures/QuantifiedFootprint.core.st` | rejected (parse/type error) | error [--heap-api on] | not standalone | Strata rejects it: QuantifiedFootprint.core.st((6, 0)-(10, 2)) heapWellFormed (footprint observations): missi |
-| 403 | `StrataTest/Transform/CounterFixtures/QuantifiedFootprintCFG.core.st` | rejected (parse/type error) | all pass (4) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
-| 404 | `StrataTest/Transform/CounterFixtures/ReferenceCardinality.core.st` | rejected (parse/type error) | unknown (1 of 1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 405 | `StrataTest/Transform/CounterFixtures/Refresh.core.st` | rejected (parse/type error) | error [--heap-api on] | not standalone | Strata rejects it: Refresh.core.st((8, 0)-(15, 2)) heapWellFormed (one current heap): procedure refresh: a he |
-| 406 | `StrataTest/Transform/CounterFixtures/RestoreOpaqueField.core.st` | rejected (parse/type error) | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 407 | `StrataTest/Transform/CounterFixtures/TwoObjects.core.st` | rejected (parse/type error) | unknown (1 of 5) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 408 | `StrataTest/Transform/CounterFixtures/UnallocatedLocationEquality.core.st` | rejected (parse/type error) | error [--heap-api on] | not standalone | Strata rejects it: UnallocatedLocationEquality.core.st((8, 0)-(16, 2)) heapWellFormed (one current heap): pro |
-| 409 | `StrataTest/Transform/CounterFixtures/UnionHiddenBit.core.st` | rejected (parse/type error) | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-| 410 | `StrataTest/Transform/CounterFixtures/UnionHiddenBitG.core.st` | rejected (parse/type error) | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
-
+| 390 | `StrataTest/Transform/CounterFixtures/InstallReplacement.core.st` | rejected | unknown (1 of 3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 391 | `StrataTest/Transform/CounterFixtures/InstallReplacementFixed.core.st` | rejected | all pass (3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 392 | `StrataTest/Transform/CounterFixtures/InstallSeats.core.st` | rejected | all pass (3) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 393 | `StrataTest/Transform/CounterFixtures/MixedFieldWrite.core.st` | rejected | unknown (1 of 2) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 394 | `StrataTest/Transform/CounterFixtures/ObjectCallFrame.core.st` | rejected | unknown (1 of 6) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 395 | `StrataTest/Transform/CounterFixtures/ObservableAllocationArray.core.st` | rejected | some fail (1 of 1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 396 | `StrataTest/Transform/CounterFixtures/ObservableAllocationWitness.core.st` | rejected | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 397 | `StrataTest/Transform/CounterFixtures/OpaqueFrameFreshWrite.core.st` | rejected | unknown (1 of 1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 398 | `StrataTest/Transform/CounterFixtures/OpaqueFramePreservation.core.st` | rejected | all pass (6) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 399 | `StrataTest/Transform/CounterFixtures/OpenBundle.core.st` | rejected | unknown (1 of 4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 400 | `StrataTest/Transform/CounterFixtures/OpenBundleFixed.core.st` | rejected | all pass (4) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 401 | `StrataTest/Transform/CounterFixtures/PolymorphicCall.core.st` | rejected | all pass (3) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
+| 402 | `StrataTest/Transform/CounterFixtures/QuantifiedFootprint.core.st` | rejected | error [--heap-api on] | not standalone | Strata rejects it, also with --heap-api on: QuantifiedFootprint.core.st((6, 0)-(10, 2)) heapWellFormed (footprint observations): missi |
+| 403 | `StrataTest/Transform/CounterFixtures/QuantifiedFootprintCFG.core.st` | rejected | all pass (4) [--heap-api on --vcgen symexec] | heap API | Strata verifies it with --heap-api on |
+| 404 | `StrataTest/Transform/CounterFixtures/ReferenceCardinality.core.st` | rejected | unknown (1 of 1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 405 | `StrataTest/Transform/CounterFixtures/Refresh.core.st` | rejected | error [--heap-api on] | not standalone | Strata rejects it, also with --heap-api on: Refresh.core.st((8, 0)-(15, 2)) heapWellFormed (one current heap): procedure refresh: a he |
+| 406 | `StrataTest/Transform/CounterFixtures/RestoreOpaqueField.core.st` | rejected | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 407 | `StrataTest/Transform/CounterFixtures/TwoObjects.core.st` | rejected | unknown (1 of 5) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 408 | `StrataTest/Transform/CounterFixtures/UnallocatedLocationEquality.core.st` | rejected | error [--heap-api on] | not standalone | Strata rejects it, also with --heap-api on: UnallocatedLocationEquality.core.st((8, 0)-(16, 2)) heapWellFormed (one current heap): pro |
+| 409 | `StrataTest/Transform/CounterFixtures/UnionHiddenBit.core.st` | rejected | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |
+| 410 | `StrataTest/Transform/CounterFixtures/UnionHiddenBitG.core.st` | rejected | all pass (1) [--heap-api on] | heap API | Strata verifies it with --heap-api on |

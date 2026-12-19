@@ -1,8 +1,9 @@
 //#Safe
 program Core;
 
-// Twin of study s39c without the `rec` function (rejected for now, PLAN.md step 4): the Nat
-// datatype with a function that looks two constructors deep.
+// Twin of study s39c without the `rec` function (written before step 8, when `rec` functions were
+// rejected; `s39c_rec_ground` has the `rec` version): the Nat datatype with a function that looks two
+// constructors deep.
 // strata verify: all 4 goals pass. Same verdict.
 datatype Nat { Z(), S(p : Nat) };
 

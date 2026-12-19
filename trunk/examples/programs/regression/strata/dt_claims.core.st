@@ -3,13 +3,14 @@ program Core;
 
 // Claims about terms that the facts must cover: quantified claims over all values, distinct
 // constructor terms with free arguments, a selector of a selector, values in a map, through an
-// uninterpreted function, through a function with a body, and through a quantified assumption.
-// strata verify: all 10 goals pass. Same verdict.
+// uninterpreted function, and through a function with a body. (Its procedure `Assumed`, with a
+// `forall` over a datatype in an `assume`, is now rejected: RejectDatatypeForallAxiom in the
+// exporter's tests.)
+// strata verify: all 9 goals pass. Same verdict.
 datatype List { Nil(), Cons(head : int, tail : List) };
 
 function f(l : List) : List;
 function hd0(l : List) : int { if List..isCons(l) then List..head(l) else 0 }
-function p(l : List) : bool;
 
 procedure Quantified() {
   assert [exhaustive]: forall l : List :: List..isNil(l) || List..isCons(l);
@@ -31,9 +32,4 @@ procedure Through(m : Map int List, l : List) {
   assert [map]: m[0] == Cons(List..head!(m[0]), List..tail!(m[0]));
   assert [func]: List..isNil(f(l)) || f(l) == Cons(List..head!(f(l)), List..tail!(f(l)));
   assert [body]: hd0(Cons(5, l)) == 5 && hd0(Nil()) == 0;
-};
-
-procedure Assumed() {
-  assume [all]: forall l : List :: p(l);
-  assert [inst]: p(Cons(1, Nil()));
 };

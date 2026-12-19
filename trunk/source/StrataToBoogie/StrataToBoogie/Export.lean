@@ -140,10 +140,13 @@ def DtInfo.wf (d : DtInfo) (t : String) : String := Id.run do
   -- In a recursive block, the size of `t` is not negative and greater than that of each field of
   -- the block's types (`size` is the height).
   let sizeNonneg := match d.size with | some sz => [s!"{sz}({t}) >= 0"] | none => []
+  -- A value built by a constructor with such a field has a size of at least 1: Strata's rank
+  -- axioms say so, and a termination lemma can need it (`0 < rank(xs)`).
   let shape (c : CtorInfo) : String :=
     let smaller := c.recFields.map fun (k, fsz) =>
       s!"{d.size.getD ""}({t}) > {fsz}({c.sels.getD k ""}({t}))"
-    " && ".intercalate (s!"{operand t} == {c.rebuild t}" :: smaller)
+    let pos := if c.recFields.isEmpty then [] else [s!"{d.size.getD ""}({t}) >= 1"]
+    " && ".intercalate (s!"{operand t} == {c.rebuild t}" :: smaller ++ pos)
   -- An enum: one of its constants, whose tag, testers and size the axioms give.
   if d.ctors.all (·.sels.isEmpty) then
     return "(" ++ " || ".intercalate (d.ctors.map fun c => s!"{operand t} == {c.bname}") ++ ")"
@@ -180,6 +183,15 @@ structure ProcInfo where
   outputs : List String
   freeRequires : List Expr
   polymorphic : Bool
+
+/-- What the exporter needs to know about `rec` functions besides the program: Strata's rank
+    functions (`List..adtRank`), which `termCheck` declares, with their datatype; the preconditions
+    of each `rec` function before precondition elimination, with its parameters; and the factory
+    in which Strata's evaluator computes ground applications (or why there is none). -/
+structure RecAux where
+  rankFuncs : Std.HashMap String String := {}
+  recPre : Std.HashMap String (List Core.CoreIdent × List Expr) := {}
+  evalFactory : Except String (@Lambda.Factory Core.CoreLParams) := .error "no rec function"
 
 structure St where
   fm : Lean.FileMap
@@ -236,8 +248,23 @@ structure St where
   /-- Functions with a Boogie body: Strata name to parameter names and body. Ultimate expands
       them, so the facts of a call are those of the body. -/
   bodies : Std.HashMap String (List String × Expr) := {}
+  /-- What `exportProgram` gets from the driver about `rec` functions and rank functions. -/
+  aux : RecAux := {}
+  /-- The `rec` functions declared so far (Strata names). -/
+  recs : Std.HashSet String := {}
+  /-- The values of ground applications of `rec` functions, as axioms (see `groundFact`). -/
+  recAxioms : Array Line := #[]
+  /-- The ground applications evaluated so far, as printed. -/
+  recFactKeys : Std.HashSet String := {}
 
 abbrev M := StateT St (Except Err)
+
+/-- Steps (calls of Strata's evaluator, on any subexpression) allowed for computing the value of
+    one ground application of a `rec` function. -/
+def evalBudget : Nat := 1000000
+
+/-- Nesting depth allowed for that evaluation (the fuel of `LExpr.eval`). -/
+def evalDepth : Nat := 20000
 
 def unsupported (msg : String) (r : Option Range) : M α := throw (.unsupported msg r)
 def internal (msg : String) : M α := throw (.internal msg)
@@ -680,9 +707,24 @@ def emitFacts (fs : Array Fact) (r : Option Range) : M Unit := do
 
 The facts describe only the terms the program mentions. To prove `exists k : List ::
 List..isCons(k) && List..head!(k) == x`, the solver needs a witness, `Cons(x, Nil)`, about which
-no fact says anything, so Automizer reports a counterexample that no real list has. A quantifier
-over a datatype is therefore rejected where it has existential force in a formula that is proved:
-an `exists` in positive polarity or a `forall` in negative polarity. -/
+no fact says anything, so Automizer reports a counterexample that no real list has. In the same
+way, the assumption `forall k : List :: List..isCons(k) ==> List..head!(k) != x` is false for
+every `x`, but only `Cons(x, Nil)` refutes it; the solver does not find that, so the code after
+the assumption stays reachable for Automizer, which then reports a counterexample there.
+
+A quantifier over a datatype is therefore rejected where it has existential force in a formula
+that is proved (an `exists` in positive or a `forall` in negative polarity), and where it has
+universal force in a formula that is assumed (a `forall` in positive or an `exists` in negative
+polarity). An assumption is a formula whose falsity makes the code after it unreachable:
+`assume`, axioms, the `requires` of a procedure with a body (which the body assumes), free
+clauses, and the `ensures` of a procedure whose callers know it only by its contract. A checked
+formula that execution continues under (an `assert`, an invariant, the `ensures` of a procedure
+with a body) is not an assumption in this sense: if it is false in some real execution, that
+execution already violates it, so the verdict is UNSAFE either way.
+
+An `exists` in an assumption is accepted: the solver keeps going past `assume exists k :: F(k)`
+exactly when it cannot prove `forall k :: !F(k)`, which is the claim of `assert forall k ::
+!F(k)`, whose positive `forall` is accepted. -/
 
 /-- The polarity of a subformula: as the formula, negated, or both (under `<==>`, `==`, the
     condition of an `if`, or as an argument of a function). -/
@@ -695,6 +737,14 @@ def Pol.flip : Pol → Pol
   | .neg => .pos
   | .both => .both
 
+/-- How a formula is used: proved (`assert`, a checked clause, an invariant, a lemma), assumed
+    (`assume`, an axiom, a free clause, a clause that only callers or only the body assume), or
+    both (the `requires` of a procedure with a body: proved at the calls, assumed by the body;
+    a value or condition that later claims can depend on either way). -/
+inductive Role where
+  | proved | assumed | both
+deriving BEq
+
 /-- Whether the type mentions a datatype (`List`, `Map int List`). -/
 partial def tyMentionsDt (dts : Std.HashMap String DtInfo) (ty : LMonoTy) : Bool :=
   match ty with
@@ -706,48 +756,71 @@ partial def tyMentionsDt (dts : Std.HashMap String DtInfo) (ty : LMonoTy) : Bool
 def valuePlace : String :=
   "in a value or condition that later claims can depend on either way"
 
-/-- Reject a quantifier over a datatype with existential force in `e`, a formula of polarity `p`
-    (`pos` for a formula that is proved) at the place `place` describes. The facts the exporter
-    adds are not Strata formulas and are not checked. -/
+/-- Reject a quantifier over a datatype in `e` that has existential force where `e` is proved, or
+    universal force where it is assumed (`role`). `p` is the polarity of `e` in the formula;
+    `place` describes where the formula is. The facts the exporter adds are not Strata formulas
+    and are not checked. -/
 partial def checkWitnesses (e : Expr) (p : Pol) (ctx : Option Range)
-    (place : String := "in a formula that is proved") : M Unit := do
+    (place : String := "in a formula that is proved") (role : Role := .proved) : M Unit := do
   let r ← exprRange e ctx
   match e with
   | .quant _ k _ ty _ body =>
     let dts := (← get).datatypes
     if let some ty := ty then
       if tyMentionsDt dts ty then
-        let why := "the exporter's datatype facts cover only the terms the program mentions, so " ++
-          "a witness that it does not mention is missed, which could give a false UNSAFE"
+        let exForce := match k, p with
+          | .exist, .pos | .all, .neg | _, .both => true
+          | _, _ => false
+        let allForce := match k, p with
+          | .all, .pos | .exist, .neg | _, .both => true
+          | _, _ => false
+        let kw := match k with | .all => "forall" | .exist => "exists"
         let neg := if p == .neg then "under a negation " else ""
-        match k, p with
-        | .exist, .pos | .exist, .both =>
-          unsupported s!"`exists` over `{Std.format ty}` {place} ({why})" r
-        | .all, .neg | .all, .both =>
-          unsupported s!"`forall` over `{Std.format ty}` {neg}{place} ({why})" r
-        | _, _ => pure ()
-    checkWitnesses body p r place
+        if exForce && role != .assumed then
+          let why := "the exporter's datatype facts cover only the terms the program mentions, " ++
+            "so a witness that it does not mention is missed, which could give a false UNSAFE"
+          unsupported s!"`{kw}` over `{Std.format ty}` {neg}{place} ({why})" r
+        if allForce && role != .proved then
+          let why := "the exporter's datatype facts cover only the terms the program mentions, " ++
+            "so an assumption that only an unmentioned value refutes is not seen to be false, " ++
+            "and the code after it stays reachable, which could give a false UNSAFE"
+          unsupported s!"`{kw}` over `{Std.format ty}` {neg}{place} ({why})" r
+    checkWitnesses body p r place role
   | .eq _ a b =>
-    checkWitnesses a .both r place
-    checkWitnesses b .both r place
+    checkWitnesses a .both r place role
+    checkWitnesses b .both r place role
   | .ite _ c t f =>
-    checkWitnesses c .both r place
-    checkWitnesses t p r place
-    checkWitnesses f p r place
-  | .abs _ _ _ b => checkWitnesses b .both r place
+    checkWitnesses c .both r place role
+    checkWitnesses t p r place role
+    checkWitnesses f p r place role
+  | .abs _ _ _ b => checkWitnesses b .both r place role
   | .app .. =>
     let (f, args) := spine e []
     let name := match f with | .op _ o _ => o.name | _ => ""
     match name, args with
-    | "Bool.Not", [a] => checkWitnesses a p.flip r place
+    | "Bool.Not", [a] => checkWitnesses a p.flip r place role
     | "Bool.And", [a, b] | "Bool.Or", [a, b] =>
-      checkWitnesses a p r place
-      checkWitnesses b p r place
+      checkWitnesses a p r place role
+      checkWitnesses b p r place role
     | "Bool.Implies", [a, b] =>
-      checkWitnesses a p.flip r place
-      checkWitnesses b p r place
-    | _, _ => args.forM fun a => checkWitnesses a .both r place
+      checkWitnesses a p.flip r place role
+      checkWitnesses b p r place role
+    | _, _ => args.forM fun a => checkWitnesses a .both r place role
   | _ => pure ()
+
+/-- `checkWitnesses` for an assumption. -/
+def checkAssumed (e : Expr) (ctx : Option Range) (place : String) : M Unit :=
+  checkWitnesses e .pos ctx place .assumed
+
+/-- Whether `e` has no variables (of the program or bound) and no binders: a candidate for
+    evaluation. -/
+partial def isClosed (e : Expr) : Bool :=
+  match e with
+  | .read .. | .bvar .. | .quant .. | .abs .. => false
+  | .app _ f a => isClosed f && isClosed a
+  | .ite _ c t f => isClosed c && isClosed t && isClosed f
+  | .eq _ a b => isClosed a && isClosed b
+  | _ => true
 
 mutual
 /-- Print an expression. Compound expressions are parenthesised. `bvs` names
@@ -829,6 +902,7 @@ partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
     if args.length != arity then unsupported s!"partial application of function `{name}`" r
     let as ← args.mapM fun a => do return stripParens (← printExpr bvs a r)
     let deps := (args.flatMap (depsOf bvs)).eraseDups
+    if st.recs.contains name then groundFact name b oty args as r
     if let some (d, i) := st.ctors[name]? then addFact (d.con i as) deps
     -- Ultimate expands a function with a body, so its facts are those of the body.
     if let some (ps, body) := st.bodies[name]? then
@@ -899,6 +973,67 @@ partial def printApp (bvs : List String) (name : String) (oty : Option LMonoTy)
   | _, _ =>
     if args.isEmpty then unsupported s!"function or constant `{name}`" r
     else unsupported s!"function `{name}`" r
+
+/-- The value of a ground application `f(c1, ..., cn)` of a `rec` function `f` (Boogie name `b`,
+    printed arguments `as`), as the axiom `f(c1, ..., cn) == v`, which `exportProgram` puts after
+    the declarations. `f` is uninterpreted in Boogie: it has no body (Ultimate would expand a
+    recursive one without end) and no defining axiom (z3 builds no model for one, PLAN.md, step 4).
+
+    Strata's evaluator (`LExpr.evalCounted`, as Strata's own verifier simplifies obligations with
+    it) computes `v` on the program after its passes, whose bodies are guarded by their
+    `requires` (`if pre then body else f$unguarded(x)`). If the arguments violate `f`'s
+    precondition, the value is that of the uninterpreted `f$unguarded`, so no axiom is written;
+    precondition elimination has put an `assert` of the precondition before the use. Any other
+    application, to arguments that are not closed, is rejected: an uninterpreted `f` can take
+    values the real one never takes, which could give a false UNSAFE. So is an application whose
+    value the evaluator does not reach within `evalBudget` steps (or `evalDepth` nested calls),
+    or that gets stuck, e.g. at an uninterpreted function. -/
+partial def groundFact (name b : String) (oty : Option LMonoTy) (args : List Expr)
+    (as : List String) (r : Option Range) : M Unit := do
+  let app := s!"{b}({", ".intercalate as})"
+  let st ← get
+  if st.recFactKeys.contains app then return
+  if !args.all isClosed then
+    unsupported (s!"application of `rec` function `{name}` to arguments that are not ground " ++
+      "values (literals and constructor terms): the exporter declares the function without its " ++
+      "definition and states its value only for ground arguments, which it computes; elsewhere " ++
+      "the uninterpreted function can take values the real one never takes, which could give " ++
+      "a false UNSAFE") r
+  modify fun st => { st with recFactKeys := st.recFactKeys.insert app }
+  let F ← match st.aux.evalFactory with
+    | .ok F => pure F
+    | .error msg =>
+      unsupported s!"application of `rec` function `{name}`: Strata's evaluator is not available ({msg})" r
+  let what := s!"the value of `{name}` at ground arguments"
+  let env : Lambda.Env Core.CoreLParams := fun _ => none
+  -- Arguments that violate the precondition: no value to state.
+  if let some (params, pres) := st.aux.recPre[name]? then
+    for pre in pres do
+      let pe := LExpr.substFvarsLifting pre (params.zip args)
+      match LExpr.evalCounted evalDepth evalBudget F env pe with
+      | some (.const _ (.boolConst false), _, _) => return
+      | some (.const _ (.boolConst true), _, _) => pure ()
+      | _ => unsupported s!"{what}: Strata's evaluator does not decide its precondition there" r
+  let e : Expr := LExpr.mkApp default (.op default ⟨name, ()⟩ oty) args
+  match LExpr.evalCounted evalDepth evalBudget F env e with
+  | none =>
+    unsupported s!"{what}: Strata's evaluator does not reach it within {evalBudget} steps" r
+  | some (_, .outOfFuel, _) =>
+    unsupported s!"{what}: Strata's evaluator does not reach it within {evalDepth} nested calls" r
+  | some (v, .value true, _) =>
+    if !LExpr.isValue F v then
+      unsupported s!"{what}: Strata's evaluator gives `{Std.format v}`, which is not a value" r
+    let (vs, fs) ← withFacts (printExpr [] v r)
+    let lines : List Line := (match factConj fs with
+      | some f => [{ text := s!"axiom {f};", range := r }]
+      | none => []) ++ [{ text := s!"axiom {app} == {stripParens vs};", range := r }]
+    modify fun st => { st with recAxioms := st.recAxioms ++ lines.toArray }
+  | some (v, _, _) =>
+    let at_ := match LExpr.findStuckRedex F v with
+      | some e => s!" at `{Std.format e}`"
+      | none => ""
+    unsupported (s!"{what}: Strata's evaluator stops{at_} (an uninterpreted function, a " ++
+      s!"violated precondition of a call inside, or more than {evalDepth} nested calls)") r
 
 /-- The triggers of a quantifier, as Boogie trigger groups followed by a space. A group is kept
     only if each of its terms applies a function that Boogie does not expand (one without a
@@ -1057,6 +1192,7 @@ def emitCmd (c : Core.Command) : M Unit := do
     emit s!"assert {labelAttr lbl}{s};" r (some lbl) (some (← assertCheck lbl md))
   | .cmd (.event .assume _ b md) =>
     let r ← mdRange md
+    checkAssumed b r "in an assumption (`assume`)"
     let (s, fs) ← withFacts (printTop b r)
     emitFacts fs r
     emit s!"assume {s};" r
@@ -1237,8 +1373,6 @@ def emitContract (p : Core.Procedure) (reqEnv ensEnv : List (String × String))
     let cr := if cr.isSome then cr else r
     let env := if isReq then reqEnv else ensEnv
     let (free, checked) := match chk.attr with | .Free => ("free ", false) | .Default => ("", true)
-    -- A checked `requires` is proved at the calls, a checked `ensures` in the body.
-    if checked then checkWitnesses chk.expr .pos cr
     let (e, fs) ← withFacts (withEnv env (printExpr [] chk.expr cr))
     let kw := if isReq then "requires" else "ensures"
     let text := if isReq then s!"precondition {lbl} of {p.header.name.name}"
@@ -1250,6 +1384,29 @@ def emitContract (p : Core.Procedure) (reqEnv ensEnv : List (String × String))
     if let some f := factConj fs then
       if checked then emit s!"  free {kw} {f};" cr
     emit s!"  {free}{kw} {e};" cr (some lbl) (if checked then some text else none)
+
+/-- The datatype quantifiers of a contract (see `checkWitnesses`). A checked `requires` is proved
+    at the calls, and assumed by the body if there is one. A checked `ensures` is proved by the
+    body; callers that know the procedure only by its contract (it has no body, or is `opaque`)
+    assume it. A free clause is only assumed. -/
+def checkContractWitnesses (p : Core.Procedure) (r : Option Range) : M Unit := do
+  let hasBody := !p.body.isAbstract
+  let contractOnly := p.body.isAbstract || p.body.isOpaqueWithBody
+  for (isReq, _, chk) in specLines p do
+    let cr ← mdRange chk.md
+    let cr := if cr.isSome then cr else r
+    let (role, place) : Role × String := match isReq, chk.attr with
+      | true, .Free => (.assumed, "in a `free requires`, which is assumed")
+      | false, .Free => (.assumed, "in a `free ensures`, which callers assume")
+      | true, .Default =>
+        if hasBody then (.both, "in a `requires`, which the calls prove and the body assumes")
+        else (.proved, "in a `requires`, which the calls prove")
+      | false, .Default =>
+        if !hasBody then (.assumed, "in an `ensures` of a procedure without a body, which callers assume")
+        else if contractOnly then
+          (.both, "in an `ensures` of an `opaque` procedure, which its body proves and callers assume")
+        else (.proved, "in an `ensures`, which the body proves")
+    checkWitnesses chk.expr .pos cr place role
 
 def blankLine : M Unit := modify fun st => { st with out := st.out.push { text := "" } }
 
@@ -1308,6 +1465,7 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
     reqEnv := reqEnv ++ [(x.name, b), (Core.CoreIdent.oldStr ++ x.name, b)]
   bodyEnv := bodyEnv ++ outEnv
   let bname := escapeIdent name
+  checkContractWitnesses p r
   let sig := s!"({", ".intercalate inParams.toList})" ++
     (if outParams.isEmpty then "" else s!" returns ({", ".intercalate outParams.toList})")
   if p.body.isAbstract then
@@ -1344,13 +1502,44 @@ def emitProc (p : Core.Procedure) (md : MetaData Core.Expression) : M Unit := do
   if isOpaque then recordProc s!"{bname}$body" name "opaqueBody" r
   else recordProc bname name "procedure" r
 
+/-- Whether `e` mentions an operator named in `names`. -/
+partial def mentionsOp (names : String → Bool) (e : Expr) : Bool :=
+  match e with
+  | .op _ o _ => names o.name
+  | .app _ f a => mentionsOp names f || mentionsOp names a
+  | .ite _ c t f => mentionsOp names c || mentionsOp names t || mentionsOp names f
+  | .eq _ a b => mentionsOp names a || mentionsOp names b
+  | .abs _ _ _ b => mentionsOp names b
+  | .quant _ _ _ _ tr b => mentionsOp names tr || mentionsOp names b
+  | _ => false
+
+/-- A termination lemma of a structural `rec` function without its hypotheses about Strata's
+    rank functions. `termCheck` states the lemma as `forall xs :: A1 ==> ... ==> Ak ==> P ==>
+    adtRank(tl) < adtRank(xs)`, where the `Ai` are the rank axioms (`forall x :: adtRank(x) >= 0`,
+    `forall h, t :: adtRank(t) < adtRank(Cons(h, t))`, ...) and `P` the conditions of the call.
+    Each hypothesis that is a quantifier mentioning a rank function is dropped; the rank functions
+    become the size functions `D$size`, whose facts give the instances of the rank axioms for the
+    terms the lemma mentions (see `emitLemma`). -/
+partial def dropRankHyps (isRank : String → Bool) (e : Expr) : Expr :=
+  match e with
+  | .quant m .all n ty tr b => .quant m .all n ty tr (dropRankHyps isRank b)
+  | _ =>
+    match spine e [] with
+    | (.op _ o _, [a, b]) =>
+      if o.name == "Bool.Implies" && (match a with | .quant .. => true | _ => false) &&
+          mentionsOp isRank a then dropRankHyps isRank b
+      else e
+    | _ => e
+
 /-- A lemma `L` becomes a procedure `lemma$L` that asserts it. It is never assumed elsewhere. -/
 def emitLemma (l : Core.Lemma) (md : MetaData Core.Expression) (r : Option Range) : M Unit := do
   if !l.typeArgs.isEmpty then unsupported "polymorphic lemma" r
   resetProcState
   let er ← exprRange l.e r
-  checkWitnesses l.e .pos er
-  let (e, fs) ← withFacts (printTop l.e er)
+  let ranks := (← get).aux.rankFuncs
+  let le := if md.isGeneratedBy "termCheck" then dropRankHyps ranks.contains l.e else l.e
+  checkWitnesses le .pos er
+  let (e, fs) ← withFacts (printTop le er)
   let bname := s!"lemma${escapeIdent l.name}"
   let st ← get
   let isFunc f := st.factory[f]?.isSome || st.funcs.contains f || st.consts.contains f
@@ -1434,12 +1623,29 @@ def emitFunc (f : Core.Function) (r : Option Range) : M Unit := do
       modify fun st => { st with bodies := st.bodies.insert name (ps.map (·.1), body) }
     modify fun st => { st with funcs := st.funcs.insert name (b, f.inputs.length) }
 
-/-- A block of `rec` functions: rejected for now. A defining axiom (guarded by Strata's termination
-    lemmas) gives correct verdicts, but z3 cannot build a model for it, so every satisfiable query
-    runs into the solver timeout (commit 92ce61a1e3 has that encoding; PLAN.md, step 4). -/
+/-- A block of `rec` functions (also mutual): each function is declared uninterpreted,
+    `function f(x: int): int;`, without its body and without a defining axiom. A defining axiom
+    (commit 92ce61a1e3) gives correct verdicts, but z3 cannot build a model for it, so every
+    satisfiable query runs into the solver timeout (PLAN.md, step 4). Instead, the value of each
+    application to ground arguments is computed and stated as an axiom (`groundFact`), and any
+    other application is rejected. Strata's termination and well-formedness lemmas for the block
+    come before it and are exported as lemma procedures. -/
 def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
-  let names := ", ".intercalate (funcs.map fun f => s!"`{f.name.name}`")
-  unsupported s!"`rec` function {names} (recursive functions are not supported yet)" r
+  for f in funcs do
+    checkFunc f r
+    if Strata.DL.Util.FuncAttr.hasUnverified f.attr then
+      unsupported (s!"`rec` function `{f.name.name}` marked unverified: Strata checks no " ++
+        "termination for it, so its definition may have no model, and Strata's verdicts " ++
+        "then hold vacuously") r
+    if f.inputs.isEmpty then unsupported s!"`rec` function `{f.name.name}` without parameters" r
+    if f.body.isNone then unsupported s!"`rec` function `{f.name.name}` without a body" r
+  for f in funcs do
+    let ps ← funcParams f r
+    let b := escapeIdent f.name.name
+    emit s!"function {b}({paramList ps}): {← printTy f.output r};" r
+    recordGlobal b f.name.name "function" r
+    modify fun st => { st with funcs := st.funcs.insert f.name.name (b, f.inputs.length),
+                               recs := st.recs.insert f.name.name }
 
 /-- A block of (mutually recursive) datatypes. For `datatype List { Nil(), Cons(head : int,
     tail : List) }`:
@@ -1454,7 +1660,7 @@ def emitRecBlock (funcs : List Core.Function) (r : Option Range) : M Unit := do
     function List$2E$2Ehead($x: List): int;
     function List$2E$2Etail($x: List): List;
     function List$size($x: List): int;
-    axiom List$tag(Nil) == 0 && List$2E$2EisNil(Nil) && !List$2E$2EisCons(Nil) && List$size(Nil) == 0;
+    axiom List$tag(Nil) == 0 && List$2E$2EisNil(Nil) && !List$2E$2EisCons(Nil) && List$size(Nil) >= 0;
     ```
 
     Constructors, testers and selectors are uninterpreted. What they mean is stated by the facts
@@ -1554,7 +1760,9 @@ def emitDatatypes (block : List (LDatatype Unit)) (r : Option Range) : M Unit :=
         let testers := info.ctors.zipIdx.map fun (c', j) =>
           if j == i then s!"{c'.tester}({bc})" else s!"!{c'.tester}({bc})"
         let tagEq := if d.constrs.length > 1 then [s!"{tag}({bc}) == {i}"] else []
-        let sizeEq := match size with | some sz => [s!"{sz}({bc}) == 0"] | none => []
+        -- Not `== 0`: `D$size` stands for Strata's `adtRank` too (see `emitLemma`), of which
+        -- the rank axioms say only this.
+        let sizeEq := match size with | some sz => [s!"{sz}({bc}) >= 0"] | none => []
         emit s!"axiom {" && ".intercalate (tagEq ++ testers ++ sizeEq)};" r
 
 def emitDecl (d : Core.Decl) : M Unit := do
@@ -1574,11 +1782,13 @@ def emitDecl (d : Core.Decl) : M Unit := do
       else s!"lemma `{l.name}`")
   | .ax a _ =>
     checkAxiomScope "axiom" r
+    checkAssumed a.e r "in an axiom"
     let (e, fs) ← withFacts (printTop a.e r)
     if let some f := factConj fs then emit s!"axiom {f};" r
     emit s!"axiom {e};" r (some a.name)
   | .distinct n es _ =>
     checkAxiomScope "`distinct`" r
+    for e in es do checkWitnesses e .both r "in a `distinct`" .both
     let (ss, fs) ← withFacts (es.toArray.mapM (printExpr [] · r))
     if let some f := factConj fs then emit s!"axiom {f};" r
     for hi : i in [0:ss.size] do
@@ -1592,7 +1802,13 @@ def emitDecl (d : Core.Decl) : M Unit := do
     -- Type checking has expanded the synonym everywhere; it is kept to expand any type left.
     modify fun st => { st with synonyms := st.synonyms.insert s.name (s.typeArgs, s.type) }
   | .type (.data block) _ => emitDatatypes block r
-  | .func f _ => emitFunc f r
+  | .func f _ =>
+    -- Strata's rank function of a datatype `D` (`D..adtRank`) is `D$size`, if `D` has one.
+    let st ← get
+    let size := (st.aux.rankFuncs[f.name.name]?).bind fun d => (st.datatypes[d]?).bind (·.size)
+    match size with
+    | some sz => modify fun st => { st with funcs := st.funcs.insert f.name.name (sz, 1) }
+    | none => emitFunc f r
   | .recFuncBlock fs _ => emitRecBlock fs r
 
 def procInfo (p : Core.Procedure) : ProcInfo :=
@@ -1604,7 +1820,7 @@ def procInfo (p : Core.Procedure) : ProcInfo :=
     polymorphic := !p.header.typeArgs.isEmpty }
 
 def exportProgram (fm : Lean.FileMap) (factory : @Lambda.Factory Core.CoreLParams)
-    (prog : Core.Program) : Except Err Output := do
+    (prog : Core.Program) (aux : RecAux := {}) : Except Err Output := do
   let go : M Unit := do
     for d in prog.decls do
       if let .proc p _ := d then
@@ -1616,9 +1832,10 @@ def exportProgram (fm : Lean.FileMap) (factory : @Lambda.Factory Core.CoreLParam
       if !(← get).out.isEmpty && (big || prevBig) then blankLine
       prevBig := big
       emitDecl d
-  let ((), st) ← go.run { fm, factory }
-  -- The helper declarations go first.
-  let lines := if st.helpers.isEmpty then st.out else st.helpers.push { text := "" } ++ st.out
+  let ((), st) ← go.run { fm, factory, aux }
+  -- The helper declarations go first, the values of ground applications of `rec` functions last.
+  let out := if st.recAxioms.isEmpty then st.out else st.out.push { text := "" } ++ st.recAxioms
+  let lines := if st.helpers.isEmpty then out else st.helpers.push { text := "" } ++ out
   return { lines, procs := st.procNames, globals := st.globalNames }
 
 end StrataToBoogie

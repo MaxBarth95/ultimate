@@ -13,7 +13,7 @@
     "11": {"endColumn":28,"endLine":9,"startColumn":24,"startLine":9},
     "12": {"endColumn":41,"endLine":10,"startColumn":1,"startLine":10},
     "13": {"endColumn":41,"endLine":10,"label":"some_dflt","startColumn":1,"startLine":10},
-    "14": {"endColumn":74,"endLine":11,"label":"all","startColumn":1,"startLine":11},
+    "14": {"endColumn":58,"endLine":11,"label":"all","startColumn":1,"startLine":11},
     "16": {"endColumn":94,"endLine":12,"startColumn":1,"startLine":12},
     "17": {"endColumn":94,"endLine":12,"startColumn":1,"startLine":12},
     "18": {"check":"check getOr_body_calls_Option..val_0 (precondition of Option..val)","endColumn":94,"endLine":12,"label":"getOr_body_calls_Option..val_0","startColumn":1,"startLine":12},

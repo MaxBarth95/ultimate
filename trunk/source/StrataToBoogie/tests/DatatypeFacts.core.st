@@ -8,7 +8,7 @@ datatype Option { None(), Some(val : int) };
 
 const dflt : Option := Some(0);
 axiom [some_dflt]: Option..isSome(dflt);
-axiom [all]: forall o : Option :: Option..isNone(o) || Option..isSome(o);
+axiom [all]: forall x : int :: Option..val(Some(x)) == x;
 function getOr(o : Option, d : int) : int { if Option..isSome(o) then Option..val(o) else d }
 function wrap(x : int) : Option { Some(x) }
 

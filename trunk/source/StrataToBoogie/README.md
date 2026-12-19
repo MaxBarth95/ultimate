@@ -4,10 +4,11 @@ A Lean exporter from Strata Core (`.core.st`) to Boogie (`.bpl`), for Ultimate A
 the input with Strata's own code, so it accepts and rejects the same programs as `strata verify --type-check`. It then
 writes Boogie in the dialect of Ultimate's parser (`BoogiePLParser`), together with a source map back to the Strata
 file. The plan is in `docs/strata-frontend/PLAN.md`. This covers steps 1, 3 and 4: procedures, contracts, control
-flow, the top-level declarations they need, functions (also polymorphic ones; `rec` functions are rejected for now), `int`/`real`/bit-vector
-arithmetic, maps and quantifiers. For step 5, the source map also carries what Ultimate needs to report results in
-Strata terms: the obligation of each check, and the Strata names of the Boogie identifiers. Step 6 adds datatypes
-(also recursive and mutually recursive ones, without type parameters).
+flow, the top-level declarations they need, functions (also polymorphic ones), `int`/`real`/bit-vector arithmetic,
+maps and quantifiers. For step 5, the source map also carries what Ultimate needs to report results in Strata terms:
+the obligation of each check, and the Strata names of the Boogie identifiers. Step 6 adds datatypes (also recursive
+and mutually recursive ones, without type parameters). Step 8 adds `rec` functions, applied to ground arguments only,
+and rejects datatype quantifiers in assumptions that need a witness to be refuted.
 
 ## Build
 
@@ -118,7 +119,7 @@ Diagnostics go to stdout, one JSON object per line:
 | 1 | parse error (`syntax`) or type error (`type`) |
 | 2 | wrong command line |
 | 3 | internal error |
-| 4 | construct outside the supported subset (`unsupported`), with its range |
+| 4 | construct outside the supported subset (`unsupported`), with its range. This includes a program written for Strata's heap API: Strata's type checker rejects it without `--heap-api on` and names the hosted heap vocabulary (`Heap`, `Ref`, `Field`, ...) it uses; the exporter reports that as `unsupported: the heap API (...)`, with Strata's type error in the message |
 
 ### Debugging
 
@@ -175,12 +176,16 @@ mode checks every procedure with a body, with its `requires` assumed.
   `insertLoopInvariantAsserts` checks.
 - **`cfg` bodies.** A block becomes a label. `goto l` stays `goto l`. `branch c goto a else goto b` becomes
   `goto B$tN, B$fN;`, with `B$tN: assume c; goto a;` and `B$fN: assume !c; goto b;`. A `@[loopInvariant = (e)]`
-  becomes an `assert` at the start of its block, and `return` stays `return`.
+  becomes an `assert` at the start of its block, and `return` stays `return`. As Strata's `cfgLoopElim` does, the
+  `loopInvariant` annotations of a block that the entry does not reach are dropped first: no execution checks or
+  assumes them (`CfgDeadInvariant`). On a reachable block, an annotation that is not an expression
+  (`@[loopInvariant = "y >= 0"]`) is an error with Strata's message (exit 1).
 - **Rejected (exit 4).** Polymorphic procedures and lemmas, types and datatypes with parameters; quantifiers over
-  datatypes that need a witness (step 6, below); axioms after
-  a procedure or lemma (also after a check that Strata generates, see below); `cover` (study S7); lambdas and
-  function-typed values; strings, regular expressions, sequences, sets and the heap API; `bvN.toInt` and `as_bvN`. A
-  top-level block command is rejected as well.
+  datatypes that need a witness to be proved or to be refuted (step 6 and step 8, below); applications of `rec`
+  functions to arguments that are not ground, and ground applications whose value Strata's evaluator does not
+  reach (step 8, below); axioms after a procedure or lemma (also after a check that Strata generates, see below);
+  `cover` (study S7); lambdas and function-typed values; strings, regular expressions, sequences, sets and the heap
+  API; `bvN.toInt` and `as_bvN`. A top-level block command is rejected as well.
 
 ### Step 4: functions, arithmetic, maps, quantifiers
 
@@ -191,8 +196,8 @@ rest of the program:
   `requires` into `assert`s before the statement that uses them. A check inside `&&`, `||`, `==>` or `if` is guarded
   by the condition that makes it reachable (study U3). For each function body and axiom it adds a well-formedness
   lemma (`f_body_calls_…`), which becomes a lemma procedure.
-- `termCheck` adds the termination lemmas of each `rec` function (`f_terminates_0`, …). As `rec` functions are
-  rejected for now, these never reach the output.
+- `termCheck` adds the termination lemmas of each `rec` function (`f_terminates_0`, …), before the `rec` block. They
+  become lemma procedures (see [Step 8](#step-8-rec-functions)).
 - `monomorphizeFunctions` copies each polymorphic function for the types it is used at (`$__mono#id#int`). A
   polymorphic function that still has a polymorphic lemma afterwards (a `rec` one, or one with partial operators in
   its body) is rejected.
@@ -203,13 +208,8 @@ Strata's lemmas count for the axiom scope rule: an axiom after a function with a
 **Functions.**
 - A function with a body becomes a Boogie function with that body; `requires` is checked at the call sites (above),
   not emitted. A function without parameters becomes a constant with a defining axiom.
-- A `rec` block (also mutual) is **rejected for now** (exit 4). Commit `92ce61a1e3` encoded it as a bodyless function
-  plus a defining axiom `(TC1 && … && TCk) ==> (forall params :: f(params) == body)`, guarded by Strata's termination
-  lemmas. That is sound and gave correct verdicts, but z3 cannot build a model for such an axiom, so every satisfiable
-  query runs into the solver timeout: the twins of study s39c and s39d took 90-220 s, and s39d under the FPandBP
-  settings ran z3 out of memory. A Dafny-style fuel encoding did not help (any finite model of the fuel sort has a
-  cycle). Bounded unrolling was fast but gives a false UNSAFE for claims that need more unfoldings. See `PLAN.md`,
-  step 4.
+- A `rec` block (also mutual) becomes uninterpreted functions, with the values of their ground applications as
+  axioms; see [Step 8](#step-8-rec-functions).
 - A recursive Boogie function body is never emitted: Ultimate expands a function with a body at each use, which
   overflows its stack for a recursive one (study C2).
 
@@ -276,13 +276,16 @@ function List$2E$2EisCons($x: List): bool;
 function List$2E$2Ehead($x: List): int;
 function List$2E$2Etail($x: List): List;
 function List$size($x: List): int;
-axiom List$tag(Nil) == 0 && List$2E$2EisNil(Nil) && !List$2E$2EisCons(Nil) && List$size(Nil) == 0;
+axiom List$tag(Nil) == 0 && List$2E$2EisNil(Nil) && !List$2E$2EisCons(Nil) && List$size(Nil) >= 0;
 ```
 
 A nullary constructor is a constant, the others are functions. The safe selector `List..head` and the unsafe
 `List..head!` are the same function: `precondElim` has already written the check of the safe one (`List..isCons(l)`)
 as an `assert` (study S4). `D$tag` numbers the constructors; a datatype with one constructor has none. `D$size` is
-the height of a value, counting the fields of the block's own types; only a block with such fields has it. A mutual
+the height of a value, counting the fields of the block's own types; only a block with such fields has it. The facts
+say no more about it than Strata's rank axioms say about its `D..adtRank` (`>= 0`; greater than each such field; at
+least 1 for a constructor with such a field), so that it can stand for `D..adtRank` in termination lemmas (step 8);
+hence `List$size(Nil) >= 0`, not `== 0`. A mutual
 block declares all its types first. Datatypes with type parameters are rejected: Strata's `monomorphizeFunctions`
 copies functions only.
 
@@ -298,7 +301,7 @@ constructor application:
 
 | Term | Fact |
 |---|---|
-| `t` of datatype `D` with constructors `C0`, ..., `Ck` | `0 <= D$tag(t) && D$tag(t) < k+1`, and for each `i`: `(isCi(t) <==> D$tag(t) == i)` and `(isCi(t) ==> t == Ci(sel1(t), ...) && D$size(t) > E$size(selj(t)) && ...)` for each field `selj` of a type `E` of the block; and `D$size(t) >= 0` |
+| `t` of datatype `D` with constructors `C0`, ..., `Ck` | `0 <= D$tag(t) && D$tag(t) < k+1`, and for each `i`: `(isCi(t) <==> D$tag(t) == i)` and `(isCi(t) ==> t == Ci(sel1(t), ...) && D$size(t) > E$size(selj(t)) && ... && D$size(t) >= 1)` for each field `selj` of a type `E` of the block (`>= 1` only if `Ci` has such a field); and `D$size(t) >= 0` |
 | `t` of a datatype with one constructor `C` | `isC(t) && t == C(sel1(t), ...)`, and the sizes as above |
 | `t` of an enum `D` (no constructor has fields) | `t == C0 \|\| ... \|\| t == Ck`; the axioms give the constants' tags, testers and sizes |
 | `t` as above, with a field `f` of a finite datatype (an enum, or fields of `bool`, bit vectors and finite datatypes) | also the facts about `f(t)`, and so on: a claim can need that `f(t)` is one of its values without mentioning it (`b == MkBox(Red) \|\| b == MkBox(Green)`). Fields with infinitely many values are not followed; following them made the facts of a record with 20 `Option` fields take 12 s instead of 3 s |
@@ -308,7 +311,8 @@ For a list:
 
 ```
 assume 0 <= List$tag(l) && List$tag(l) < 2 && (List..isNil(l) <==> List$tag(l) == 0) && (List..isCons(l) <==> List$tag(l) == 1)
-  && (List..isNil(l) ==> l == Nil) && (List..isCons(l) ==> l == Cons(List..head(l), List..tail(l)) && List$size(l) > List$size(List..tail(l)))
+  && (List..isNil(l) ==> l == Nil)
+  && (List..isCons(l) ==> l == Cons(List..head(l), List..tail(l)) && List$size(l) > List$size(List..tail(l)) && List$size(l) >= 1)
   && List$size(l) >= 0
   && List$tag(Cons(1, l)) == 1 && !List..isNil(Cons(1, l)) && List..isCons(Cons(1, l)) && List..head(Cons(1, l)) == 1
   && List..tail(Cons(1, l)) == l && List$size(Cons(1, l)) >= 0 && List$size(Cons(1, l)) > List$size(l);
@@ -350,21 +354,134 @@ Counterexamples do not show values of datatype variables.
 
 **Quantifiers that need a witness: rejected.** To prove `exists k :: List..isCons(k) && List..head!(k) == x`, the
 solver needs a witness, `Cons(x, Nil)`, but the facts say nothing about terms the program does not mention, so
-Automizer would report a counterexample that no real list has (`strata verify` says unknown). A quantifier whose bound
-variable's type mentions a datatype is therefore rejected where it has *existential force*: an `exists` in positive
-or a `forall` in negative polarity, in a formula that is proved. Polarity starts positive in `assert`, a checked
-`requires` (proved at the calls) or `ensures`, a loop invariant and a lemma; it flips under `!` and on the left of
-`==>`, stays under `&&`, `||`, the right of `==>` and a quantifier, and becomes *both* (either quantifier is rejected)
-under `<==>`, `==`, the condition of an `if`, and as an argument of a function. Positions whose value later claims
-can depend on either way start at *both*: assigned values, call arguments, branch and loop conditions, measures,
-constant values, and function bodies (Ultimate expands a body at each use, in formulas of either polarity). Not
-checked: `assume`, `free` clauses and axioms; an assumption only adds a witness (`exists`) or instances (`forall`).
-The check runs on the Strata program after its passes (so it also sees the checks `precondElim` adds, which are
-`forall`s in positive polarity), not on the facts the exporter adds. The rule is syntactic: an `exists` is rejected
-even when the program mentions a witness (`RejectDatatypeExistsMentioned`). One gap remains: an assumption that no
-real value satisfies, false only because of a term the program does not mention, does not cut off what follows:
-after `assume forall k : List :: List..isCons(k) ==> List..head!(k) != x` (false because of `Cons(x, Nil)`),
-`assert false` gives a false counterexample (`dt_assume_vacuous`; `strata verify` says unknown).
+Automizer would report a counterexample that no real list has (`strata verify` says unknown). In the same way, after
+`assume forall k : List :: List..isCons(k) ==> List..head!(k) != x`, which no real list satisfies but only the
+unmentioned `Cons(x, Nil)` refutes, the code stays reachable for Automizer, and `assert false` gets a false
+counterexample (this was regression `dt_assume_vacuous` of step 6, now `RejectDatatypeAssumeVacuous`).
+
+A quantifier whose bound variable's type mentions a datatype is therefore rejected
+- where it has *existential force* in a formula that is **proved**: an `exists` in positive or a `forall` in negative
+  polarity (step 6);
+- where it has *universal force* in a formula that is **assumed**: a `forall` in positive or an `exists` in negative
+  polarity (step 8).
+
+Polarity starts positive, flips under `!` and on the left of `==>`, stays under `&&`, `||`, the right of `==>` and a
+quantifier, and becomes *both* (either quantifier is rejected) under `<==>`, `==`, the condition of an `if`, and as
+an argument of a function. Where each formula is:
+
+| Formula | Proved | Assumed |
+|---|---|---|
+| `assert`, loop invariant, CFG `loopInvariant`, lemma | yes | no (see below) |
+| `assume`, `axiom`, `free requires`, `free ensures` | no | yes |
+| `requires` of a procedure with a body (also `opaque`) | yes, at the calls | yes, by the body |
+| `requires` of a procedure without a body | yes, at the calls | no |
+| `ensures` of a procedure with a body | yes, by the body | no (see below) |
+| `ensures` of an `opaque` procedure | yes, by `P$body` | yes, by callers of `P` |
+| `ensures` of a procedure without a body | no | yes, by callers |
+| assigned values, call arguments, branch and loop conditions, measures, constant values, function bodies (Ultimate expands a body at each use) | both polarities | |
+
+An assumption here is a formula whose falsity makes the code after it unreachable. Execution also continues past an
+`assert`, an invariant or the `ensures` of a procedure with a body only where it holds, but these are checked: if one
+is false in some real execution, that execution violates it, so the program is UNSAFE whatever comes after. An
+`exists` in an assumption is accepted: Automizer keeps going past `assume exists k :: F(k)` exactly when it cannot prove
+`forall k :: !F(k)`, which is the claim of `assert forall k :: !F(k)`, a positive `forall` that is accepted. The check
+runs on the Strata program after its passes (so it also sees the checks `precondElim` adds), not on the facts the
+exporter adds, and not on the hypotheses about rank functions that step 8 drops from termination lemmas. The rule is
+syntactic: an `exists` is rejected even when the program mentions a witness (`RejectDatatypeExistsMentioned`).
+
+### Step 8: `rec` functions
+
+A `rec` block (also mutual) declares each function without a body and without a defining axiom:
+
+```
+rec function fib (n : int) : int
+  decreases n
+{ if int.le(n, 1) then n else int.add(fib(int.sub(n, 1)), fib(int.sub(n, 2))) };
+procedure P() { assert [fib14]: fib(14) == 377; };
+```
+```
+procedure lemma$fib_terminates_0()
+{
+  assert {:label "fib_terminates_0"} (forall n$q0: int :: ((!(n$q0 <= 1)) ==> (0 <= (n$q0 - 1))));
+}
+...
+function fib(n: int): int;
+
+procedure P()
+{
+  assert {:label "fib14"} fib(14) == 377;
+}
+
+axiom fib(14) == 377;
+```
+
+**Why not the definition.** A Boogie body is expanded by Ultimate at each use, which overflows its stack for a
+recursive one (study C2). A defining axiom `forall n :: fib(n) == body` (commit `92ce61a1e3`, guarded by the
+termination lemmas) gives correct verdicts, but z3 builds no model for it, so every satisfiable query runs into the
+solver timeout: the twins of study s39c and s39d took 90-220 s, s39d under FPandBP ran z3 out of memory, and on
+Strata's corpus 26 of the 27 exported programs that apply a `rec` function timed out (`PLAN.md`, step 4;
+`docs/strata-frontend/evaluation.md`, question 1). A Dafny-style fuel encoding did not help; bounded unrolling gives
+a false UNSAFE for claims that need more unfoldings.
+
+**Ground applications.** For each application `f(c1, ..., cn)` whose arguments are closed (no program or bound
+variable), the exporter computes the value with Strata's own evaluator (`Lambda.LExpr.evalCounted`), on the program
+after Strata's passes, with the factory Strata's concrete interpreter uses (`Core.Program.run`, every non-recursive
+function with a body unfolded). The value `v` becomes `axiom f(c1, ..., cn) == v;` at the end of the output, after
+the datatype facts of `v` if it is a datatype term. The arguments are printed as written: `sum(2 + 3) == 15`, and a
+nested application gets its own axiom (`fib(4) == 3`, `sum(fib(4)) == 6`).
+- **Sound.** The value follows from `f`'s defining equations at the finitely many points the evaluation visits, so
+  every function that satisfies the definition has it, whatever `f` does elsewhere. Strata's verifier simplifies
+  obligations with the same evaluator. An axiom is never part of a counterexample, so it is hidden in traces, and it
+  is closed, so its place does not matter (an `assume` at each use would have to be repeated in loops).
+- **`requires`.** `precondElim` guards the body (`if pre then body else f$unguarded(x)`) and puts an `assert` of the
+  precondition before the use. If the precondition is false at the arguments (evaluated on the original
+  `requires`), no axiom is written: Strata's value there is the uninterpreted `f$unguarded(c)`, and an
+  uninterpreted `f(c)` is the same (`RecRequires`).
+- **Rejected (exit 4)** when the evaluator does not reach a value: more than 1,000,000 steps or 20,000 nested calls
+  (`RejectRecFuel`), or it stops at an uninterpreted function or at a call whose precondition fails
+  (`RejectRecStuck`).
+
+**Any other application is rejected** (exit 4): to arguments with variables, also inside a function body, a
+quantifier, a contract or an axiom (`RejectRecSymbolic`, `RejectRecSymbolicFunction`). The uninterpreted `f` can
+take values the real one never takes: `assert sum(n) >= 0` would get a counterexample, and `assume sum(n) == -1`
+would not cut off the code after it. A trigger group that mentions a `rec` function is dropped (triggers do not
+change the meaning). Also rejected: `rec` functions marked unverified (Strata checks no termination, so the
+definition may have no model and Strata's verdicts hold vacuously), and `rec` functions without parameters.
+
+**Termination and well-formedness lemmas** of the block are exported as lemma procedures. Strata states them over
+abstracted calls, so they do not mention the block's functions. A lemma that still applies a function of the block
+symbolically, or abstracts a call as a function-typed variable (`f_fn`), is rejected. For a structural measure
+(`@[cases]`), `termCheck` states the lemma as
+
+```
+forall xs :: (forall x :: adtRank(x) >= 0) ==> (forall h, t :: adtRank(t) < adtRank(Cons(h, t))) ==>
+             (forall x :: !isNil(x) ==> adtRank(x) >= 1) ==> !isNil(xs) ==> adtRank(tail(xs)) < adtRank(xs)
+```
+
+The hypotheses are datatype `forall`s in negative polarity, which the witness rule rejects (they were 83 of the 89
+datatype-witness rejections of step 7). The exporter drops every hypothesis that is a quantifier mentioning a rank
+function, and writes Strata's rank function `D..adtRank` as `D$size`:
+
+```
+assert (forall xs$q0: List :: (<facts of xs$q0 and List..tail(xs$q0)> ==> ((!List..isNil(xs$q0)) ==>
+         (List$size(List..tail(xs$q0)) < List$size(xs$q0)))));
+```
+
+- **Sound.** Dropping a hypothesis can only make the lemma harder to prove. Strata's lemma holds for every rank
+  function that satisfies its rank axioms; take any such function as `D$size`: in the term algebra it satisfies every
+  fact the exporter states about `D$size` (`>= 0`, greater than each field of the block's types, at least 1 for a
+  constructor with such a field), since these are instances of the rank axioms. This is why the nullary constructors
+  get `D$size(C) >= 0` and not `== 0`, which the rank axioms do not give. So the Boogie lemma implies Strata's.
+- **Complete enough.** Strata's lemma is valid exactly when the argument of the recursive call is a proper subterm of
+  the parameter on the call's path (or a constructor without such fields, which `termCheck` writes as rank `0`).
+  Such an argument is a chain of selectors of the parameter, and the facts of each term in the chain give the
+  decrease. A lemma that is false gets a real counterexample (`rec_terminates_structural_wrong`).
+- A rank function of a datatype whose block is not recursive (no `D$size`) stays an uninterpreted function.
+
+Regression files (`trunk/examples/programs/regression/strata`; each under 4 s in the suite, with both settings): `s39c_rec_ground` and
+`s39d_rec_ground` (the study's `rec` programs with ground calls; SAFE), `rec_ground_wrong` (a wrong ground value;
+UNSAFE), `s39a_rec_nonterminating` (`int` measure that does not decrease) and `rec_terminates_structural_wrong`
+(structural recursion on a non-subterm; UNSAFE at the termination lemma, where `strata verify` says unknown).
 
 ## Identifiers
 
@@ -403,7 +520,9 @@ outside its precondition), `$24__mono$23id$23int` (`$__mono#id#int`, a monomorph
 `f_body_calls_Int.SafeDiv_0`, `f_terminates_0` and `init_calls_…` labels.
 
 To undo the rewriting: drop a generated suffix (`$in`, `$vN`, `$exitN`, `$tN`, `$fN`, `$qN`, `$body`, `$k`) or the
-prefix `lemma$`, then replace each `$HH` and `$UHHHHHH` by its character. The identifier table of the source map (`procedures`,
+prefix `lemma$`, then replace each `$HH` and `$UHHHHHH` by its character. The plugin (`StrataNames`) currently drops
+only `$k`, `$in`, `$body` and `$vN`, so quantified variables still show as `x$q0` in counterexamples, and labels keep
+`$exitN`. The identifier table of the source map (`procedures`,
 `globals`) records the Strata name of each procedure, parameter, local, constant and function, so Ultimate does not
 have to guess; it falls back on this rule only for names that are not in the table.
 
@@ -441,9 +560,19 @@ non-zero on any difference.
 | `Quantifiers` (triggers kept and dropped) | `.bpl` | SAFE | `ex` unknown, 1 pass |
 | `Datatypes` (enum, record, list, mutual block; testers, selectors, `head!`) | `.bpl` | SAFE | 9/9 pass |
 | `DatatypeFacts` (where the facts go: statements, contracts, quantifiers, axioms, loops, CFG, function bodies) | `.bpl` | SAFE | 15 pass (`--vcgen symexec`) |
+| `RecNeverApplied` (structural and `decreases` measures, never applied) | `.bpl` | SAFE | 5/5 pass |
+| `RecGround` (ground applications: literals, `2 + 3`, nested, in a constant, a quantifier, a function body) | `.bpl` | SAFE | 9 pass, `cst`, `quant`, `body` fail (Strata unfolds only the ground calls of procedure statements; the claims are true) |
+| `RecRequires` (`requires`: no axiom for `half(0 - 2)`) | `.bpl` | UNSAFE (`set_r_calls_half_0`) | 5 pass, `set_r_calls_half_0` fail |
+| `RecMutual` (`even`/`odd`) | `.bpl` | SAFE | 7/7 pass |
+| `RecDatatype` (list-valued `app`, `rev`, `len` on constructor terms) | `.bpl` | SAFE | 6/6 pass |
+| `CfgDeadInvariant` (string `loopInvariant` on a block the entry does not reach) | `.bpl` | SAFE | 1/1 pass (`--vcgen symexec`) |
 | `RejectTypeParams`, `RejectCover`, `RejectPolyProc` (study s07), `RejectDatatypeParams` | exit 4 | | |
 | `RejectDatatypeExists` (was regression `dt_exists_fresh`), `RejectDatatypeExistsMentioned` (was `dt_exists`), `RejectDatatypeNotForall`, `RejectDatatypeExistsEnsures`, `RejectDatatypeExistsInvariant`, `RejectDatatypeQuantInFunction` | exit 4 | | |
-| `RejectRecFunction` (`rec`, `requires`, mutual block; 13/13 pass in `strata verify`) | exit 4 | | |
+| `RejectDatatypeAssumeVacuous` (was regression `dt_assume_vacuous`), `RejectDatatypeForallAxiom`, `RejectDatatypeForallRequires`, `RejectDatatypeNotExistsFreeRequires`, `RejectDatatypeForallBodylessEnsures` (universal force in an assumption) | exit 4 | | |
+| `RejectRecSymbolic`, `RejectRecSymbolicFunction` (application to a variable, in a procedure and in a function body) | exit 4 | | |
+| `RejectRecFuel` (`fib(40)`: more than 1,000,000 evaluation steps), `RejectRecStuck` (evaluation stops at an uninterpreted function) | exit 4 | | |
+| `RejectHeapApi` (`Field`, without `--heap-api on`) | exit 4 | | |
+| `RejectCfgStringInvariant` (string `loopInvariant` on a reachable block) | exit 1 | | |
 | `RejectString`, `RejectSequence`, `RejectSet`, `RejectLambda`, `RejectBvToInt`, `RejectAsBv` | exit 4 | | |
 | `RejectAxiomAfterCheck` (axiom after a generated well-formedness lemma) | exit 4 | | |
 | `RejectAxiomAfterProc`, `RejectDistinctAfterProc`, `RejectAxiomAfterLemma` (study s30a-s30c) | exit 4 | | |

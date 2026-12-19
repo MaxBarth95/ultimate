@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: `forall` over `List` in a `requires`, which the calls prove and the body assumes (the exporter's datatype facts cover only the terms the program mentions, so an assumption that only an unmentioned value refutes is not seen to be false, and the code after it stays reachable, which could give a false UNSAFE)","range":{"endColumn":41,"endLine":9,"startColumn":33,"startLine":9},"severity":"error"}

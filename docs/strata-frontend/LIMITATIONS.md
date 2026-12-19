@@ -1,0 +1,394 @@
+# Strata Core frontend for Ultimate Automizer: limitations and design choices
+
+This document is for two readers: someone deciding whether to run Automizer on their Strata Core programs (`.core.st`),
+and whoever maintains the frontend. It describes the state after step 8 of `PLAN.md`. Every entry gives a reason and
+points to evidence.
+
+**Where the evidence is.**
+- *Golden test* `X`: `trunk/source/StrataToBoogie/tests/X.core.st`, with the expected exporter output in
+  `tests/expected/`. Run them with `tests/run_tests.sh`.
+- *Regression* `x`: `trunk/examples/programs/regression/strata/x.core.st`. Line 1 holds the expected verdict, and the
+  header comment gives `strata verify`'s verdict.
+- *eval*: `docs/strata-frontend/evaluation.md`; the per-program data is in `eval/results.csv`.
+- *Exporter README* and *plugin README*: `trunk/source/StrataToBoogie/README.md` and
+  `trunk/source/StrataCoreParser/README.md`.
+- *Study* S1-S7, E1-E5, U1-U4: section 5 of `strata-study/STUDY-RESULTS.md`, which is outside this repository. C1-C5
+  are in the study's `04-comparison.md` (the list in STUDY-RESULTS §5.4 has no numbers).
+
+The two parts of the frontend:
+- `strataToBoogie`, a Lean exporter. It turns `.core.st` into `.bpl` plus a source map `.bpl.map.json`.
+- `StrataCoreParser`, an Ultimate source plugin. It runs the exporter, parses the Boogie, and moves locations, messages
+  and counterexamples back to Strata terms.
+
+---
+
+## 1. Guarantee and its scope
+
+### 1.1 What a verdict is
+
+| | Automizer, through this frontend | `strata verify` |
+|---|---|---|
+| Unit | the whole program. Every procedure with a body is an entry point, with its `requires` assumed (library mode) | each obligation, inside each procedure on its own |
+| Answers | **SAFE**: every check holds in every execution. **UNSAFE**: a feasible trace to the *first* violated check; the other checks are `NotAnalyzedResult`. Otherwise TIMEOUT, UNKNOWN or ERROR | per obligation: pass ✅, fail ❌, unknown ❓ |
+| Rejected input | `UnsupportedSyntaxResult` (exporter exit 4), or a syntax or type error (exit 1). This is not a verdict | parse or type error |
+
+The evaluation summarises Strata per program as `all pass`, `some fail` (at least one ❌), `unknown` or `error`
+(eval, "Method").
+
+### 1.2 Principle: reject rather than risk a wrong verdict
+
+A **false SAFE** is a SAFE although some execution violates a check. A **false UNSAFE** is a counterexample that no
+real execution has. Both are measured against Strata's *execution* semantics, in which calls run the callee's body
+and loops are iterated (study §6). That is the meaning `PLAN.md` chose ("Decisions"). It differs from
+`strata verify`'s modular checks (§2).
+
+When a construct could produce either kind of wrong verdict, the exporter rejects it (exit 4, with a Strata range).
+It does not translate the construct approximately. The cost of this is coverage (§3, §6).
+
+### 1.3 How firm each part is
+
+Nothing here is a machine-checked proof. Each claim is tested, argued in writing, or measured on Strata's corpus:
+
+| Claim | Status | Evidence |
+|---|---|---|
+| Each construct is translated with Strata's meaning | tested: 67 golden tests and 88 regression files with stated verdicts, all passing after step 8 (`StrataRegressionTestSuite`: 176 run, 0 failures) | golden tests; regressions; PLAN steps 1-6 |
+| The exporter accepts exactly the programs `strata verify --type-check` accepts, apart from exit 4 | by construction: Strata's own parser, type checker and passes run as Lean functions. Corpus: 0 type errors on programs Strata accepts | `Driver.lean` `run`; eval "Summary" |
+| Datatype facts are true for real values | argued: each fact holds in the term algebra, with tag = constructor index and size = height | exporter README "Step 6", "Soundness" |
+| The datatype witness/polarity rule (§4.4) closes the gaps the facts leave | argued, and the rule is syntactic. The only gap known before step 8 (`dt_assume_vacuous`) is now rejected (`RejectDatatypeAssumeVacuous`). Accepting `exists` in an assumption rests on a duality argument | exporter README "Quantifiers that need a witness"; `Export.lean` `checkWitnesses` |
+| Ground values of `rec` functions are right | argued: they come from Strata's own evaluator (`LExpr.evalCounted`), which Strata's verifier also uses to simplify obligations. Correctness depends on that evaluator | exporter README "Step 8"; `RecGround`, `rec_ground_wrong` |
+| No axiom is written where a `rec` precondition is false | argued: Strata's value there is the uninterpreted `f$unguarded(c)` | `RecRequires` |
+| Dropping the rank hypotheses of structural termination lemmas is sound | argued: dropping a hypothesis can only make a lemma harder to prove, and the facts about `D$size` are instances of Strata's rank axioms. "Complete enough" is argued too, with one negative test | exporter README "Termination and well-formedness lemmas"; `rec_terminates_structural_wrong` |
+| Dropping a trigger keeps the meaning | true, since triggers only guide the solver. The effect on solver performance was not measured | exporter README "Quantifiers" |
+| Dropping `loopInvariant`s of unreachable CFG blocks is sound | argued: no execution reaches the block. Strata's `cfgLoopElim` does the same | `CfgDeadInvariant` |
+| No wrong verdict on Strata's corpus | measured: 213 exported programs. No opposite verdicts, and every UNSAFE names a check that Strata fails, with the same label | eval "Summary", "Disagreements" |
+| Ultimate's Boogie frontend behaves as the study found | re-measured on this branch: 133 of 133 probe runs match | `docs/strata-frontend/probe-rerun.md` |
+
+**Not guaranteed:**
+- agreement with `strata verify`'s modular verdicts (§2);
+- termination and timeouts (§5.2);
+- Ultimate's own correctness beyond the probes.
+
+---
+
+## 2. Execution semantics against modular semantics
+
+| Aspect | Automizer (exporter) | `strata verify` | Effect on verdicts | Evidence |
+|---|---|---|---|---|
+| Calls | enter the callee's body | replaced by the callee's contract | SAFE where Strata says unknown (weak contract) | `s06a_body_callee`; eval (a) |
+| `opaque` procedure | callers see only its contract (`P`). The body is checked as `P$body` | the same | same verdict | `Opaque`, `OpaqueBodyWrong`, `s06a_opaque_callee` |
+| Bodyless procedure | contract only | the same | same verdict | `s06a_bodyless_callee` |
+| Loops | iterated. Invariants are checked at each iteration, not used to cut the loop | cut at the invariants | UNSAFE (a real trace) where Strata says unknown | `s31a_uninit_in_loop`, `dt_list_wrong`; eval (a) `Loops.lean#1,#6,#7`, `EqualitySimplification.lean#54` |
+| `decreases` of a loop | `assert` at the start and at the end of the body | checked at the cut | the same as Loops | `results_measure` |
+| Body contradicts its own `free ensures` | the path ends inside the body, so code after the call is unreachable | uses the contract | SAFE where Strata says unknown | eval (a) `FreeRequireEnsure.lean#1`, `CounterexampleWorkBudgetTest.lean#29` |
+| Assertions | assumed after they are checked (Ultimate's default); the run stops at the first violation | each obligation separately | only the first violation is reported | study §5.5; eval "Method" |
+| Lemmas | proved as `procedure lemma$L`, never assumed | proved, not assumed later | same verdict | `s_lemma`, `s_lemma_valid` (study S6) |
+| Axiom scope | global in Boogie | only declarations after the axiom | handled by rejection (§3) | `RejectAxiomAfterProc` (study S1) |
+| Maps | extensional | extensional only with `--use-array-theory` | SAFE where Strata says unknown | `s37a_map_ext`; eval (a) `Map.lean#2` |
+| CFG bodies | accepted | the default `--vcgen wp` refuses them; `symexec` accepts them | none | eval "Method" |
+
+Opposite verdicts (Automizer SAFE where Strata fails, or UNSAFE where all pass) did not occur on the corpus. The
+construction does not exclude them where Strata fails a claim that holds in every execution. Two examples: a true but
+non-inductive invariant, and the true claims that Strata fails without `--cel-mode gating` (study §6). This was not
+verified with a test.
+
+---
+
+## 3. Unsupported constructs
+
+### 3.1 Rejected with exit 4 (`UnsupportedSyntaxResult` at the Strata range)
+
+"Corpus" is the number of programs that hit this construct *first*. It is counted over all 2865 corpus programs:
+full set + coverage set (eval, "First unsupported feature"). The exporter reports only the first unsupported
+construct in a program.
+
+| Construct | Reason | Evidence | Corpus |
+|---|---|---|---|
+| strings, regular expressions | no Boogie syntax in Ultimate (C4) | `RejectString` | 189 |
+| lambdas, function-typed values, `have` (sugar for a lambda) | no syntax (C4); no lambda lifting | `RejectLambda` | 167 |
+| sequences | no syntax (C4) | `RejectSequence` | 119 |
+| `cover` | dropping it, or turning it into `assert`, gives wrong verdicts (S7) | `RejectCover` | 95 |
+| datatype with type parameters | Strata's `monomorphizeFunctions` copies only functions | `RejectDatatypeParams` | 75 |
+| polymorphic procedure (also a call of one, or a local of polymorphic type) | Ultimate throws on type parameters (C1), and `monomorphizeFunctions` requires monomorphic procedures | `RejectPolyProc` (study s07) | 70 |
+| heap API (`Heap`, `Ref`, `Field`, ...) | the vocabulary needs `strata verify --heap-api on`. The exporter has no such option; it detects the case with Strata's `withHostedHint` | `RejectHeapApi`; eval finding 1 | 56 (43 that Strata verifies with the option) |
+| `rec` function applied to non-ground arguments | the uninterpreted function could take values the real one never takes, which risks a false UNSAFE (§4.5) | `RejectRecSymbolic`, `RejectRecSymbolicFunction` | 44 |
+| polymorphic function with generated lemmas (a polymorphic `rec` function, or partial operators in the body) | Strata's lemmas for it are polymorphic, and only functions are monomorphized | `Driver.lean` `runPasses` | 36 |
+| axiom or `distinct` after the first procedure or lemma, including lemmas that Strata generates | Strata scopes axioms to later declarations, Boogie makes them global, which risks a false SAFE (S1) | `RejectAxiomAfterProc`, `RejectDistinctAfterProc`, `RejectAxiomAfterLemma`, `RejectAxiomAfterCheck` | 29 |
+| sets | no syntax (C4) | `RejectSet` | 26 |
+| polymorphic lemma | as for polymorphic procedures | `Driver.lean` `runPasses` | 19 |
+| type declaration with parameters | Ultimate throws on type parameters (C1) | `RejectTypeParams` | 18 |
+| datatype quantifier that needs a witness (§4.4) | false UNSAFE | `RejectDatatypeExists*`, `RejectDatatypeNotForall`, `RejectDatatypeForall*`, `RejectDatatypeAssumeVacuous`, `RejectDatatypeQuantInFunction`, `RejectDatatypeNotExistsFreeRequires` | 8 |
+| top-level block command | not a procedure | `Export.lean` `emitProc` | 4 |
+| `rec` value not computed: more than 1,000,000 steps or 20,000 nested calls, evaluation stuck (an uninterpreted function, a failing inner precondition), or a precondition that cannot be decided | without a value, the application would be symbolic | `RejectRecFuel` (`fib(40)`), `RejectRecStuck` | 3 |
+| `rec` function without parameters, marked unverified, or without a body | no ground application can be evaluated. An unverified one may have no model, and Strata's verdicts would then hold vacuously | `Export.lean` `emitRecBlock`; golden `RejectRecNoParams`. `unverified` has no syntax in `.core.st` (Strata sets it only through its API, `FuncAttr.unverified`), so that case cannot be reached from a file | 2 |
+| map operation other than `select`, `update`, `const` | not translated | eval table | 1 |
+| `bvN.toInt`, `as_bvN` | no conversion known to work in Ultimate (study §7, question 2) | `RejectBvToInt`, `RejectAsBv` | 1 |
+| defensive cases: `bv0`, unknown bit-vector widths, a quantifier without a type, partial application, an unknown function, two constructors with the same field name, `exit`/`goto` to an unknown target | not expected after Strata's type check | `Export.lean` (no test; not verified that they are reachable) | 0 |
+
+### 3.2 Exit 1 that is not Strata's own error
+
+None is known after step 8. On the corpus there are 0 parse or type errors on programs that Strata accepts (eval,
+"Summary"). Two such cases existed before step 8:
+- the heap API, which is now exit 4;
+- a string `@[loopInvariant]` on an unreachable `cfg` block, which is now dropped (`CfgDeadInvariant`).
+
+On a *reachable* block, such an annotation is still exit 1 (`RejectCfgStringInvariant`), and Strata rejects it as well
+(`CFGLoopElimTest.lean#14`). Errors that Strata's passes report (for example `termCheck`) are exit 1, as in
+`strata verify`.
+
+### 3.3 Failures of the exporter or plugin
+
+| Situation | Result |
+|---|---|
+| exit 2 or 3, missing exporter, Boogie that Ultimate cannot parse, malformed source map | `ExceptionOrErrorResult` (`StrataExporterException`) |
+| timeout while the exporter runs | `TimeoutResult` |
+
+The corpus produced 0 internal errors and 0 Boogie parse errors (eval, "Bugs and findings").
+
+---
+
+## 4. Design choices and their reasons
+
+### 4.1 Architecture
+
+| Choice | Reason | Evidence |
+|---|---|---|
+| A Lean exporter plus a thin Ultimate source plugin | The exporter parses, type-checks and runs passes with Strata's own code, so it accepts what Strata accepts. Strata's CLI refuses phase lists that keep calls and loops, so the passes are called as Lean functions, and the exporter establishes their preconditions itself, e.g. by rejecting polymorphic procedures before `monomorphizeFunctions` | `PLAN.md` "Decisions", "Risks"; `Driver.lean` `runPasses` |
+| `.bpl` as the interchange format | `AutomizerBpl.xml` and every other Boogie toolchain work unchanged, with no Java translation of Strata's AST | plugin README |
+| A source map (`.bpl.map.json`) | Ultimate's Boogie grammar allows no attributes on assignments, `havoc` or spec clauses. So each statement and clause is on its own line, and the map gives each line's Strata range, label, check text and generated flag, plus a table from Boogie names to Strata names | exporter README "Usage" |
+| Spec clauses located by their end line | the Boogie parser starts a clause at the end of the previous symbol | `PLAN.md` step 1; `StrataLocationRelocator` |
+| Pinned versions: Strata `f4cb73261`, Lean `v4.35.0` | Strata's syntax and API move fast; updating the pin is a separate step | `PLAN.md` "Risks" |
+
+### 4.2 Translation
+
+| Choice | Reason | Evidence |
+|---|---|---|
+| Names: `A-Za-z0-9_` kept, other characters become `$HH`/`$UHHHHHH`, keywords get `$k`. Generated names always contain `$` followed by a lower-case letter | the escaping is reversible and cannot clash with generated names | exporter README "Identifiers"; `Names` |
+| `inout g` becomes an input `g$in` and an output `g`, with `g := g$in` first in the body; `old g` becomes `g$in`. No globals | avoids `old` on parameters (E3) and the `old(g)` bug in entry procedures (E3b) | `Params`, `s35a_old_inout` |
+| `exit l` becomes `goto l$exitN`, with unique labels. Never `break` | `break` labels are ignored (E1), and repeated labels mix up control flow (E2) | `Labels`, `s01a_exit_nested`, `s32a_labels_siblings` |
+| Locals are hoisted with unique names; `havoc x` stands at the declaration | an uninitialised local is fresh in every iteration (S2), and sibling blocks may reuse a name (C5) | `Locals`, `s31a`, `s36a_sibling_locals` |
+| The callee's `free requires F` becomes `assume F` before each call | Strata assumes free preconditions before it checks the others; Ultimate does not (U1) | `FreeRequires`, `s34a_free_requires_order` |
+| `opaque P` becomes a contract-only `P` plus `P$body` | Ultimate would enter the opaque body (S3) | `Opaque`, `s06a_opaque_callee` |
+| `lemma L` becomes `procedure lemma$L` that asserts L | a lemma turned into an axiom would become an assumption (S6) | `s_lemma` |
+| Axioms are accepted only before every procedure and lemma | axiom scope (S1). This also rejects an axiom that follows only bodyless procedures, which would be safe (`PLAN.md` step 3, open issue) | `s30a_axiom_first`, `RejectAxiomAfter*` |
+| Strata's passes run: `eraseAscriptions`, `termCheck`, `precondElim`, `monomorphizeFunctions` | Checks without Boogie syntax would vanish (S4): `precondElim` writes the checks of safe operators and function `requires`, keeping their short-circuit guards (U3), and `termCheck` writes the termination checks. Monomorphization avoids type parameters (C1) | `Functions`, `s08g_*`, `s_inline_function`, `s07_poly_function` |
+| `int.divT`/`int.modT` become `$divT`/`$modT` functions with Strata's SMT definition | `/` and `%` are Euclidean (E5) | `Arith`, `s08b_*` |
+| Bit-vectors use `{:builtin}`, never `{:bvbuiltin}`; `sMod` becomes `bvsrem`; `extract` becomes `[hi+1:lo]` | Ultimate ignores `{:bvbuiltin}` (U2); Strata means `bvsrem` (E4); Boogie's upper bound is exclusive (s44) | `Bitvectors`, `s04c_*`, `s44_*` |
+| A trigger group is kept only if every term applies a function without a Boogie body (or is a map select) and the group mentions the bound variable | Ultimate expands functions with bodies, which would leave invalid patterns | `Quantifiers`, `s_quantifiers` |
+| A recursive Boogie function body is never emitted | Ultimate expands bodies at every use: stack overflow (C2) | exporter README "Functions" |
+| `decreases` of a loop becomes `$decN := m; assert $decN >= 0` at the start of the body and `assert m < $decN` at its end | what Strata's `insertLoopInvariantAsserts` checks | `results_measure` |
+
+### 4.3 Datatypes (step 6)
+
+Ultimate's Boogie has no datatypes. Its `Boogie2SMT` does not declare SMT-LIB datatypes, although its SMT library
+could (exporter README "Step 6").
+
+- **Why not quantified axioms?** Axioms for constructors, testers and selectors make each constructor injective, so
+  the axioms have no finite model, and z3 cannot answer satisfiable queries. Measured on small programs: timeouts,
+  z3 running out of memory, or "unable to determine feasibility", after 60-300 s (`PLAN.md` step 6; exporter README
+  "No quantified axioms").
+- **Chosen encoding.**
+  - The type is abstract. Constructors, testers, selectors, a `D$tag` function and, for recursive blocks, a `D$size`
+    function are all uninterpreted.
+  - For every datatype term the program mentions, the exporter assumes *ground facts*:
+    - the range of the tag;
+    - each tester ⇔ its tag;
+    - `isC(t) ==> t == C(sel(t)…)`;
+    - the selectors of constructor terms;
+    - the sizes decrease, which refutes cycles;
+    - enum cases, which are also applied to fields of finite types.
+  - Where the facts go: before the statement, at loop heads, as `free requires F; requires F ==> P`, as guards of
+    quantifier bodies, and in axioms.
+  - Traces hide them (`generated: datatypeFacts`). They are written out in full, not as function bodies, because
+    Ultimate expands bodies and the expanded statements would show in traces.
+  - Evidence: `Datatypes`, `DatatypeFacts`; regressions `dt_*` and `strata_*`, each 2.5-8 s.
+- **Fields with infinitely many values are not followed.** Following them made a record with 20 `Option` fields take
+  12 s instead of 3 s (exporter README).
+- **`D$size(C) >= 0`, not `== 0`, for nullary constructors.** `D$size` also stands for Strata's `adtRank`, about which
+  the rank axioms say only `>= 0` (§4.5).
+
+### 4.4 The datatype witness and polarity rule
+
+The facts say nothing about values the program does not mention. Two cases follow from that:
+- Proving `exists k :: isCons(k) && head!(k) == x` needs a witness that no fact covers. Automizer would report a false
+  UNSAFE.
+- An assumption `forall k :: isCons(k) ==> head!(k) != x` is refuted only by an unmentioned value. Code after it
+  therefore stays reachable for Automizer, which reports a false UNSAFE there (`dt_assume_vacuous` in step 6).
+
+The rule: a quantifier whose bound variable's type mentions a datatype is rejected
+- with **existential force where the formula is proved**: `exists` in positive polarity, or `forall` in negative
+  polarity (step 6);
+- with **universal force where the formula is assumed**: `forall` in positive polarity, or `exists` in negative
+  polarity (step 8).
+
+How polarity is tracked:
+- it flips under `!` and on the left of `==>`;
+- it becomes *both* under `<==>`, `==`, an `if` condition, or a function argument;
+- assigned values, call arguments, conditions, measures, constant values and function bodies count as both.
+
+The table of proved and assumed positions is in exporter README "Quantifiers that need a witness" and in
+`checkContractWitnesses` in `Export.lean`.
+
+- **`exists` in an assumption is accepted.** Going past `assume exists k :: F(k)` is exactly the claim
+  `forall k :: !F(k)`, which is accepted when asserted (`dt_quant_allowed`).
+- **The rule is syntactic.** A witness that the program mentions does not help (`RejectDatatypeExistsMentioned`).
+- **Cost of the step-8 half.** It loses 2 programs of the corpus (`RemoveIrrelevantDatatypes.lean#4`,
+  `CounterexampleAxiomGateTest.lean#7`). Both are closed axioms. Step 8 chose this over the alternative, to accept
+  closed axioms with a warning (eval, "Question 2").
+
+### 4.5 `rec` functions: history and the encoding chosen
+
+| When | Encoding | Outcome | Evidence |
+|---|---|---|---|
+| `92ce61a1e3` (step 4) | an uninterpreted function plus a defining axiom, guarded by Strata's termination lemmas | Verdicts were correct, but z3 builds no model: the axiom for `sum` alone gives `unknown` after about 10 s. Every satisfiable query hit the 12 s solver timeout: s39c and s39d took 90-220 s, and s39d under FPandBP ran z3 out of memory. Re-measured on the corpus: of 60 exported programs, 23 were decided (22 of them without applying the function) and 37 timed out; 26 of the 27 programs that apply the function timed out | `PLAN.md` step 4; eval "Question 1"; `eval/rec_axiom.py` |
+| step 4, tried | Dafny-style fuel; bounded unrolling | fuel did not help; unrolling was fast but gave a false UNSAFE for claims that need more unfoldings | `PLAN.md` step 4 |
+| `b64c521521` | rejected (exit 4) | 164 programs were blocked by `rec` alone | eval "Question 1" |
+| step 8 | ground evaluation, no defining axiom | of the 164 programs, 80 are exported; no timeouts (at most 16.9 s); no opposite verdicts | eval "Step 8: the recommendation, implemented"; `eval/rec_ground.csv` |
+
+The step-8 encoding:
+- The function is declared without a body and without an axiom. A body is ruled out by C2; an axiom, by the
+  measurements above.
+- **Ground applications.** For `f(c̄)` with closed arguments, Strata's evaluator computes `v` on the program after
+  Strata's passes, and `axiom f(c̄) == v;` is written at the end of the output.
+  - Budget: 1,000,000 steps and 20,000 nested calls. `fib(20)` takes 0.09 s; `fib(25)` is rejected.
+  - Constants with a value count as ground. For example, `sum(c)` with `const c := 4` gives `axiom sum(c) == 10`.
+    Checked by hand; there is no golden test.
+- **Other applications are rejected.** This covers applications to arguments with variables: in procedures, function
+  bodies, quantifiers, contracts and axioms.
+  - Reason: an uninterpreted `f` proves only what holds for every function, so a SAFE would still be sound. But
+    `assert sum(n) >= 0` would get a false counterexample, and `assume sum(n) == -1` would not cut the path, so a
+    false UNSAFE is possible.
+  - Of the 164 programs, 46 have symbolic uses. They would need induction, which neither encoding has.
+- **Termination and well-formedness lemmas** become `lemma$` procedures.
+  - For structural measures, `D..adtRank` is written as `D$size`, and hypotheses that quantify over rank functions
+    are dropped. Kept, they would violate the witness rule (83 of the 89 witness rejections in step 7).
+  - A lemma with an abstracted call as a function-typed variable (`f_fn`) is rejected (22 of the 164).
+- **A trigger group that mentions a `rec` function is dropped.**
+- **Evidence:** golden tests `RecNeverApplied`, `RecGround`, `RecRequires`, `RecMutual`, `RecDatatype`, `RejectRec*`.
+  Regressions `s39c_rec_ground`, `s39d_rec_ground` (SAFE), `rec_ground_wrong`, `s39a_rec_nonterminating` and
+  `rec_terminates_structural_wrong` (UNSAFE). Each takes 2-4 s with the default settings; rerun for this document.
+- `s39e_rec_unguarded_axiom`: a user's own contradictory axiom stays as written (S5). Every procedure is then
+  vacuously SAFE, as in Strata.
+
+### 4.6 Results, backtranslation and errors
+
+| Choice | Reason | Evidence |
+|---|---|---|
+| The message names the Strata obligation (`assertion l`, `postcondition l`, `precondition l of P`, `check <label> (precondition of f: …)`) from the map's `check` text | Ultimate's default text shows Boogie attributes. Only the message changes, not the check's kind, so verdicts are unaffected | plugin README "Messages"; `results_*` |
+| `StrataBacktranslator` runs first in the chain, so it is applied last. It uses Strata names (`g$in` as `old(g)`, `$dec1` as `decreases`, `x@L<line>` when two names clash) and hides generated statements | traces in Strata terms | `results_inout_trace` |
+| If backtranslation fails, the Boogie trace is kept and the error is logged | a result is never lost | plugin README |
+| Exporter diagnostics become `SyntaxErrorResult`, `TypeErrorResult` or `UnsupportedSyntaxResult` at the Strata range; tool failures become `ExceptionOrErrorResult` | Ultimate's verdict categories | plugin README "Errors" |
+| Two core changes in Ultimate, in their own commit `adf672e593`: `MonitoredProcess` copies process output as bytes (it used to garble non-ASCII text), and `ResultSummarizer` names the error in the CLI line | non-ASCII Strata messages, and error results that can be read. The separate commit lets them be upstreamed or dropped | `results_non_ascii_*`; `PLAN.md` step 5 |
+
+---
+
+## 5. Known limitations of results
+
+### 5.1 Counterexamples and messages
+
+| Gap | Evidence |
+|---|---|
+| Quantified variables are shown as `x$q0`. `StrataNames` does not strip `$qN` (nor `$exitN`, `$tN`, `$fN`), as the exporter README says | `StrataNames.java` `GENERATED_SUFFIX`; `PLAN.md` step 5 |
+| The `assume` of a callee's free requires, and `havoc x` for a local without a value, appear in traces | `PLAN.md` step 5; `Export.lean` `emitCall` (not marked generated) |
+| Statements stay in Boogie syntax, printed with Strata names (`call g := Step(g, i == 0);`) | plugin README |
+| Values of datatype variables are not shown | exporter README "Completeness" |
+| When Ultimate merges two checks, the custom message is lost | `PLAN.md` step 5 (not re-verified) |
+| A type error's CLI line says "no result", as for Boogie type errors | plugin README "Errors" |
+| Only the first violation is reported (§2) | eval "Method" |
+
+### 5.2 Performance and solver
+
+- Strata's examples need the **bundled z3 4.15.4** first on `PATH`. With z3 5.1.0, `LoopSimple` runs out of memory
+  (`PLAN.md` step 2).
+- **Timeouts in the default settings** (60 s) for nonlinear invariants: `Examples/TwoLoops`, `Loops.lean#2`,
+  `Loops.lean#3`. All three are SAFE with `AutomizerBpl-FPandBP.epf` (eval (d); study §5.4).
+- **Quantified axioms over uninterpreted functions** time out with both settings: `Examples/IrrelevantAxioms`, and
+  `Axioms.lean#1`, which already times out in IcfgBuilder. This is the same model-finding problem as with the
+  `rec` and datatype axioms (eval (d)).
+- **Exporter time:** a median of 0.1 s per program. Under load, at most 8.6 s (eval "Method").
+
+### 5.3 Ultimate weaknesses
+
+- Assumptions with **alternating quantifiers** (`assume forall y :: g(y); assume exists y :: !g(y)`) throw
+  `UnsupportedOperationException` in Ultimate. This affects `EqualitySimplification.lean#21` and `#29`, which give
+  ERROR (eval finding 3).
+- Ultimate's CI has no Lean. `StrataRegressionTestSuite` skips when the exporter is not on `PATH` (`PLAN.md` step 2,
+  "Risks").
+
+### 5.4 Where each tool is stronger
+
+- **Automizer decides 16 corpus programs that Strata leaves `unknown`.**
+  - 6 by design (§2).
+  - 3 where z3, as Strata calls it, does not decide a quantified axiom: `Cvc5FullSaturateQuant.lean#1-#3`. Strata's
+    Lean test uses cvc5 with `--full-saturate-quant`.
+  - 3 counterexamples that Strata cannot confirm: `Lemmas.lean#1`, `TypeAscription.lean#8,#9`.
+  - 4 termination lemmas of functions that do not terminate: `AbstractedLemmas.lean#1,#5,#6,#15`.
+  - Source: eval (e), "Question 1".
+- **`strata verify` fails true claims about `rec` functions** in constant values, quantifier bodies and function
+  bodies. It unfolds only the ground calls in procedure statements. Golden `RecGround`: `cst`, `quant` and `body` fail
+  in Strata; Automizer says SAFE.
+- **Strata decides 7 corpus programs that Automizer does not:** the 5 timeouts and 2 errors above (eval (d)).
+
+---
+
+## 6. Coverage numbers (step 8)
+
+The corpus is Strata `f4cb73261`: 2865 distinct Core programs. There are 410 in the full set, which went through
+Automizer and `strata verify`, and 2455 in the coverage set, which went through the exporter only (eval).
+
+| | Full set | Coverage set | Both |
+|---|---|---|---|
+| exported | 213 | 1447 | **1660** |
+| unsupported (exit 4) | 129 | 777 | 906 |
+| heap API (exit 4, counted separately) | 35 | 8 | 43 |
+| not standalone (Strata rejects it too) | 33 | 223 | 256 |
+| exported, out of the programs Strata accepts | | | **1660 of 2609 (64 %)**; 61 % before step 8 |
+
+The heap-API row counts the 43 programs that Strata verifies with `--heap-api on`. With the 13 that Strata rejects
+even then, 56 programs get the heap-API rejection (§3.1).
+
+**Automizer against `strata verify` on the 213 exported programs** (default settings, 60 s):
+
+| Automizer \ Strata | all pass | some fail | unknown |
+|---|---|---|---|
+| SAFE | **141** | 0 | 4 |
+| UNSAFE | 0 | **49** | 12 |
+| TIMEOUT | 5 | 0 | 0 |
+| ERROR | 1 | 1 | 0 |
+
+The tools agree on 190 programs (89 %). The 23 differences:
+- 6 by design (§2);
+- 7 Ultimate weaknesses (§5.2, §5.3);
+- 10 Strata weaknesses (§5.4).
+
+No difference is a bug or one of the known gaps. The tools never give opposite verdicts.
+
+**To rerun**, see eval "Reproduce": `eval/run.sh <exporter> <UAutomizer-linux> <strata> <Strata> <work>`, then
+`eval/rec_ground.py` and `eval/analyze.py <work> eval/results.csv`. In step 8 the run took about 15 min without
+`strata verify`, whose step-7 results were reused.
+
+---
+
+## 7. Open questions and possible future work
+
+Only items that the sources support:
+1. **Symbolic `rec` applications** (44 rejected programs; 46 of the 164 have symbolic uses). This needs an encoding
+   with induction that does not hit z3's model-finding problem. The defining axiom "should not come back" (eval,
+   "Question 1").
+2. **Lambdas and function-typed values in generated lemmas** (`f_fn`, 22 `rec` programs), and **polymorphic lemmas**.
+   These need lambda lifting and monomorphized lemmas (eval, "Question 1"). Lambdas are the second most common
+   rejection overall (167).
+3. **Parametric datatypes and polymorphic procedures** (75 + 70). This needs monomorphization beyond functions.
+4. **Strings, sequences, sets** (334 together). Ultimate has no syntax for them. Whether `{:builtin}` sorts would work
+   with interpolation and backtranslation is the study's open question 4.
+5. **SMT-LIB datatypes in `Boogie2SMT`**, which its SMT library supports (exporter README). This could replace the
+   ground facts and the witness rule.
+6. **Relaxing the axiom scope rule:** accept axioms that follow only bodyless procedures (`PLAN.md` step 3), or closed
+   datatype axioms with a warning (eval, "Question 2"; 2 programs).
+7. **`bvN.toInt` and `as_bvN`:** no conversion known to work (study §7, question 2).
+8. **Trace gaps** of §5.1. In particular, datatype values in counterexamples.
+9. **Ultimate's alternating-quantifier exception** (eval finding 3), which belongs to Ultimate, not to the frontend.
+10. **Operational:**
+    - A missing exporter is an `ExceptionOrErrorResult`, which Ultimate counts as "no result" (`PLAN.md` step 2).
+    - The Strata tests do not run in Ultimate's CI.
+    - Moving the Strata pin is a separate step.
+    - Commit `92ce61a1e3`'s source map is unreadable by today's plugin (eval finding 4).

@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: application of `rec` function `sum` to arguments that are not ground values (literals and constructor terms): the exporter declares the function without its definition and states its value only for ground arguments, which it computes; elsewhere the uninterpreted function can take values the real one never takes, which could give a false UNSAFE","range":{"endColumn":47,"endLine":8,"startColumn":44,"startLine":8},"severity":"error"}

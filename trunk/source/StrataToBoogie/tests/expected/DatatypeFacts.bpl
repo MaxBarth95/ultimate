@@ -11,7 +11,7 @@ axiom Option$tag(Some(0)) == 1 && !Option$2E$2EisNone(Some(0)) && Option$2E$2Eis
 axiom dflt == Some(0);
 axiom 0 <= Option$tag(dflt) && Option$tag(dflt) < 2 && (Option$2E$2EisNone(dflt) <==> Option$tag(dflt) == 0) && (Option$2E$2EisSome(dflt) <==> Option$tag(dflt) == 1) && (Option$2E$2EisNone(dflt) ==> dflt == None) && (Option$2E$2EisSome(dflt) ==> dflt == Some(Option$2E$2Eval(dflt)));
 axiom Option$2E$2EisSome(dflt);
-axiom (forall o$q0: Option :: (0 <= Option$tag(o$q0) && Option$tag(o$q0) < 2 && (Option$2E$2EisNone(o$q0) <==> Option$tag(o$q0) == 0) && (Option$2E$2EisSome(o$q0) <==> Option$tag(o$q0) == 1) && (Option$2E$2EisNone(o$q0) ==> o$q0 == None) && (Option$2E$2EisSome(o$q0) ==> o$q0 == Some(Option$2E$2Eval(o$q0))) ==> (Option$2E$2EisNone(o$q0) || Option$2E$2EisSome(o$q0))));
+axiom (forall x$q0: int :: (Option$tag(Some(x$q0)) == 1 && !Option$2E$2EisNone(Some(x$q0)) && Option$2E$2EisSome(Some(x$q0)) && Option$2E$2Eval(Some(x$q0)) == x$q0 ==> (Option$2E$2Eval(Some(x$q0)) == x$q0)));
 
 procedure lemma$getOr_body_calls_Option$2E$2Eval_0()
 {

@@ -1,0 +1,2 @@
+exit: 4
+{"kind":"unsupported","message":"unsupported: `exists` over `List` under a negation in a `free requires`, which is assumed (the exporter's datatype facts cover only the terms the program mentions, so an assumption that only an unmentioned value refutes is not seen to be false, and the code after it stays reachable, which could give a false UNSAFE)","range":{"endColumn":49,"endLine":7,"startColumn":41,"startLine":7},"severity":"error"}

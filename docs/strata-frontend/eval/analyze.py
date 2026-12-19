@@ -9,7 +9,8 @@ Classes of a full-set program:
   agree                 both decide, same verdict (for UNSAFE: Automizer's failing check is one Strata fails)
   (a)-(e)               a disagreement, see evaluation.md; assigned by hand in OVERRIDES after reading the program
   rejected: <feature>   the exporter rejects it (exit 4), so there is nothing to compare
-  heap API              needs `--heap-api on`; the exporter has no heap API and reports Strata's type error
+  heap API              needs `--heap-api on`; the exporter has no heap API and rejects it (exit 4 since step 8,
+                        before: Strata's type error, exit 1)
   not standalone        Strata itself rejects it (ill-typed on purpose, missing context, failing termination check)
 """
 import collections, csv, os, re, sys
@@ -17,6 +18,10 @@ import collections, csv, os, re, sys
 FEATURES = [
     (r'`cover`', 'cover'),
     (r'recursive functions are not supported', 'rec function'),
+    (r'application of `rec` function `[^`]*` to arguments that are not ground', 'rec function applied to non-ground arguments'),
+    (r'at ground arguments: Strata\'s evaluator', 'rec function: value at ground arguments not computed'),
+    (r'`rec` function `[^`]*` (without parameters|marked unverified|without a body)', 'rec function without parameters or unverified'),
+    (r'the heap API', 'heap API'),
     (r'strings are not supported|string literal|function `CpStr|regular expressions', 'strings, regex'),
     (r'sequences are not supported|sequence operation', 'sequences'),
     (r'sets are not supported|set operation', 'sets'),
@@ -53,6 +58,10 @@ OVERRIDES = {
     'e_e23ccc7c6a': ('(e)', 'lemma f(0) > 1 is false (f = 1 satisfies the axiom f(x) > 0); Strata cannot confirm the model'),
     'e_398c755b63': ('(e)', 'f(3) == 4 is false under axiom f(x) == x; Strata cannot confirm the model'),
     'e_656ec9fe10': ('(e)', 'as above, without ascriptions'),
+    'e_0dd999a51d': ('(e)', 'loop(xs) calls loop(xs): does not terminate; the lemma is false for xs = Cons(..), Strata cannot confirm the model'),
+    'e_4a99c8331e': ('(e)', 'f(Nil) calls f(Nil): does not terminate; adtRank(Nil) = 0 refutes 0 < adtRank(xs); Strata cannot confirm the model'),
+    'e_a0e46c62f1': ('(e)', 'f(Nil) calls g(Nil) calls f(Nil): does not terminate; Strata cannot confirm the model'),
+    'e_888e4b6459': ('(e)', 'f(t, k) calls f(t, k) on a Leaf: does not terminate; Strata cannot confirm the model'),
     'e_c88faf020b': ('(a)', 'the call enters Proc: g = 16 contradicts free ensures g < 10, so the assert after the call is unreachable'),
     'e_c00fc80762': ('(a)', 'map extensionality: Ultimate\'s maps are extensional (PLAN, known difference)'),
     'e_125755790e': ('(a)', 'the loop is iterated: x == 2 in the first iteration; Strata cuts the loop (no invariant)'),
@@ -84,6 +93,9 @@ def classify(r):
         return '', ''
     if r['id'] in OVERRIDES: return OVERRIDES[r['id']]
     ec = r['exp_class']
+    if ec == 'unsupported' and feature(r['exp_msg']) == 'heap API':
+        if r['strata_tc'] == 'accepted with --heap-api on': return 'heap API', 'Strata verifies it with --heap-api on'
+        return 'not standalone', 'Strata rejects it, also with --heap-api on: ' + (r['sv_detail'] or r['strata_tc_msg'])[:90]
     if ec == 'unsupported': return 'rejected: ' + feature(r['exp_msg']), ''
     if ec == 'parse/type error':
         if r['strata_tc'] == 'accepted with --heap-api on': return 'heap API', 'Strata verifies it with --heap-api on'
@@ -124,6 +136,9 @@ def main():
     P('\n## coverage by outcome\n')
     def outcome(r):
         if r['exp_class'] == 'exported': return 'exported'
+        if r['exp_class'] == 'unsupported' and feature(r['exp_msg']) == 'heap API':
+            if r['strata_tc'] == 'accepted with --heap-api on': return 'heap API (exit 4)'
+            return 'not standalone (Strata rejects it)'
         if r['exp_class'] == 'unsupported': return 'unsupported'
         if r['exp_class'] == 'parse/type error':
             if r['strata_tc'] == 'accepted with --heap-api on': return 'heap API (type error without --heap-api)'
@@ -133,8 +148,8 @@ def main():
         P(name, collections.Counter(outcome(r) for r in rs).most_common())
     P('\n## unsupported features (first diagnostic)\n')
     P('| Feature | full | coverage | total |\n|---|---|---|---|')
-    cf = collections.Counter(r['feature'] for r in full if r['feature'])
-    cc = collections.Counter(r['feature'] for r in cov if r['feature'])
+    cf = collections.Counter(r['feature'] for r in full if r['feature'] and r['feature'] != 'heap API')
+    cc = collections.Counter(r['feature'] for r in cov if r['feature'] and r['feature'] != 'heap API')
     for k, _ in (cf + cc).most_common():
         P(f'| {k} | {cf[k]} | {cc[k]} | {cf[k] + cc[k]} |')
     P(f"| **total** | {sum(cf.values())} | {sum(cc.values())} | {sum(cf.values()) + sum(cc.values())} |")

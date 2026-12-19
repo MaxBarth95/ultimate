@@ -1,0 +1,19 @@
+{
+  "lines": {
+    "1": {"endColumn":3,"endLine":14,"startColumn":1,"startLine":7},
+    "2": {"check":"postcondition y0","endColumn":31,"endLine":8,"label":"y0","startColumn":8,"startLine":8},
+    "3": {"endColumn":3,"endLine":14,"startColumn":1,"startLine":7},
+    "4": {"endColumn":30,"endLine":10,"startColumn":20,"startLine":10},
+    "5": {"endColumn":19,"endLine":10,"startColumn":12,"startLine":10},
+    "6": {"endColumn":30,"endLine":10,"startColumn":20,"startLine":10},
+    "7": {"endColumn":21,"endLine":12,"startColumn":11,"startLine":12},
+    "8": {"endColumn":21,"endLine":12,"startColumn":11,"startLine":12},
+    "9": {"endColumn":18,"endLine":13,"startColumn":11,"startLine":13},
+    "10": {"endColumn":18,"endLine":13,"startColumn":11,"startLine":13},
+    "11": {"endColumn":3,"endLine":14,"startColumn":1,"startLine":7}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":7,"name":"P","variables":{"y":{"kind":"out","line":7,"name":"y"}}}
+  },
+  "globals": {}
+}
