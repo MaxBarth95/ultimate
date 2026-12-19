@@ -121,6 +121,9 @@ public final class StrataSupportChecker {
 	public static final String ATTR_OP = "strata_op";
 	public static final String ATTR_STRING = "strata_string";
 	public static final String ATTR_LITERAL = "strata_literal";
+	public static final String ATTR_LAMBDA = "strata_lambda";
+	public static final String ATTR_LAMBDA_DEF = "strata_lambda_def";
+	public static final String ATTR_APPLY = "strata_apply";
 
 	private static final String UNVERIFIED = "unverified";
 	private static final String VALUE_PLACE = "in a value or condition that later claims can depend on either way";
@@ -202,6 +205,10 @@ public final class StrataSupportChecker {
 				final Axiom ax = (Axiom) d;
 				final Attribute[] attrs = ax.getAttributes();
 				if (attributeString(attrs, ATTR_REC_DEF) != null) {
+					continue;
+				}
+				if (hasAttribute(attrs, ATTR_LAMBDA_DEF)) {
+					// The definition of a lifted lambda, which is rejected as such (checkOpaque).
 					continue;
 				}
 				if (hasAttribute(attrs, ATTR_REC_NO_VALUE)) {
@@ -310,8 +317,8 @@ public final class StrataSupportChecker {
 			}
 		};
 		for (final Declaration d : unit.getDeclarations()) {
-			if (hasAttribute(d.getAttributes(), ATTR_TYPE) || hasAttribute(d.getAttributes(), ATTR_OP)) {
-				// Strata's own types and operators: rejected as such (checkOpaque).
+			if (isOpaque(d)) {
+				// Strata's own types and operators, lambdas: rejected as such (checkOpaque).
 				continue;
 			}
 			if (d instanceof TypeDeclaration && ((TypeDeclaration) d).getTypeParams().length > 0) {
@@ -331,7 +338,7 @@ public final class StrataSupportChecker {
 				once.accept("unsupported: polymorphic " + (lemma ? "lemma" : "procedure") + " `" + name + "`", p);
 			}
 		}
-		unit.accept(new GeneratedBoogieAstVisitor() {
+		final GeneratedBoogieAstVisitor quantifiers = new GeneratedBoogieAstVisitor() {
 			@Override
 			public boolean visit(final QuantifierExpression q) {
 				if (q.getTypeParams().length > 0) {
@@ -339,7 +346,22 @@ public final class StrataSupportChecker {
 				}
 				return true;
 			}
-		});
+		};
+		for (final Declaration d : unit.getDeclarations()) {
+			if (!isOpaque(d)) {
+				d.accept(quantifiers);
+			}
+		}
+	}
+
+	/**
+	 * Whether {@code d} is a declaration the exporter writes for Strata's own types and operators, or for a lambda:
+	 * {@link #checkOpaque} rejects it as such.
+	 */
+	private static boolean isOpaque(final Declaration d) {
+		final Attribute[] attrs = d.getAttributes();
+		return hasAttribute(attrs, ATTR_TYPE) || hasAttribute(attrs, ATTR_OP) || hasAttribute(attrs, ATTR_LAMBDA)
+				|| hasAttribute(attrs, ATTR_LAMBDA_DEF) || hasAttribute(attrs, ATTR_APPLY);
 	}
 
 	// ---------------------------------------------------------------- Strata's own types, operators, literals
@@ -361,6 +383,11 @@ public final class StrataSupportChecker {
 				reject("unsupported: operation `" + name + "`" + theory(name), d);
 			} else if (d instanceof ConstDeclaration && hasAttribute(attrs, ATTR_STRING)) {
 				reject("unsupported: string literal (strings are not supported)", d);
+			} else if (d instanceof FunctionDeclaration && hasAttribute(attrs, ATTR_LAMBDA)) {
+				reject("unsupported: lambda expression (function-typed values and lambdas are not supported)", d);
+			} else if (d instanceof FunctionDeclaration && hasAttribute(attrs, ATTR_APPLY)) {
+				reject("unsupported: application of a function-typed value (function-typed values and lambdas are "
+						+ "not supported)", d);
 			} else if (d instanceof ConstDeclaration && hasAttribute(attrs, ATTR_LITERAL)) {
 				reject("unsupported: literal `" + attributeString(attrs, ATTR_LITERAL) + "`", d);
 			}
@@ -374,6 +401,9 @@ public final class StrataSupportChecker {
 		final String n = name == null ? "" : name;
 		if (n.endsWith("string") || n.endsWith("String") || n.matches("(Str|CpStr|U8Str|U16Str|U32Str)\\..*")) {
 			return " (strings are not supported)";
+		}
+		if ("arrow".equals(n)) {
+			return " (function-typed values and lambdas are not supported)";
 		}
 		if ("regex".equals(n) || n.startsWith("Re.")) {
 			return " (regular expressions are not supported)";

@@ -58,6 +58,10 @@ rejects, read "the exporter or, since the step named, the plugin".
   parameters (written as Boogie type parameters), and `cover` (written as a marked `assume true`). The exporter now
   writes top-level block commands, as procedures `$block1`, and `bvN.toInt` and `as_bvN`; Ultimate verifies these
   (`as_bvN` through a quantified axiom, which can make Ultimate time out).
+- **Step 13** moved into the plugin: lambdas and function-typed values, lifted to marked functions
+  (`{:strata_lambda}`, `{:strata_apply}`, type `arrow`). Heap-API programs are elaborated by Strata as with
+  `--heap-api on` and exported; Strata's heap well-formedness errors are exit 1. Since step 13 the exporter refuses
+  nothing on the corpus.
 - **Step 12** moved into the plugin: strings, regular expressions, sequences, sets and the map operations other than
   `select`, `update` and `const`. The exporter writes Strata's own types, operators and literals as marked
   uninterpreted declarations that name them exactly (`{:strata_type}`, `{:strata_op}`, `{:strata_string}`,
@@ -123,7 +127,8 @@ The table is the state of step 8. Since then, as the design rule requires, the e
 constructs and the plugin rejects them (`StrataSupportChecker`), with the same `UnsupportedSyntaxResult`:
 - step 10: axioms and `distinct` after a procedure, datatype quantifiers that need a witness, and all `rec` rows;
 - step 11: `cover`, datatypes and types with parameters, and polymorphic procedures, lemmas and functions;
-- step 12: strings, regular expressions, sequences, sets, other map operations.
+- step 12: strings, regular expressions, sequences, sets, other map operations;
+- step 13: lambdas and function-typed values, and the heap API, which the exporter reads as `--heap-api on` does.
 
 Their golden tests are now called `Plugin*` instead of `Reject*`. Since step 11, top-level block commands and
 `bvN.toInt` and `as_bvN` are exported and verified (`TopLevelBlock`, `BvConversions`).

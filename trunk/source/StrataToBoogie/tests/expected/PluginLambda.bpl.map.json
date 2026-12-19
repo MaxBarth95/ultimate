@@ -1,0 +1,19 @@
+{
+  "lines": {
+    "1": {"endColumn":58,"endLine":4,"startColumn":1,"startLine":4},
+    "2": {"endColumn":50,"endLine":4,"startColumn":49,"startLine":4},
+    "3": {"endColumn":32,"endLine":6,"startColumn":25,"startLine":6},
+    "4": {"endColumn":32,"endLine":6,"startColumn":25,"startLine":6},
+    "6": {"endColumn":58,"endLine":4,"startColumn":1,"startLine":4},
+    "8": {"endColumn":3,"endLine":7,"startColumn":1,"startLine":5},
+    "9": {"endColumn":3,"endLine":7,"startColumn":1,"startLine":5},
+    "10": {"check":"assertion l","endColumn":71,"endLine":6,"label":"l","startColumn":3,"startLine":6},
+    "11": {"endColumn":3,"endLine":7,"startColumn":1,"startLine":5}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":5,"name":"P","variables":{"x":{"kind":"in","line":5,"name":"x"}}}
+  },
+  "globals": {
+    "twice": {"kind":"function","line":4,"name":"twice"}
+  }
+}

@@ -165,6 +165,9 @@ markers and decides what Ultimate can verify.
 | `{:strata_op "n"}` | `function` | An operator of Strata's factory that Boogie lacks, uninterpreted, with the factory's signature: `$strata$Str$2ELength` for `Str.Length` (step 12) |
 | `{:strata_string "carrier", e1, ...}` | `const` | A string literal, with its carrier and its elements exactly: `{:strata_string "smt", 97, 98}` for `"ab"` (step 12) |
 | `{:strata_literal "text"}` | `const` | Any other literal without Boogie syntax, with Strata's text for it (step 12) |
+| `{:strata_lambda}` | `function` | A lambda, lifted (step 13): `$lambdaK` of the bound and program variables the lambda reads, of the marked type `arrow T R` |
+| `{:strata_lambda_def "$lambdaK"}` | `axiom` | Its definition: `(forall ..., $x: T :: $apply($lambdaK(...), $x) == (body))` |
+| `{:strata_apply}` | `function` | `$apply<a, b>(f: arrow a b, x: a): b`, the application of a function-typed value (step 13) |
 | `{:strata_cover "l", b}` | `assume true` | Strata's `cover [l]: b`, which asks whether some execution reaches it with `b` true. As an `assume true` it changes nothing |
 | `{:strata_termination}` | `procedure` | A termination lemma; its hypotheses are Strata's rank axioms |
 
@@ -276,7 +279,10 @@ or `selector`.
    - datatype quantifiers that need a witness (`LIMITATIONS.md` §4.4);
    - since step 11: type parameters (of types, datatypes, functions, procedures, lemmas and quantifiers) and `cover`;
    - since step 12: Strata's own types, operators and literals (`strata_type`, `strata_op`, `strata_string`,
-     `strata_literal`), each at the Strata range of its first use.
+     `strata_literal`), each at the Strata range of its first use;
+   - since step 13: lambdas, function-typed values and their applications (`strata_lambda`, `strata_apply`, the
+     type `arrow`). The declarations of a heap program that Strata's heap elaboration generates have no Strata
+     range; their rejections are at line 1.
    It also drops the `rec` definitions, which z3 cannot use, and the rank hypotheses of termination lemmas.
 4. **Relocate** (`StrataLocationRelocator.relocate`). It walks the whole AST and does three things:
    - **Locations:** it replaces each node's location by the Strata range of its `.bpl` line. Nodes without a
@@ -301,7 +307,7 @@ From here on, the toolchain does not know the program came from Strata.
 | Stage | Strata API | Failure → exit code |
 |---|---|---|
 | Parse with the Core dialect | `StrataDDM.Elab.elabProgram`, then `Core.getProgram` | `syntax` → 1 |
-| Type check | `Core.typeCheck Core.VerifyOptions.quiet` | `type` → 1; heap-API programs (recognised with `Core.Heap.Hosting.withHostedHint`) → `unsupported` → 4 |
+| Type check | `Core.typeCheck Core.VerifyOptions.quiet` | `type` → 1. A heap-API program (recognised with `Core.Heap.Hosting.withHostedHint`) is read again as `strata verify --heap-api on` reads it, `Core.getProgram (heapApi := true)` and `Core.typeCheck` with `heapApi`: Strata elaborates the heap to ordinary Core (step 13). Its errors → 1; a `spec separation(h)` contract (`Core.separationSpecProc?`), which `strata verify` refuses too → 4 |
 | Reject polymorphic procedures and lemmas | (exporter) | 4 |
 | Turn `cfg` loop invariants into asserts; drop those of unreachable blocks | (exporter, as Strata's `cfgLoopElim` does) | non-expression invariant on a reachable block → 1 |
 | Strata's passes, in the order `strata verify` runs them | `Core.runTransforms` with `eraseAscriptionsPipelinePhase`, `termCheckPipelinePhase`, `precondElimPipelinePhase .lemmas`, then `monomorphizeFunctionsPipelinePhase` | 1 or 4 |

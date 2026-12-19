@@ -272,6 +272,11 @@ structure St where
   /-- The constants written for literals without Boogie syntax, by their declaration
       (`opaqueConst`). -/
   opaqueNames : Std.HashMap String String := {}
+  /-- The types of the bound variables, as `bvs` in `printExpr` names them: the front of this list
+      goes with `bvs`, also in a `printExpr` that starts with no bound variables. -/
+  bvTys : List LMonoTy := []
+  /-- The number of lambdas lifted so far (`printLambda`). -/
+  lambdas : Nat := 0
   found : Array (String × Option Range) := #[]
 
 abbrev M := StateT St (Except Err)
@@ -580,11 +585,9 @@ partial def printTy (t : LMonoTy) (r : Option Range) : M String := do
       let mut s := escapeIdent n
       for a in args do
         let aS ← printTy a r
-        s := s ++ " " ++ (if aS.any (· == ' ') then s!"({aS})" else aS)
+        s := s ++ " " ++ (if aS.any (· == ' ') || aS.startsWith "[" then s!"({aS})" else aS)
       return s
     match n with
-    | "arrow" =>
-      unsupported s!"type `{Std.format t}` (function-typed values and lambdas are not supported)" r
     | "Heap" | "Ref" | "Field" | "FieldId" | "Locs" | "Tag" =>
       unsupported s!"type `{Std.format t}` (the heap API is not supported)" r
     | _ =>
@@ -833,6 +836,83 @@ def opaqueOp (name : String) (r : Option Range) : M (Option (String × Nat)) := 
   modify fun st => { st with uninterp := st.uninterp.insert name }
   return some (b, f.inputs.length)
 
+/-- `$apply`, the application of a function-typed value (marked type `arrow a b`) to an
+    argument (step 13): an uninterpreted function marked `{:strata_apply}`. -/
+def applyFn (r : Option Range) : M String := do
+  let arrowS ← printTy (.tcons "arrow" [.ftvar "a", .ftvar "b"]) r
+  requireOpaque "apply"
+    s!"function \{:strata_apply} $apply<a, b>($f: {arrowS}, $x: a): b;" r
+  return "$apply"
+
+/-- The type of `e`, from the annotations Strata's type checker leaves; `tys` are the types of
+    the bound variables. -/
+partial def typeOfE (tys : List LMonoTy) (e : Expr) : Option LMonoTy :=
+  match e with
+  | .const _ c => some c.ty
+  | .op _ _ ty => ty
+  | .bvar _ i => tys[i]?
+  | .read _ _ ty => ty
+  | .abs _ _ ty b => do
+    let t ← ty
+    return .tcons "arrow" [t, ← typeOfE (t :: tys) b]
+  | .quant .. | .eq .. => some (.tcons "bool" [])
+  | .app _ f _ => match typeOfE tys f with
+    | some (.tcons "arrow" [_, res]) => some res
+    | _ => none
+  | .ite _ _ a _ => typeOfE tys a
+
+/-- The program variables `e` reads, with their types. -/
+partial def readsOf (e : Expr) : List (String × LMonoTy) :=
+  match e with
+  | .read _ x (some ty) => [(x.name, ty)]
+  | .abs _ _ _ b => readsOf b
+  | .quant _ _ _ _ tr b => readsOf tr ++ readsOf b
+  | .app _ f a => readsOf f ++ readsOf a
+  | .ite _ c a b => readsOf c ++ readsOf a ++ readsOf b
+  | .eq _ a b => readsOf a ++ readsOf b
+  | _ => []
+
+/-- `e` with its bound variables at or above `c` shifted by `n` (Strata's `liftBVars`). -/
+partial def liftE (n : Nat) (e : Expr) (c : Nat := 0) : Expr :=
+  match e with
+  | .bvar m i => if i >= c then .bvar m (i + n) else e
+  | .abs m x ty b => .abs m x ty (liftE n b (c + 1))
+  | .quant m k x ty tr b => .quant m k x ty (liftE n tr (c + 1)) (liftE n b (c + 1))
+  | .app m f a => .app m (liftE n f c) (liftE n a c)
+  | .ite m x a b => .ite m (liftE n x c) (liftE n a c) (liftE n b c)
+  | .eq m a b => .eq m (liftE n a c) (liftE n b c)
+  | _ => e
+
+/-- The number of arguments the operator `name` takes: a function of the program, or of
+    Strata's factory. -/
+def arityOf (name : String) : M (Option Nat) := do
+  let st ← get
+  if let some (_, n) := st.funcs[name]? then return some n
+  if st.consts.contains name then return some 0
+  return (st.factory[name]?).map (·.inputs.length)
+
+/-- The parameter types of the arrow type `t`, `n` of them, and its result. -/
+def arrowArgs : Nat → LMonoTy → Option (List LMonoTy)
+  | 0, _ => some []
+  | n + 1, .tcons "arrow" [a, b] => (arrowArgs n b).map (a :: ·)
+  | _, _ => none
+
+/-- The eta-expansion of the operator `f` (`o`, of type `oty`) applied to fewer arguments `args`
+    than it takes: `fun y1 => ... fun yk => f(args, y1, ..., yk)`, which `printLambda` lifts. -/
+def etaExpand (f : Expr) (o : Core.CoreIdent) (oty : Option LMonoTy) (args : List Expr) :
+    M (Option Expr) := do
+  let some n ← arityOf o.name | return none
+  if args.length >= n then return none
+  let some ty := oty | return none
+  let rest := n - args.length
+  let some allTys := arrowArgs n ty | return none
+  let restTys := allTys.drop args.length
+  let m := f.metadata
+  let lifted := args.map (liftE rest ·)
+  let vars := (List.range rest).reverse.map fun i => (LExpr.bvar m i : Expr)
+  let body := (lifted ++ vars).foldl (fun acc a => LExpr.app m acc a) f
+  return some (restTys.foldr (fun t b => LExpr.abs m "" (some t) b) body)
+
 mutual
 /-- Print an expression. Compound expressions are parenthesised. `bvs` names
     the bound variables, innermost first. `ctx` is the range of the enclosing
@@ -880,11 +960,14 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
     let base := if name.isEmpty then "" else escapeIdent name
     let n := s!"{base}$q{bvs.length}"
     let kw := match k with | .all => "forall" | .exist => "exists"
+    let savedTys := (← get).bvTys
+    modify fun st => { st with bvTys := ty :: st.bvTys }
     let trs ← printTriggers (n :: bvs) tr r
     -- The facts about terms that mention `n` guard the body.
     let mark := (← get).facts.size
     if let some d ← dtOf (some ty) then addWf d n [n]
     let bodyS ← printExpr (n :: bvs) body r
+    modify fun st => { st with bvTys := savedTys }
     let st ← get
     let added : Array Fact := st.facts.extract mark st.facts.size
     let mine := added.filter fun (f : Fact) => f.deps.contains n
@@ -896,8 +979,12 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
       | some g, .exist => s!"({g} && {bodyS})"
     modify fun st => { st with tyScope := scope }
     return s!"({kw}{tvS} {n}: {tyS} :: {trs}{bodyS})"
-  | .abs .. => unsupported "lambda expression" r
+  | .abs _ name ty body =>
+    let some ty := ty | unsupported "lambda without a type annotation" r
+    printLambda bvs name ty body r
   | .op _ o oty =>
+    -- A function used as a value (`add1` as an argument): its eta-expansion, a lambda.
+    if let some lam ← etaExpand e o oty [] then return ← printExpr bvs lam r
     let s ← printApp bvs o.name oty [] r
     noteTerm bvs e o.name (resultTy oty 0) s
     return s
@@ -905,10 +992,83 @@ partial def printExpr (bvs : List String) (e : Expr) (ctx : Option Range) : M St
     let (f, args) := spine e []
     match f with
     | .op _ o oty =>
+      -- A partial application: its eta-expansion, a lambda.
+      if let some lam ← etaExpand f o oty args then return ← printExpr bvs lam r
+      -- More arguments than the operator takes (a selector whose field is a function, applied):
+      -- the operator's result applied to the rest with `$apply`.
+      if let some n ← arityOf o.name then
+        if args.length > n then
+          let m := f.metadata
+          let mut s ← printExpr bvs ((args.take n).foldl (fun acc a => LExpr.app m acc a) f) r
+          let ap ← applyFn r
+          for a in args.drop n do
+            s := s!"{ap}({stripParens s}, {stripParens (← printExpr bvs a r)})"
+          return s
       let s ← printApp bvs o.name oty args r
       noteTerm bvs e o.name (resultTy oty args.length) s
       return s
-    | _ => unsupported "application of a non-function (a lambda or a function-typed value)" r
+    | _ =>
+      -- A function-typed value applied to arguments: `$apply(f, x)`, once per argument.
+      let mut s ← printExpr bvs f r
+      let ap ← applyFn r
+      for a in args do
+        s := s!"{ap}({stripParens s}, {stripParens (← printExpr bvs a r)})"
+      return s
+
+/-- A lambda `fun x : T => body` (step 13), lifted: the function `$lambdaK`, whose parameters are
+    the bound variables around the lambda and the program variables its body reads, returns a
+    value of the marked type `arrow T R`, and a marked axiom defines it:
+
+    ```
+    function {:strata_lambda} $lambda1($c0: int, $v0: int): arrow int int;
+    axiom {:strata_lambda_def "$lambda1"} (forall $c0: int, $v0: int, $x: int ::
+      $apply($lambda1($c0, $v0), $x) == $x + $c0 + $v0);
+    ```
+
+    The lambda itself becomes `$lambda1(n$q0, y)`. Ultimate does not support it
+    (`StrataSupportChecker`). -/
+partial def printLambda (bvs : List String) (name : String) (ty : LMonoTy) (body : Expr)
+    (r : Option Range) : M String := do
+  let st ← get
+  let outerTys := st.bvTys.take bvs.length
+  let some rty := typeOfE (ty :: outerTys) body
+    | unsupported "lambda whose result type is not known" r
+  let k := st.lambdas + 1
+  modify fun st => { st with lambdas := k }
+  let b := s!"$lambda{k}"
+  -- The parameters: the bound variables around the lambda, then the program variables it reads.
+  let caps := (List.range bvs.length).map fun j => (s!"$c{j}", outerTys.getD j (.tcons "bool" []))
+  let reads := (readsOf body).eraseDups
+  let mut readArgs : Array String := #[]
+  let mut readParams : Array (String × String × LMonoTy) := #[]
+  for (x, xty) in reads do
+    readArgs := readArgs.push (← lookupVar x r)
+    readParams := readParams.push (x, s!"$v{readParams.size}", xty)
+  let params := caps ++ readParams.toList.map fun (_, p, t) => (p, t)
+  let arrowTy : LMonoTy := .tcons "arrow" [ty, rty]
+  let tvs := ((params.map (·.2) ++ [arrowTy]).flatMap ftvarsOf).eraseDups.filter
+    (!st.tyScope.contains ·)
+  let saved := st.tyScope
+  modify fun st => { st with tyScope := tvs ++ st.tyScope }
+  let paramsS ← params.mapM fun (p, t) => do return s!"{p}: {← printTy t r}"
+  let xS := s!"$x{if name.isEmpty then "" else "$" ++ escapeIdent name}"
+  let tyS ← printTy ty r
+  let arrowS ← printTy arrowTy r
+  let ap ← applyFn r
+  -- The body, with the lambda's variable as `$x`, the bound variables around it as `$c0`, ...,
+  -- and the program variables as `$v0`, ... .
+  let savedTys := (← get).bvTys
+  modify fun st => { st with bvTys := ty :: outerTys }
+  let (bodyS, _) ← withFacts (withEnv (readParams.toList.map fun (x, p, _) => (x, p))
+    (printExpr (xS :: caps.map (·.1)) body r))
+  modify fun st => { st with bvTys := savedTys, tyScope := saved }
+  let app := s!"{b}({", ".intercalate (params.map (·.1))})"
+  requireOpaque s!"lambda {b}" (s!"function \{:strata_lambda} {b}{typeArgsString tvs}" ++
+    s!"({", ".intercalate paramsS}): {arrowS};") r
+  requireOpaque s!"lambda def {b}" (s!"axiom \{:strata_lambda_def {attrStringEsc b}} " ++
+    s!"(forall{typeArgsString tvs} {", ".intercalate (paramsS ++ [s!"{xS}: {tyS}"])} :: " ++
+    s!"{ap}({app}, {xS}) == ({stripParens bodyS}));") r
+  return s!"{b}({", ".intercalate (bvs ++ readArgs.toList)})"
 
 /-- The fact `DtInfo.wf` about the term `e`, printed as `s`, if it is of a datatype and not
     built by a constructor (whose fact `DtInfo.con` says more). -/

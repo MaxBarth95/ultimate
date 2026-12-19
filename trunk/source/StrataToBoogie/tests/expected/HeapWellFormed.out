@@ -1,0 +1,2 @@
+exit: 1
+{"kind":"type","message":"HeapWellFormed.core.st((6, 0)-(8, 2)) heapWellFormed (one current heap): procedure refresh: a heap assignment must write on the current heap; whole-heap havoc is unsupported","severity":"error"}

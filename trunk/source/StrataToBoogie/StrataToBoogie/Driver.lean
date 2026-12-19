@@ -215,18 +215,30 @@ def run (inFile outFile : String) (census := false) : IO UInt32 := do
       let r := Range.ofSourceRange fm m.fileRange.range
       -- Strata's own test for a program written for its heap API (`--heap-api on`): the error
       -- names hosted heap vocabulary (`Heap`, `Ref`, `Field`, ...) that the program does not
-      -- declare. The exporter has no such option.
+      -- declare. Such a program is read again as `strata verify --heap-api on` reads it: Strata
+      -- elaborates the heap to ordinary Core datatypes and functions, which are exported as
+      -- any others (step 13).
       let msg := toString m.message
       let hinted := toString (Core.Heap.Hosting.withHostedHint prog m).message
-      if hinted != msg then
-        let hint := (hinted.drop msg.length).toString.trimAscii.toString
-        let name := ((hint.splitOn " is hosted heap vocabulary").headD "").trimAscii.toString
-        diagnostic "unsupported" (s!"unsupported: the heap API (`{name}` is Strata's hosted " ++
-          s!"heap vocabulary, which `strata verify --heap-api on` provides; Strata's type error " ++
-          s!"without it: {msg})") r
-        return exitUnsupported
-      diagnostic "type" m.message r
-      return exitUserError
+      if hinted == msg then
+        diagnostic "type" m.message r
+        return exitUserError
+      let (hprog, herrors) := Core.getProgram pgm inputCtx (heapApi := true)
+      if !herrors.isEmpty then
+        for e in herrors do diagnostic "type" e none
+        return exitUserError
+      match _root_.Core.typeCheck { _root_.Core.VerifyOptions.quiet with heapApi := true } hprog with
+      | .ok p =>
+        -- Strata refuses a `spec separation(h)` contract: it is proved in Lean, not by the SMT
+        -- back end (`Core.separationSpecProc?`). So does the exporter.
+        if let some proc := _root_.Core.separationSpecProc? p then
+          diagnostic "unsupported" (s!"unsupported: procedure `{proc}` has a `spec " ++
+            "separation(h)` contract, which `strata verify` refuses too (it is proved in Lean)") r
+          return exitUnsupported
+        pure p
+      | .error m2 =>
+        diagnostic "type" m2.message (Range.ofSourceRange fm m2.fileRange.range)
+        return exitUserError
   -- Strata's own passes, as Lean functions (see README.md, "Strata passes").
   let typed := prog
   let (prog, factory, fromPasses) ← match ← runPasses prog fm census with

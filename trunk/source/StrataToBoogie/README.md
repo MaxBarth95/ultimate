@@ -183,7 +183,26 @@ mode checks every procedure with a body, with its `requires` assumed.
   `loopInvariant` annotations of a block that the entry does not reach are dropped first: no execution checks or
   assumes them (`CfgDeadInvariant`). On a reachable block, an annotation that is not an expression
   (`@[loopInvariant = "y >= 0"]`) is an error with Strata's message (exit 1).
-- **Rejected (exit 4).** Lambdas and function-typed values, and the heap API (step 13 removes these).
+- **Lambdas and function-typed values** (step 13). The type `A -> B` is the marked type `arrow A B`. A lambda
+  `fun z : int => z + y` inside `forall k` becomes a function `$lambdaK` whose parameters are the bound variables
+  around it (`$c0`, ...) and the program variables it reads (`$v0`, ...), with a defining axiom:
+
+  ```
+  function {:strata_lambda} $lambda1($v0: int): arrow int int;
+  axiom {:strata_lambda_def "$lambda1"} (forall $v0: int, $x$z: int :: $apply($lambda1($v0), $x$z) == ($x$z + $v0));
+  ```
+
+  and the lambda itself becomes `$lambda1(y)`. Applying a function-typed value is `$apply(f, x)` (marked
+  `{:strata_apply}`), once per argument. A function used as a value, or applied to fewer arguments than it takes,
+  is its eta-expansion, which is lifted the same way; one applied to more (a datatype field of function type,
+  applied) is applied with `$apply` to the rest. The plugin rejects them.
+- **The heap API** (step 13). A program that uses Strata's hosted heap vocabulary (`Heap`, `Ref`, `Field`, ...)
+  without declaring it is read as `strata verify --heap-api on` reads it: Strata elaborates the heap to ordinary
+  Core datatypes and functions, which are exported as any others (their lambdas, parametric types and datatype
+  quantifiers are then rejected by the plugin). Strata's own refusals stay: its heap well-formedness errors are
+  exit 1, a `spec separation(h)` contract, which `strata verify` refuses too, is exit 4.
+- **Rejected (exit 4).** Since step 13, only what `strata verify` refuses as well (`spec separation(h)`), and the
+  defensive cases listed in `docs/strata-frontend/LIMITATIONS.md`.
 - **Strata's own types, operators and literals** (step 12): strings, regular expressions, sequences, sets, map
   operations other than `select`, `update` and `const`, and any other operator of Strata's factory without a Boogie
   counterpart. Each is an uninterpreted declaration with a marker that names it exactly, declared at the top with the
@@ -605,10 +624,11 @@ supports the construct.
 | `PluginDatatypeAssumeVacuous` (was regression `dt_assume_vacuous`), `PluginDatatypeForallAxiom`, `PluginDatatypeForallRequires`, `PluginDatatypeNotExistsFreeRequires`, `PluginDatatypeForallBodylessEnsures` (universal force in an assumption) | `.bpl`; the plugin rejects it | | |
 | `PluginRecSymbolic`, `PluginRecSymbolicFunction` (application to a variable, in a procedure and in a function body), `PluginRecNoParams` | `.bpl`; the plugin rejects it | | |
 | `PluginRecFuel` (`fib(40)`: more than 1,000,000 evaluation steps), `PluginRecStuck` (evaluation stops at an uninterpreted function): `{:strata_rec_no_value}` | `.bpl`; the plugin rejects it | | |
-| `RejectHeapApi` (`Field`, without `--heap-api on`) | exit 4 | | |
+| `PluginHeapApi` (`Field`, without `--heap-api on`) | `.bpl` of the elaborated heap; the plugin rejects it | | |
+| `HeapWellFormed` (whole-heap `havoc`) | exit 1, Strata's heap well-formedness error | | |
 | `RejectCfgStringInvariant` (string `loopInvariant` on a reachable block) | exit 1 | | |
 | `PluginString`, `PluginSequence`, `PluginSet`, `PluginStrings` (literals with escapes, regular expressions) | `.bpl`; the plugin rejects it | | |
-| `RejectLambda` | exit 4 | | |
+| `PluginLambda`, `PluginLambdas` (captured variables, a function as a value, a lambda under a quantifier) | `.bpl`; the plugin rejects it | | |
 | `PluginAxiomAfterCheck` (axiom after a generated well-formedness lemma) | `.bpl`; the plugin rejects it | | |
 | `PluginAxiomAfterProc`, `PluginDistinctAfterProc`, `PluginAxiomAfterLemma` (study s30a-s30c) | `.bpl`; the plugin rejects it | | |
 | `RejectOldInParam`, `RejectOldOutParam`, `RejectOldLocal`, `RejectOldRequires` (study s35b-s35e) | exit 1 | | |

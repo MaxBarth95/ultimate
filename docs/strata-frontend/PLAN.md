@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-12 done; steps 13-14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
+Status: **steps 0-13 done; step 14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 ## Context
 
@@ -489,7 +489,28 @@ without a defining axiom, and document the limitations and the design choices be
   quote, a backslash and a newline; regular expressions). Golden 69 of 69. Regression: `unsupported_strings`,
   `unsupported_sequence`, `unsupported_set`; REGRESSIONCHECK.
 
-### Steps 13-14: the exporter exports everything Strata supports (planned)
+### Step 13: lambdas, function-typed values and the heap API (done)
+- **Lambdas.** The type `A -> B` is the marked type `arrow A B`. A lambda is lifted to `$lambdaK`, a function of
+  the bound variables around it and the program variables it reads, marked `{:strata_lambda}`, with a defining axiom
+  marked `{:strata_lambda_def}` over `$apply`, the marked application of a function-typed value. A function used as
+  a value, or partially applied, is its eta-expansion; one applied to more arguments than it takes uses `$apply` for
+  the rest. The defining axiom's body is parenthesized (`f == (a && b)`).
+- **The heap API.** A program that Strata's type checker refuses only for undeclared heap vocabulary is read again
+  as `strata verify --heap-api on` reads it: Strata elaborates the heap to ordinary Core datatypes and functions,
+  which are exported as any others. Strata's heap well-formedness errors are exit 1 (13 corpus programs, the same
+  error as Strata's). A `spec separation(h)` contract is exit 4, as `strata verify` refuses it.
+- **Plugin:** `StrataSupportChecker` rejects lambdas, `$apply` and `arrow`; the polymorphism check skips these
+  declarations, and the lambdas' axioms. Elaborated heap declarations have no Strata range, so their rejections are
+  at line 1.
+- **Also fixed:** a map type as an argument of an applied type is parenthesized (`arrow ([int]int) bool`); two
+  corpus programs had given Boogie syntax errors.
+- **Corpus:** the 2350 step-12 exports are byte-identical. The remaining 259 export, and the plugin rejects all of
+  them. **The exporter refuses no corpus program any more**: every program is exit 0, or exit 1 where Strata
+  refuses it too.
+- **Tests:** `RejectLambda`, `RejectHeapApi` became `PluginLambda`, `PluginHeapApi`; new `PluginLambdas`,
+  `HeapWellFormed`. Golden 71 of 71. Regression: `unsupported_lambda`, `unsupported_heap_api`; REGRESSIONCHECK.
+
+### Steps 10-14: the exporter exports everything Strata supports (overview; step 14 planned)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,
 and the plugin rejects it with the message and Strata range the exporter used before.
 
@@ -498,7 +519,7 @@ and the plugin rejects it with the message and Strata range the exporter used be
 | 10 | Mechanism. The guards that only exist for Ultimate's sake: axiom or `distinct` after the first procedure, datatype quantifiers that need a witness, `rec` applications that are not ground or whose value is not computed | The plugin gets a support checker over the Boogie AST. The exporter writes scoped axioms with their scope marked, and the faithful `rec` and datatype definitions as marked axioms next to the facts. The witness and ground rules move into the checker |
 | 11 (done) | What Boogie can express: polymorphic procedures, lemmas and functions, parametric types and datatypes, `cover`, top-level blocks, the remaining bit-vector conversions | Boogie type parameters, `assume {:strata_cover "l", b} true`, `{:strata_block}` |
 | 12 (done) | Strings, regular expressions, sequences, sets, other map operations | Marked uninterpreted declarations that name Strata's types, operators and literals (see step 12) |
-| 13 | Lambdas and function-typed values; the heap API | Lambdas lifted to functions with a defining axiom, marked. The heap API as the declarations that `--heap-api on` adds |
+| 13 (done) | Lambdas and function-typed values; the heap API | Lambdas lifted to functions with a defining axiom, marked. The heap API elaborated by Strata, as with `--heap-api on` |
 | 14 | Evaluation | The census finds no exporter refusal except where Strata fails. Automizer's results on the corpus are the same as in step 8. Documents updated |
 
 After step 14, the order of `census.md` decides which constructs Ultimate should support first, now in the plugin.

@@ -1,2 +1,0 @@
-exit: 4
-{"kind":"unsupported","message":"unsupported: the heap API (`Field` is Strata's hosted heap vocabulary, which `strata verify --heap-api on` provides; Strata's type error without it: Function 'Account.balance': signature type (Field int) is not a registered type)","range":{"endColumn":35,"endLine":6,"startColumn":1,"startLine":6},"severity":"error"}

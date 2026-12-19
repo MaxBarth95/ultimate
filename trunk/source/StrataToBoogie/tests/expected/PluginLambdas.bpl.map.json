@@ -1,0 +1,29 @@
+{
+  "lines": {
+    "1": {"endColumn":63,"endLine":8,"startColumn":1,"startLine":8},
+    "2": {"endColumn":55,"endLine":8,"startColumn":54,"startLine":8},
+    "3": {"endColumn":36,"endLine":11,"startColumn":29,"startLine":11},
+    "4": {"endColumn":36,"endLine":11,"startColumn":29,"startLine":11},
+    "5": {"endColumn":30,"endLine":13,"startColumn":26,"startLine":13},
+    "6": {"endColumn":30,"endLine":13,"startColumn":26,"startLine":13},
+    "7": {"endColumn":45,"endLine":14,"startColumn":38,"startLine":14},
+    "8": {"endColumn":45,"endLine":14,"startColumn":38,"startLine":14},
+    "10": {"endColumn":47,"endLine":7,"startColumn":1,"startLine":7},
+    "11": {"endColumn":63,"endLine":8,"startColumn":1,"startLine":8},
+    "13": {"endColumn":3,"endLine":15,"startColumn":1,"startLine":10},
+    "14": {"endColumn":3,"endLine":15,"startColumn":1,"startLine":10},
+    "15": {"endColumn":54,"endLine":11,"startColumn":3,"startLine":11},
+    "16": {"endColumn":54,"endLine":11,"startColumn":3,"startLine":11},
+    "17": {"check":"assertion a","endColumn":37,"endLine":12,"label":"a","startColumn":3,"startLine":12},
+    "18": {"check":"assertion b","endColumn":40,"endLine":13,"label":"b","startColumn":3,"startLine":13},
+    "19": {"check":"assertion c","endColumn":84,"endLine":14,"label":"c","startColumn":3,"startLine":14},
+    "20": {"endColumn":3,"endLine":15,"startColumn":1,"startLine":10}
+  },
+  "procedures": {
+    "P": {"kind":"procedure","line":10,"name":"P","variables":{"g":{"kind":"local","line":11,"name":"g"},"y":{"kind":"in","line":10,"name":"y"}}}
+  },
+  "globals": {
+    "add1": {"kind":"function","line":7,"name":"add1"},
+    "applyTwice": {"kind":"function","line":8,"name":"applyTwice"}
+  }
+}
