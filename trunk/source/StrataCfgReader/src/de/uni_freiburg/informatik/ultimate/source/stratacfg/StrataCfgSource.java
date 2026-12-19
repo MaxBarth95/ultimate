@@ -166,15 +166,23 @@ public class StrataCfgSource implements ISource {
 			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, fileLocation(input),
 					"The file is not valid JSON: " + e.getMessage()));
 		}
+		if (root == null) {
+			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, fileLocation(input), "The file is empty"));
+		}
+		final ManagedScript script = new ManagedScript(mServices, constructScript(input.getName()));
 		final CfgSmtReader.Result result;
 		try {
-			result = CfgSmtReader.read(new ManagedScript(mServices, constructScript(input.getName())), root,
-					input.getName());
+			result = CfgSmtReader.read(script, root, input.getName());
 		} catch (final CfgSmtException e) {
 			if (e.getKind() == Kind.UNSUPPORTED) {
 				return abort(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, e.getLocation(), e.getMessage()));
 			}
 			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, e.getLocation(), e.getMessage()));
+		} catch (final RuntimeException | AssertionError | StackOverflowError e) {
+			// the file is well-formed as far as the reader checks, but Ultimate cannot build its ICFG
+			mLogger.error("Exception while reading " + input.getName(), e);
+			return abort(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, fileLocation(input),
+					"Ultimate cannot handle this file: " + e.getClass().getSimpleName() + ": " + e.getMessage()));
 		}
 		// results stay on the level of the ICFG; traces are printed with the source ranges of the edges
 		mServices.getBacktranslationService().addTranslator(new StrataCfgTranslator());

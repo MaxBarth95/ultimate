@@ -25,6 +25,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.source.stratacfg;
 
+import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -65,14 +66,19 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.I
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ProgramVarUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.Substitution;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.normalforms.UnfTransformer;
+import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
+import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
 import de.uni_freiburg.informatik.ultimate.logic.FormulaUnLet;
 import de.uni_freiburg.informatik.ultimate.logic.PrintTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
+import de.uni_freiburg.informatik.ultimate.logic.Rational;
 import de.uni_freiburg.informatik.ultimate.logic.SMTLIBException;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
 import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
+import de.uni_freiburg.informatik.ultimate.logic.TermTransformer;
 import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 import de.uni_freiburg.informatik.ultimate.smtsolver.external.TermParseUtils;
 import de.uni_freiburg.informatik.ultimate.source.stratacfg.CfgSmtException.Kind;
@@ -97,12 +103,34 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  * The bit-vector overflow predicates of SMT-LIB 2.7 are replaced by equivalent formulas, and the conversions between
  * bit-vectors and integers are renamed to {@code bv2nat} and {@code nat2bv} ({@link Smt27Rewriter}).
  *
- * Not supported yet: non-empty {@code declarations} and {@code axioms}.
+ * What the reader does not support it rejects with {@link Kind#UNSUPPORTED}, naming it, and it never ignores anything:
+ * non-empty {@code declarations} and {@code axioms}, sorts other than {@code Bool}, {@code Int}, {@code Real},
+ * bit-vectors, floating-point numbers and arrays of these (such as strings, sequences, sets, datatypes and
+ * uninterpreted sorts), symbols that Ultimate's term parser does not know, other versions of the format, kinds of
+ * properties and fields it does not know. Malformed JSON or SMT-LIB text is rejected with {@link Kind#SYNTAX}.
  */
 public final class CfgSmtReader {
 
 	public static final String FORMAT = "cfg-smt";
 	public static final int VERSION = 1;
+
+	/** The sorts whose values Ultimate handles; an array sort is supported if its arguments are. */
+	private static final Set<String> SUPPORTED_SORTS =
+			Set.of("Bool", "Int", "Real", "BitVec", "FloatingPoint", "RoundingMode", "Array");
+	/** The kinds of properties of error locations. */
+	private static final Set<String> KINDS = Set.of("assert", "requires", "ensures", "invariant", "measure", "lemma");
+	/** The fields of the objects of the format; a field that is not known could change the meaning. */
+	private static final Set<String> FILE_FIELDS = Set.of("format", "version", "source", "declarations", "graphs");
+	private static final Set<String> GRAPH_FIELDS =
+			Set.of("name", "variables", "axioms", "initial", "locations", "edges");
+	private static final Set<String> VARIABLE_FIELDS = Set.of("name", "sort");
+	private static final Set<String> LOCATION_FIELDS = Set.of("id", "loopHead", "error");
+	private static final Set<String> ERROR_FIELDS = Set.of("label", "kind", "range");
+	private static final Set<String> EDGE_FIELDS =
+			Set.of("from", "to", "assume", "assign", "havoc", "range", "abstraction");
+	private static final Set<String> ASSIGN_FIELDS = Set.of("variable", "term");
+	/** How many characters of a term or declaration a message quotes. */
+	private static final int QUOTE_LENGTH = 100;
 
 	/** The quantified variable that carries a parsed term of any sort, see {@link #parseTerm}. */
 	private static final String RESULT_VARIABLE = ".cfg.result";
@@ -149,15 +177,22 @@ public final class CfgSmtReader {
 		if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()) {
 			throw new CfgSmtException(Kind.SYNTAX, fileLoc, "The file has no version number");
 		}
+		if ("2".equals(version.getAsString())) {
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLoc,
+					"Cover locations (format version 2) are not supported, only version " + VERSION);
+		}
 		if (!String.valueOf(VERSION).equals(version.getAsString())) {
 			throw new CfgSmtException(Kind.UNSUPPORTED, fileLoc,
 					"Version " + version.getAsString() + " of " + FORMAT + " is not supported, only version "
 							+ VERSION);
 		}
 		mFileName = string(root, "source", "the file");
-		if (array(root, "declarations", "the file").size() != 0) {
+		knownFields(root, FILE_FIELDS, "the file");
+		final JsonArray declarations = array(root, "declarations", "the file");
+		if (declarations.size() != 0) {
 			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
-					"Declarations are not supported yet (user-defined sorts and functions)");
+					"Declarations of sorts and functions are not supported yet; the first is "
+							+ quote(declarations.get(0)));
 		}
 		final List<JsonObject> graphs = objects(array(root, "graphs", "the file"), "graphs");
 
@@ -173,19 +208,27 @@ public final class CfgSmtReader {
 				if (!procedures.add(name)) {
 					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Two graphs are named " + name);
 				}
-				if (array(graph, "axioms", "graph " + name).size() != 0) {
+				knownFields(graph, GRAPH_FIELDS, "graph " + name);
+				final JsonArray axioms = array(graph, "axioms", "graph " + name);
+				if (axioms.size() != 0) {
 					throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
-							"Axioms are not supported yet (graph " + name + ")");
+							"Axioms are not supported yet; the first of graph " + name + " is " + quote(axioms.get(0)));
 				}
 				final List<Variable> vars = new ArrayList<>();
 				final Set<String> varNames = new HashSet<>();
 				for (final JsonObject var : objects(array(graph, "variables", "graph " + name), "variables")) {
 					final String varName = string(var, "name", "a variable of graph " + name);
+					knownFields(var, VARIABLE_FIELDS, "variable " + varName + " of graph " + name);
 					if (!varNames.add(varName)) {
 						throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
 								"Graph " + name + " has two variables named " + varName);
 					}
 					final Sort sort = parseSort(string(var, "sort", "variable " + varName), name);
+					final String unsupportedSort = unsupported(sort);
+					if (unsupportedSort != null) {
+						throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(), "The sort " + unsupportedSort
+								+ " is not supported (variable " + varName + " of graph " + name + ")");
+					}
 					final String identifier = unquote(varName);
 					final String termVariableName = ProgramVarUtils.buildBoogieVarName(identifier, name, false, false);
 					if (!termVariableNames.add(termVariableName)) {
@@ -235,6 +278,15 @@ public final class CfgSmtReader {
 			if (locations.put(id, loc) != null) {
 				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), where + " has two locations " + id);
 			}
+			knownFields(loc, LOCATION_FIELDS, "location " + id + " of " + where);
+			if (loc.has("error")) {
+				knownFields(object(loc, "error", id), ERROR_FIELDS, "the error of location " + id + " of " + where);
+			}
+			final JsonElement hint = loc.get("loopHead");
+			if (hint != null && !(hint.isJsonPrimitive() && hint.getAsJsonPrimitive().isBoolean())) {
+				throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
+						"loopHead of location " + id + " of " + where + " is no boolean");
+			}
 		}
 		final String initial = string(graph, "initial", where);
 		if (!locations.containsKey(initial)) {
@@ -246,6 +298,10 @@ public final class CfgSmtReader {
 			final String from = string(edge, "from", "an edge of " + where);
 			final String to = string(edge, "to", "an edge of " + where);
 			final ILocation edgeLoc = range(edge);
+			knownFields(edge, EDGE_FIELDS, "an edge of " + where + " from " + from + " to " + to);
+			if (edge.has("assign")) {
+				knownFields(object(edge, "assign", where), ASSIGN_FIELDS, "an assignment of " + where);
+			}
 			for (final String end : List.of(from, to)) {
 				if (!locations.containsKey(end)) {
 					throw new CfgSmtException(Kind.SYNTAX, edgeLoc,
@@ -261,8 +317,7 @@ public final class CfgSmtReader {
 		final Set<String> reachable = explore(initial, successors, loopHeads);
 		for (final Map.Entry<String, JsonObject> entry : locations.entrySet()) {
 			final JsonElement hint = entry.getValue().get("loopHead");
-			if (hint != null && hint.isJsonPrimitive() && hint.getAsJsonPrimitive().isBoolean()
-					&& hint.getAsBoolean()) {
+			if (hint != null && hint.getAsBoolean()) {
 				loopHeads.add(entry.getKey());
 			}
 		}
@@ -410,11 +465,15 @@ public final class CfgSmtReader {
 	private Check check(final JsonObject error, final String where) throws CfgSmtException {
 		final String kind = string(error, "kind", "an error location of " + where);
 		final String label = string(error, "label", "an error location of " + where);
+		if (!KINDS.contains(kind)) {
+			throw new CfgSmtException(Kind.UNSUPPORTED, range(error),
+					"The kind " + kind + " of property " + label + " of " + where + " is not supported");
+		}
 		final Spec spec = switch (kind) {
 		case "requires" -> Spec.PRE_CONDITION;
 		case "ensures" -> Spec.POST_CONDITION;
 		case "invariant" -> Spec.INVARIANT;
-		// assert, measure, lemma, and kinds of later versions
+		// assert, measure and lemma
 		default -> Spec.ASSERT;
 		};
 		final CheckMessageProvider messages = new CheckMessageProvider();
@@ -431,6 +490,12 @@ public final class CfgSmtReader {
 	 */
 	private Term parseTerm(final String text, final List<Variable> vars, final Sort sort, final ILocation loc)
 			throws CfgSmtException {
+		final String literal = stringLiteral(text);
+		if (literal != null) {
+			// the parser may fail on string literals before their sort is checked
+			throw new CfgSmtException(Kind.UNSUPPORTED, loc,
+					"Not supported: the string literal " + quote(literal) + " in the term " + quote(text));
+		}
 		final String rewritten;
 		try {
 			rewritten = Smt27Rewriter.rewrite(text);
@@ -449,6 +514,10 @@ public final class CfgSmtReader {
 		try {
 			parsed = TermParseUtils.parseTerm(mScript, sb.toString());
 		} catch (final SMTLIBException | UnsupportedOperationException | ClassCastException e) {
+			if (isUnknownSymbol(e)) {
+				throw new CfgSmtException(Kind.UNSUPPORTED, loc,
+						"Not supported: " + e.getMessage() + " in the term " + quote(text), e);
+			}
 			throw new CfgSmtException(Kind.SYNTAX, loc,
 					"Cannot parse the term " + text + " as a term of sort " + sort + ": " + e.getMessage(), e);
 		}
@@ -467,11 +536,155 @@ public final class CfgSmtReader {
 			throw new CfgSmtException(Kind.SYNTAX, loc,
 					"The term " + text + " has sort " + term.getSort() + ", expected " + sort);
 		}
+		final String unsupported = unsupported(term);
+		if (unsupported != null) {
+			throw new CfgSmtException(Kind.UNSUPPORTED, loc,
+					"Not supported: " + unsupported + " in the term " + quote(text));
+		}
 		final Map<Term, Term> substitution = new HashMap<>();
 		for (int i = 0; i < vars.size(); i++) {
 			substitution.put(bound[i + 1], vars.get(i).programVar().getTermVariable());
 		}
-		return Substitution.apply(mMgdScript, substitution, term);
+		// Ultimate expects terms in its normal form, e.g. without (+ x 0) or distinct
+		final Term pairwise = new PairwiseDistinct(mScript).transform(term);
+		return new UnfTransformer(mScript).transform(Substitution.apply(mMgdScript, substitution, pairwise));
+	}
+
+	/** Writes {@code distinct} with more than two arguments as a conjunction of disequalities of two terms. */
+	private static final class PairwiseDistinct extends TermTransformer {
+		private final Script mScript;
+
+		private PairwiseDistinct(final Script script) {
+			mScript = script;
+		}
+
+		@Override
+		public void convertApplicationTerm(final ApplicationTerm appTerm, final Term[] newArgs) {
+			if (!"distinct".equals(appTerm.getFunction().getName()) || newArgs.length <= 2) {
+				super.convertApplicationTerm(appTerm, newArgs);
+				return;
+			}
+			final List<Term> conjuncts = new ArrayList<>();
+			for (int i = 0; i < newArgs.length; i++) {
+				for (int j = i + 1; j < newArgs.length; j++) {
+					conjuncts.add(mScript.term("distinct", newArgs[i], newArgs[j]));
+				}
+			}
+			setResult(mScript.term("and", conjuncts.toArray(Term[]::new)));
+		}
+	}
+
+	/** @return the first string literal in the SMT-LIB text {@code text}, or null if it has none */
+	private static String stringLiteral(final String text) {
+		int i = 0;
+		while (i < text.length()) {
+			final char c = text.charAt(i);
+			if (c == '|') {
+				final int end = text.indexOf('|', i + 1);
+				if (end < 0) {
+					return null;
+				}
+				i = end + 1;
+			} else if (c == ';') {
+				final int end = text.indexOf('\n', i);
+				if (end < 0) {
+					return null;
+				}
+				i = end + 1;
+			} else if (c == '"') {
+				int end = i + 1;
+				while (end < text.length() && (text.charAt(end) != '"'
+						|| end + 1 < text.length() && text.charAt(end + 1) == '"')) {
+					end += text.charAt(end) == '"' ? 2 : 1;
+				}
+				return text.substring(i, Math.min(end + 1, text.length()));
+			} else {
+				i++;
+			}
+		}
+		return null;
+	}
+
+	/** Whether the parser failed because it does not know a function symbol or sort. */
+	private static boolean isUnknownSymbol(final Exception e) {
+		final String message = String.valueOf(e.getMessage());
+		return message.contains("Undeclared function symbol") || message.contains("Unknown function symbol")
+				|| message.contains("Undeclared sort") || message.contains("not declared");
+	}
+
+	/**
+	 * @return a description of the first subterm of {@code term} that Ultimate does not support (a subterm or bound
+	 *         variable of a sort that is not supported, a constant that is no number or bit-vector, a lambda or match
+	 *         term), or null if there is none
+	 */
+	private static String unsupported(final Term term) {
+		final Deque<Term> todo = new ArrayDeque<>();
+		final Set<Term> seen = new HashSet<>();
+		todo.push(term);
+		while (!todo.isEmpty()) {
+			final Term t = todo.pop();
+			if (!seen.add(t)) {
+				continue;
+			}
+			final String sort = unsupported(t.getSort());
+			if (sort != null) {
+				return "the sort " + sort + " (of " + quote(t.toString()) + ")";
+			}
+			if (t instanceof ConstantTerm) {
+				final Object value = ((ConstantTerm) t).getValue();
+				if (!(value instanceof BigInteger) && !(value instanceof Rational)) {
+					return "the constant " + quote(t.toString());
+				}
+			} else if (t instanceof ApplicationTerm) {
+				for (final Term param : ((ApplicationTerm) t).getParameters()) {
+					todo.push(param);
+				}
+			} else if (t instanceof QuantifiedFormula) {
+				for (final TermVariable var : ((QuantifiedFormula) t).getVariables()) {
+					todo.push(var);
+				}
+				todo.push(((QuantifiedFormula) t).getSubformula());
+			} else if (t instanceof AnnotatedTerm) {
+				todo.push(((AnnotatedTerm) t).getSubterm());
+			} else if (!(t instanceof TermVariable)) {
+				return "the term " + quote(t.toString());
+			}
+		}
+		return null;
+	}
+
+	/** @return the sort or argument of {@code sort} that is not supported, or null if Ultimate supports the sort */
+	private static String unsupported(final Sort sort) {
+		final Sort real = sort.getRealSort();
+		if (!real.isInternal() || !SUPPORTED_SORTS.contains(real.getName())) {
+			return real.toString();
+		}
+		for (final Sort argument : real.getArguments()) {
+			final String unsupported = unsupported(argument);
+			if (unsupported != null) {
+				return unsupported;
+			}
+		}
+		return null;
+	}
+
+	/** Rejects a field of {@code object} that is not in {@code known}: it could change the meaning. */
+	private void knownFields(final JsonObject object, final Set<String> known, final String where)
+			throws CfgSmtException {
+		for (final String field : object.keySet()) {
+			if (!known.contains(field)) {
+				throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+						"The field " + field + " of " + where + " is not supported");
+			}
+		}
+	}
+
+	/** At most {@link #QUOTE_LENGTH} characters of a text, for messages. */
+	private static String quote(final Object text) {
+		final String string = text instanceof JsonElement && ((JsonElement) text).isJsonPrimitive()
+				? ((JsonElement) text).getAsString()
+				: String.valueOf(text);
+		return string.length() <= QUOTE_LENGTH ? string : string.substring(0, QUOTE_LENGTH) + "...";
 	}
 
 	/** A sort in SMT-LIB syntax, such as {@code Int}, {@code (_ BitVec 8)} or {@code (Array Int Bool)}. */
@@ -506,9 +719,17 @@ public final class CfgSmtReader {
 		final Sort sort;
 		try {
 			sort = parseSort(tokens, position);
-		} catch (final SMTLIBException | IndexOutOfBoundsException | IllegalArgumentException e) {
+		} catch (final SMTLIBException e) {
+			if (isUnknownSymbol(e)) {
+				// a sort that the script does not know, such as a datatype or an uninterpreted sort
+				throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+						"The sort " + text + " is not supported (graph " + graph + "): " + e.getMessage(), e);
+			}
 			throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
-					"Malformed or unknown sort " + text + " in graph " + graph + ": " + e.getMessage(), e);
+					"Malformed sort " + text + " in graph " + graph + ": " + e.getMessage(), e);
+		} catch (final IndexOutOfBoundsException | IllegalArgumentException e) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
+					"Malformed sort " + text + " in graph " + graph + ": " + e.getMessage(), e);
 		}
 		if (sort == null || position[0] != tokens.size()) {
 			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed sort " + text + " in graph " + graph);
