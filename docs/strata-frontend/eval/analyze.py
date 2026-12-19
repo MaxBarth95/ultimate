@@ -8,7 +8,9 @@ writes results.csv plus the columns `feature`, `class` and `note` (the CSV kept 
 Classes of a full-set program:
   agree                 both decide, same verdict (for UNSAFE: Automizer's failing check is one Strata fails)
   (a)-(e)               a disagreement, see evaluation.md; assigned by hand in OVERRIDES after reading the program
-  rejected: <feature>   the exporter rejects it (exit 4), so there is nothing to compare
+  rejected: <feature>   the exporter rejects it (exit 4), so there is nothing to compare. Since step 13 the plugin
+                        rejects instead (Automizer `rejected`); <feature> is then the first of the plugin's
+                        rejections in <work>/plugin_census.csv (plugin_census.py), if that file is there
   heap API              needs `--heap-api on`; the exporter has no heap API and rejects it (exit 4 since step 8,
                         before: Strata's type error, exit 1)
   not standalone        Strata itself rejects it (ill-typed on purpose, missing context, failing termination check)
@@ -88,10 +90,14 @@ def sv_cell(r):
     if v == 'unknown': return f'unknown ({u} of {int(p) + int(u)}){flags}'
     return v + flags
 
+PLUGIN = {}  # id -> features of the plugin's rejections (plugin_census.csv), since step 13
+
+
 def classify(r):
     if r['set'] != 'full':
         return '', ''
-    if r['id'] in OVERRIDES: return OVERRIDES[r['id']]
+    if r['id'] in OVERRIDES and not (r['exp_class'] == 'exported' and r['ult'] == 'rejected'):
+        return OVERRIDES[r['id']]
     ec = r['exp_class']
     if ec == 'unsupported' and feature(r['exp_msg']) == 'heap API':
         if r['strata_tc'] == 'accepted with --heap-api on': return 'heap API', 'Strata verifies it with --heap-api on'
@@ -102,6 +108,9 @@ def classify(r):
         return 'not standalone', 'Strata rejects it: ' + (r['sv_detail'] or r['strata_tc_msg'])[:90]
     if ec != 'exported': return '(c)', 'exporter ' + ec
     u, s = r['ult'], r['sv']
+    if u == 'rejected':
+        fs = PLUGIN.get(r['id'], '')
+        return 'rejected: ' + (fs.split(';')[0] if fs else 'by the plugin'), 'plugin: ' + fs.replace(';', ', ')
     if u == 'SAFE' and s == 'all pass': return 'agree', ''
     if u == 'UNSAFE' and s == 'some fail':
         cex = re.findall(r'CEX@\d+:([^;]*)', r['ult_detail'])
@@ -115,8 +124,13 @@ def classify(r):
 def main():
     work = sys.argv[1]
     rows = list(csv.DictReader(open(os.path.join(work, 'results.csv'))))
+    pc = os.path.join(work, 'plugin_census.csv')
+    if os.path.exists(pc):
+        PLUGIN.update({p['id']: p['features'] for p in csv.DictReader(open(pc))})
     for r in rows:
-        r['feature'] = feature(r['exp_msg']) if r['exp_class'] == 'unsupported' else ''
+        r['feature'] = feature(r['exp_msg']) if r['exp_class'] == 'unsupported' else \
+            PLUGIN.get(r['id'], '').split(';')[0] if r.get('ult') == 'rejected' or (
+                r['set'] != 'full' and PLUGIN.get(r['id'])) else ''
         r['class'], r['note'] = classify(r)
     if len(sys.argv) > 2:
         with open(sys.argv[2], 'w', newline='') as f:

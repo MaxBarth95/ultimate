@@ -1,4 +1,4 @@
-# Step 7: evaluation (rerun in step 8)
+# Step 7: evaluation (rerun in steps 8 and 14)
 
 All of Strata's Core programs were run through the exporter. The full-comparison set also went through Automizer
 (via the plugin) and through `strata verify`. Scripts and raw results are in [`eval/`](eval/); the generated
@@ -7,6 +7,70 @@ programs and logs are not kept.
 Step 8 changed the exporter (`rec` functions as ground facts, the stricter datatype rule, heap API as exit 4, string
 `loopInvariant`s on unreachable `cfg` blocks), and the evaluation was rerun with it. The numbers below are those of
 step 8. Where the comparison helps, the step-7 numbers are kept as "before step 8".
+
+Steps 10 to 13 moved every refusal that Strata does not share from the exporter to the plugin. Step 14 reran the
+evaluation with that state: see [Step 14](#step-14-rerun-after-the-exporter-exports-everything) below. Its result is
+that no Automizer verdict changed. The rest of this document keeps the numbers of step 8. `eval/results.csv` holds
+the step-14 state; the step-8 version is in the history of this file (commit `979b266cb2`).
+
+## Step 14: rerun after the exporter exports everything
+
+**What changed since step 8.** The exporter now exports every program that Strata accepts. What Ultimate does not
+support is rejected by the plugin (`StrataSupportChecker`), with an `UnsupportedSyntaxResult` at the Strata range,
+as the exporter's exit 4 was before. The heap API is elaborated by Strata, as `strata verify --heap-api on` does.
+
+**Run.** `eval/run.sh` with the step-14 exporter and plugin, reusing the step-8 `corpus.csv`, `standalone.csv` and
+`strata.csv` (Strata is pinned to the same commit, so its results cannot change). Then `eval/plugin_census.py` on
+all programs that Strata accepts (`census.md`, step 14), and `eval/analyze.py`, which now takes the feature of a
+rejected program from `plugin_census.csv`.
+
+**Exporter, on all 2865 programs.**
+
+| Outcome | Full set | Coverage set | Both | Step 8 |
+|---|---|---|---|---|
+| exported | 377 | 2232 | **2609** | 1660 |
+| refused as unsupported (exit 4) | 0 | 0 | **0** | 949 (906 + 43 heap API) |
+| Strata's own error (exit 1), as in `strata verify` | 33 | 223 | 256 | 256 |
+
+The 2609 exported programs are exactly the programs that Strata accepts. The 256 with exit 1 include 22 that pass
+`strata verify --type-check` but then fail one of Strata's passes (termination checks, a `cfg` `loopInvariant`), with
+the same error as in `strata verify` (`census.md`, step 14).
+
+**Plugin, on the 2609 exported programs:** 1663 accepted (64 %), 946 rejected. Against step 8's exporter, 4 more
+programs are accepted (top-level blocks, `as_bv8`) and 1 fewer (`e_dc85c8067c`, a lambda in a `rec` body that is
+never applied; `census.md`, step 14).
+
+**Automizer on the full set (410 programs), against step 8.**
+
+| Step 8 → step 14 | Programs |
+|---|---|
+| SAFE → SAFE | 145 |
+| UNSAFE → UNSAFE | 61 |
+| TIMEOUT → TIMEOUT | 5 |
+| ERROR → ERROR | 2 |
+| rejected → rejected (now by the plugin) | 163 |
+| parse or type error → the same | 28 |
+| rejected (heap API, exit 4) → Strata's heap error (exit 1) | 5 |
+| rejected (top-level block) → SAFE | 1 |
+
+- **No verdict changed.** For all 206 SAFE and UNSAFE programs, the checks that Automizer reports, with their Strata
+  lines, are identical to step 8 (field `ult_detail`). Their total run time was 1715 s, against 1899 s in step 8
+  (median 8.0 s both times).
+- **The 5 heap programs** (`CounterFixtures/AllocationChoice`, `AllocationReserve`, `QuantifiedFootprint`, `Refresh`,
+  `UnallocatedLocationEquality`) now get Strata's own `heapWellFormed` error, the same that
+  `strata verify --heap-api on` reports. They were "not standalone" in step 8 already.
+- **The new SAFE** is `e_f5015ee333`, a top-level block command without checks. `strata verify` passes it with 0
+  obligations, so the two tools agree.
+- **The other 30 heap programs** of the full set are now exported, and the plugin rejects them, mostly for
+  parametric datatypes, lambdas and datatype quantifiers that Strata's heap elaboration introduces.
+
+**Agreement:** 191 of 214 programs (89 %), against 190 of 213 in step 8. The 23 differences are the same programs as
+in step 8, in the same classes: (a) 6, (d) 7, (e) 10 (see "Disagreements"). The tools still never give opposite
+verdicts.
+
+**Coverage of the 2609 programs that Strata accepts:** the exporter 100 % (step 8: 64 %); the plugin, and so
+Automizer, 64 % (step 8: 64 %). Steps 10 to 14 did not aim at more coverage in Ultimate: they moved each decision to
+the tool that is responsible for it. Which constructs to support next in Ultimate is in `census.md`, step 14.
 
 ## Method
 

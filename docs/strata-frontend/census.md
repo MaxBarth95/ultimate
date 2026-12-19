@@ -1,4 +1,8 @@
-# Step 9: census of unsupported constructs
+# Steps 9 and 14: census of unsupported constructs
+
+Step 9 counted what the exporter refused. Since step 13 the exporter refuses nothing that Strata accepts, so step 14
+counts what the plugin rejects instead: see [Step 14](#step-14-what-the-plugin-rejects) at the end. The step-14 tables
+are the ones to use when choosing what Ultimate should support next.
 
 Every construct the exporter refuses, in every program of the step-8 corpus that it refuses, not only the first one.
 Since step 9, this is also the inventory of where the exporter breaks the design rule in `PLAN.md`, "Who supports
@@ -84,3 +88,100 @@ polymorphic function with generated lemmas (10), datatype quantifier + parametri
 - **These counts measure the exporter's refusals.** By the design rule they all move to the plugin, so after that
   refactoring they become the list of what Ultimate does not support yet. Each later support step should be chosen by
   the number of programs it unblocks in Automizer, not only in the exporter.
+
+## Step 14: what the plugin rejects
+
+Since step 13 every program that Strata accepts is exported, and the plugin's `StrataSupportChecker` is the only place
+that rejects. It reports every construct it rejects, not only the first, each as its own `UnsupportedSyntaxResult`
+at a Strata range. This census counts them.
+
+### Method
+
+- **Programs:** the 2631 programs of the corpus that `strata verify --type-check` accepts (with `--heap-api on` where
+  needed). 22 of them fail one of Strata's passes after the type check (termination checks, a `cfg`
+  `loopInvariant`), as they do in `strata verify`; the exporter reports these as exit 1 and Ultimate as a
+  `TypeErrorResult`. The remaining 2609 are all exported.
+- **Run:** Ultimate with a toolchain that only prints Boogie, so that `StrataCoreSource` runs the exporter and the
+  checker, and no verifier runs. Each `UnsupportedSyntaxResult` message is classified by
+  `eval/plugin_census.py`, `FEATURES`; every message matched a feature.
+- **Rerun:** `eval/plugin_census.py <strataToBoogie> <UAutomizer-linux> <step-8 work dir> <out dir> [jobs]` (about
+  67 min with 7 processes); `eval/plugin_census.py --analyze <out dir>` prints the tables again from
+  `plugin_census.csv`, which is committed as `eval/plugin_census.csv`.
+
+### Results
+
+| Outcome | Programs |
+|---|---|
+| accepted by the plugin: Ultimate verifies them | **1663 of 2609 (64 %)** |
+| rejected by the plugin | 946 |
+| Strata pass error (exit 1, as in `strata verify`) | 22 |
+
+Against the exporter of step 8, 1659 programs are accepted by both, 945 rejected by both, and 5 differ:
+- **4 newly accepted:** three programs with top-level block commands (`e_f5015ee333`, `e_1dc94fd3d1`,
+  `e_eed5d239f9`) and one with `as_bv8` (`e_271689ec3a`), all supported since step 11.
+- **1 newly rejected:** `e_dc85c8067c` (`TerminationCheckTests.lean`, `constLambdaEraseRecCall`). Its `rec` function
+  `bad` is never applied. Step 8 declared it as an uninterpreted function and dropped its body. Since step 10 the
+  exporter writes the body as a `{:strata_rec_def}` axiom, and the body contains a lambda. The plugin drops the axiom
+  but still rejects the lifted lambda, because it rejects every `{:strata_lambda}` declaration, used or not. This is
+  stricter than needed, and allowed by the design rule; dropping declarations that only dropped axioms use would
+  accept it again.
+
+642 of the 946 rejected programs are blocked by one feature, 191 by two, 62 by three, 51 by four to six.
+
+| Feature | Programs that use it | Blocked only by it | of them in the full set |
+|---|---|---|---|
+| lambdas, function-typed values | 258 | 146 | 10 |
+| strings | 221 | 108 | 13 |
+| parametric types and datatypes | 173 | 46 | 10 |
+| sequences | 133 | 87 | 21 |
+| `cover` | 128 | 90 | 17 |
+| datatype quantifier that needs a witness | 106 | 8 | 3 |
+| polymorphic procedure | 71 | 43 | 0 |
+| `rec` function applied to arguments that are not ground | 70 | 43 | 2 |
+| regular expressions | 51 | 1 | 0 |
+| axiom or `distinct` after the first procedure | 48 | 25 | 4 |
+| polymorphic function | 37 | 0 | 0 |
+| polymorphic lemma | 35 | 15 | 1 |
+| quantifier over a type variable | 33 | 0 | 0 |
+| sets | 29 | 24 | 22 |
+| map operation other than `select`, `update`, `const` | 20 | 1 | 1 |
+| `rec` function: value at ground arguments not computed | 19 | 3 | 1 |
+| `rec` function without parameters, body or verification | 2 | 2 | 0 |
+| other operator or literal of Strata's (`bv` applied to a type, in one of Strata's type tests) | 1 | 0 | 0 |
+
+Greedy order: each round supports the feature that unblocks the most programs, given the earlier rounds.
+
+| Round | Feature | Programs unblocked | Cumulative |
+|---|---|---|---|
+| 1 | lambdas, function-typed values | 146 | 146 |
+| 2 | strings | 119 | 265 |
+| 3 | sequences | 110 | 375 |
+| 4 | `cover` | 115 | 490 |
+| 5 | parametric types and datatypes | 58 | 548 |
+| 6 | datatype quantifier that needs a witness | 58 | 606 |
+| 7 | polymorphic procedure | 57 | 663 |
+| 8 | `rec` function applied to arguments that are not ground | 55 | 718 |
+| 9 | regular expressions | 51 | 769 |
+| 10 | axiom or `distinct` after the first procedure | 44 | 813 |
+| 11 | sets | 29 | 842 |
+| 12 | polymorphic lemma | 21 | 863 |
+
+The most common pairs: regular expressions + strings (45), sequences + strings (18), `cover` + strings (16),
+lambdas + strings (11), polymorphic function + polymorphic procedure (11), datatype quantifier + parametric types (9),
+lambdas + `rec` value not computed (8).
+
+### What changed against step 9, and what it means
+
+- **The heap API is no longer a feature of its own.** Since step 13 Strata elaborates the 43 heap-API programs into
+  ordinary datatypes, functions and lambdas, and the plugin rejects those. Most of them use parametric datatypes,
+  lambdas and datatype quantifiers, which is why these three counts grew (lambdas 206 → 258, parametric types 130 →
+  173, datatype quantifiers 49 → 106).
+- **Strings and regular expressions are counted apart.** Regular expressions almost never block alone (1 program);
+  45 programs need exactly both.
+- **Lambdas are now first.** Supporting function-typed values in Ultimate (for example through SMT-LIB arrays or
+  defunctionalization of the lifted `$lambdaK` functions, which the exporter already writes) would unblock 146
+  programs on its own.
+- **Strings, sequences and `cover` follow** with 110 to 119 each in the greedy order. `cover` needs no new theory
+  but a different kind of result: a reachability question per `cover`, not a safety check (not tried).
+- **The polymorphism group together** (parametric types, polymorphic procedures, lemmas and functions, quantifiers
+  over type variables) is still large but rarely alone.

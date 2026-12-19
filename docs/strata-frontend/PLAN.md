@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-13 done; step 14 planned** to bring the exporter in line with the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
+Status: **steps 0-14 done.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 ## Context
 
@@ -510,17 +510,36 @@ without a defining axiom, and document the limitations and the design choices be
 - **Tests:** `RejectLambda`, `RejectHeapApi` became `PluginLambda`, `PluginHeapApi`; new `PluginLambdas`,
   `HeapWellFormed`. Golden 71 of 71. Regression: `unsupported_lambda`, `unsupported_heap_api`; REGRESSIONCHECK.
 
-### Steps 10-14: the exporter exports everything Strata supports (overview; step 14 planned)
+### Step 14: evaluation (done)
+- **Exporter:** on all 2865 corpus programs it exports the 2609 that Strata accepts and refuses none (no exit 4). The
+  other 256 are exit 1 with Strata's own error, as in `strata verify`; 22 of them pass the type check and fail one of
+  Strata's passes.
+- **Plugin census** (`eval/plugin_census.py`, `census.md` step 14): the plugin accepts 1663 programs (64 %) and
+  rejects 946, with no `ExceptionOrErrorResult`. Against step 8: 4 more accepted (top-level blocks, `as_bv8`), 1 fewer
+  (`e_dc85c8067c`: the plugin rejects a lifted lambda that only a dropped `rec` definition uses; stricter than
+  needed, which the rule allows).
+- **Automizer, full set:** every SAFE, UNSAFE, TIMEOUT and ERROR of step 8 is unchanged, and the 206 decided programs
+  report the same checks at the same Strata lines. 5 heap programs now get Strata's `heapWellFormed` error (exit 1)
+  instead of the heap-API refusal, as `strata verify --heap-api on` does; 1 top-level block without checks is now
+  SAFE (Strata: all pass, 0 obligations). Agreement 191 of 214; no opposite verdicts.
+- **Next for Ultimate**, by the census's greedy order: lambdas and function-typed values (146 programs alone),
+  strings (119 more), sequences (110), `cover` (115), then polymorphism.
+- **Scripts:** `eval/analyze.py` takes the feature of a rejected program from `plugin_census.csv`; `eval/results.csv`
+  is the step-14 state.
+- **Docs:** `evaluation.md` "Step 14", `census.md` step 14, `LIMITATIONS.md` (state after step 14: §1, §3.1 now
+  the plugin's rejections, §6, §7), exporter README exit codes.
+
+### Steps 10-14: the exporter exports everything Strata supports (overview)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,
 and the plugin rejects it with the message and Strata range the exporter used before.
 
 | Step | Constructs | How the exporter writes them |
 |---|---|---|
-| 10 | Mechanism. The guards that only exist for Ultimate's sake: axiom or `distinct` after the first procedure, datatype quantifiers that need a witness, `rec` applications that are not ground or whose value is not computed | The plugin gets a support checker over the Boogie AST. The exporter writes scoped axioms with their scope marked, and the faithful `rec` and datatype definitions as marked axioms next to the facts. The witness and ground rules move into the checker |
+| 10 (done) | Mechanism. The guards that only exist for Ultimate's sake: axiom or `distinct` after the first procedure, datatype quantifiers that need a witness, `rec` applications that are not ground or whose value is not computed | The plugin gets a support checker over the Boogie AST. The exporter writes scoped axioms with their scope marked, and the faithful `rec` and datatype definitions as marked axioms next to the facts. The witness and ground rules move into the checker |
 | 11 (done) | What Boogie can express: polymorphic procedures, lemmas and functions, parametric types and datatypes, `cover`, top-level blocks, the remaining bit-vector conversions | Boogie type parameters, `assume {:strata_cover "l", b} true`, `{:strata_block}` |
 | 12 (done) | Strings, regular expressions, sequences, sets, other map operations | Marked uninterpreted declarations that name Strata's types, operators and literals (see step 12) |
 | 13 (done) | Lambdas and function-typed values; the heap API | Lambdas lifted to functions with a defining axiom, marked. The heap API elaborated by Strata, as with `--heap-api on` |
-| 14 | Evaluation | The census finds no exporter refusal except where Strata fails. Automizer's results on the corpus are the same as in step 8. Documents updated |
+| 14 (done) | Evaluation | The census finds no exporter refusal except where Strata fails. Automizer's results on the corpus are the same as in step 8. Documents updated |
 
 After step 14, the order of `census.md` decides which constructs Ultimate should support first, now in the plugin.
 

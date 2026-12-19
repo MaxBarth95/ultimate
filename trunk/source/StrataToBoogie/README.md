@@ -119,7 +119,7 @@ Diagnostics go to stdout, one JSON object per line:
 | 1 | parse error (`syntax`) or type error (`type`) |
 | 2 | wrong command line |
 | 3 | internal error |
-| 4 | construct outside the supported subset (`unsupported`), with its range. By the design rule in `docs/strata-frontend/PLAN.md`, "Who supports what", exit 4 is to be only for constructs that Strata cannot verify either; steps 10 to 14 move the other rejections into the plugin. `--all-unsupported <in.core.st>` lists every refused construct of a program instead of the first and writes nothing (`docs/strata-frontend/census.md`). This includes a program written for Strata's heap API: Strata's type checker rejects it without `--heap-api on` and names the hosted heap vocabulary (`Heap`, `Ref`, `Field`, ...) it uses; the exporter reports that as `unsupported: the heap API (...)`, with Strata's type error in the message |
+| 4 | construct outside the supported subset (`unsupported`), with its range. By the design rule in `docs/strata-frontend/PLAN.md`, "Who supports what", exit 4 is only for constructs that Strata cannot verify either: since step 13 that is a `spec separation(h)` contract, and defensive cases not expected after Strata's type check. On the corpus no program gets exit 4 (step 14). What Ultimate does not support is rejected by the plugin. `--all-unsupported <in.core.st>` lists every refused construct of a program instead of the first and writes nothing (`docs/strata-frontend/census.md`). Heap-API programs are exported since step 13 (see "The heap API" below) |
 
 ### Debugging
 
@@ -397,7 +397,7 @@ solver needs a witness, `Cons(x, Nil)`, but the facts say nothing about terms th
 Automizer would report a counterexample that no real list has (`strata verify` says unknown). In the same way, after
 `assume forall k : List :: List..isCons(k) ==> List..head!(k) != x`, which no real list satisfies but only the
 unmentioned `Cons(x, Nil)` refutes, the code stays reachable for Automizer, and `assert false` gets a false
-counterexample (this was regression `dt_assume_vacuous` of step 6, now `RejectDatatypeAssumeVacuous`).
+counterexample (this was regression `dt_assume_vacuous` of step 6, now `PluginDatatypeAssumeVacuous`).
 
 A quantifier whose bound variable's type mentions a datatype is therefore rejected
 - where it has *existential force* in a formula that is **proved**: an `exists` in positive or a `forall` in negative
@@ -427,7 +427,7 @@ is false in some real execution, that execution violates it, so the program is U
 `forall k :: !F(k)`, which is the claim of `assert forall k :: !F(k)`, a positive `forall` that is accepted. The check
 runs on the Strata program after its passes (so it also sees the checks `precondElim` adds), not on the facts the
 exporter adds, and not on the hypotheses about rank functions that step 8 drops from termination lemmas. The rule is
-syntactic: an `exists` is rejected even when the program mentions a witness (`RejectDatatypeExistsMentioned`).
+syntactic: an `exists` is rejected even when the program mentions a witness (`PluginDatatypeExistsMentioned`).
 
 ### Step 8: `rec` functions
 
@@ -484,11 +484,11 @@ nested application gets its own axiom (`fib(4) == 3`, `sum(fib(4)) == 6`).
   `requires`), no axiom is written: Strata's value there is the uninterpreted `f$unguarded(c)`, and an
   uninterpreted `f(c)` is the same (`RecRequires`).
 - **Rejected (exit 4)** when the evaluator does not reach a value: more than 1,000,000 steps or 20,000 nested calls
-  (`RejectRecFuel`), or it stops at an uninterpreted function or at a call whose precondition fails
-  (`RejectRecStuck`).
+  (`PluginRecFuel`), or it stops at an uninterpreted function or at a call whose precondition fails
+  (`PluginRecStuck`).
 
 **Any other application is rejected** (exit 4): to arguments with variables, also inside a function body, a
-quantifier, a contract or an axiom (`RejectRecSymbolic`, `RejectRecSymbolicFunction`). The uninterpreted `f` can
+quantifier, a contract or an axiom (`PluginRecSymbolic`, `PluginRecSymbolicFunction`). The uninterpreted `f` can
 take values the real one never takes: `assert sum(n) >= 0` would get a counterexample, and `assume sum(n) == -1`
 would not cut off the code after it. A trigger group that mentions a `rec` function is dropped (triggers do not
 change the meaning). Also rejected: `rec` functions marked unverified (Strata checks no termination, so the
@@ -585,8 +585,8 @@ non-zero on any difference.
 
 Since step 10, a `Plugin*` test is a program that the exporter writes, with its markers, and that the plugin
 rejects (`StrataSupportChecker`); its regression twin `trunk/examples/programs/regression/strata/unsupported_*.core.st`
-checks the rejection. A `Reject*` test is a refusal of the exporter itself, which steps 11 to 13 remove where Strata
-supports the construct.
+checks the rejection. Since step 13, every remaining `Reject*` test is a program that Strata itself refuses (a parse
+or type error, or an error of Strata's passes), which the exporter reports with exit 1.
 
 | Input | Expected exporter result | Automizer (`AutomizerBpl.xml`) | `strata verify` |
 |---|---|---|---|
