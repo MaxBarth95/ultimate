@@ -36,7 +36,7 @@ import java.util.Set;
  * multiplication is compared in twice the width, built with {@code concat}.
  *
  * The conversions between bit-vectors and integers of SMT-LIB 2.7 are written with the symbols that the parser knows,
- * which {@link BvIntConversions} then eliminates: {@code (ubv_to_int x)} as {@code (bv2nat x)},
+ * which the solver bridge sends to each solver in that solver's spelling: {@code (ubv_to_int x)} as {@code (bv2nat x)},
  * {@code ((_ int_to_bv n) i)} and the older {@code ((_ int2bv n) i)} as {@code ((_ nat2bv n) i)}, and
  * {@code (sbv_to_int x)} as {@code (- (* 2 (bv2nat x)) (bv2nat ((_ sign_extend 1) x)))}: the sign-extended x is
  * {@code 2^n} larger as an unsigned number than x if the sign bit is set, and equal otherwise.
@@ -47,6 +47,8 @@ public final class Smt27Rewriter {
 			Set.of("bvnego", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo", "bvusubo", "bvssubo", "bvsdivo");
 	private static final String UBV_TO_INT = "ubv_to_int";
 	private static final String SBV_TO_INT = "sbv_to_int";
+	private static final String BV2NAT = "bv2nat";
+	private static final String NAT2BV = "nat2bv";
 	/** The indexed symbols for integer to bit-vector, written as {@code nat2bv}. */
 	private static final Set<String> INT_TO_BV = Set.of("int_to_bv", "int2bv");
 
@@ -86,14 +88,14 @@ public final class Smt27Rewriter {
 			list.add(rewrite(child));
 		}
 		if (list.size() == 3 && "_".equals(list.get(0)) && INT_TO_BV.contains(list.get(1))) {
-			return List.of("_", BvIntConversions.NAT2BV, list.get(2));
+			return List.of("_", NAT2BV, list.get(2));
 		}
 		if (list.size() == 2 && UBV_TO_INT.equals(list.get(0))) {
-			return List.of(BvIntConversions.BV2NAT, list.get(1));
+			return List.of(BV2NAT, list.get(1));
 		}
 		if (list.size() == 2 && SBV_TO_INT.equals(list.get(0))) {
 			final String x = text(list.get(1));
-			return "(- (* 2 (" + BvIntConversions.BV2NAT + " " + x + ")) (" + BvIntConversions.BV2NAT
+			return "(- (* 2 (" + BV2NAT + " " + x + ")) (" + BV2NAT
 					+ " ((_ sign_extend 1) " + x + ")))";
 		}
 		if (list.isEmpty() || !(list.get(0) instanceof String) || !PREDICATES.contains(list.get(0))) {

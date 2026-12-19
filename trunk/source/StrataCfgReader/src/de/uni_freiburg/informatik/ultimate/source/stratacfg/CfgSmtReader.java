@@ -94,8 +94,8 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  * edge with {@code abstraction} gets an {@link Overapprox}, so that a counterexample through it is reported as
  * "unable to prove" instead of as a violation.
  *
- * The bit-vector overflow predicates of SMT-LIB 2.7 are replaced by equivalent formulas ({@link Smt27Rewriter}), and
- * so are the conversions between bit-vectors and integers ({@link BvIntConversions}).
+ * The bit-vector overflow predicates of SMT-LIB 2.7 are replaced by equivalent formulas, and the conversions between
+ * bit-vectors and integers are renamed to {@code bv2nat} and {@code nat2bv} ({@link Smt27Rewriter}).
  *
  * Not supported yet: non-empty {@code declarations} and {@code axioms}.
  */
@@ -462,7 +462,7 @@ public final class CfgSmtReader {
 				|| ((ApplicationTerm) equality).getParameters().length != 2) {
 			throw new CfgSmtException(Kind.SYNTAX, loc, "Cannot parse the term " + text);
 		}
-		final Term term = BvIntConversions.eliminate(mScript, ((ApplicationTerm) equality).getParameters()[1]);
+		final Term term = ((ApplicationTerm) equality).getParameters()[1];
 		if (!term.getSort().equals(sort)) {
 			throw new CfgSmtException(Kind.SYNTAX, loc,
 					"The term " + text + " has sort " + term.getSort() + ", expected " + sort);
