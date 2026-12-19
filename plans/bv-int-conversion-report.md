@@ -16,14 +16,16 @@ Branch `strata-cfg-reader`, 2026-12-19. Measured on commit `4cf5b1320f`.
 ## Measurements
 
 Settings: `strata-Reach-Automizer_Default.epf` (strategy WOLF: MathSAT first for trace checks; Z3 with a 12 s timeout
-for Hoare triple checks), `AutomizerStrata.xml`, `java -ea`, 300 s limit per run.
+for Hoare triple checks), `AutomizerStrata.xml`, `java -ea`, 300 s limit per run (90 s for the workaround runs). Times
+are Ultimate's own `OverallTime`, without Java start-up.
 
 | Graph | Bit-by-bit workaround | Solver-dialect fix |
 |---|---|---|
 | The 20 graphs of step 5 (examples, broken variants, hand-written; no conversions) | – | same verdicts on all 20; times unchanged without `-ea` |
-| Probe, ProbeInt2bv, ProbeNat (8 bit, 13 checks each) | 3–5 s; ProbeInt2bv and ProbeNat failed (`int2bv` unknown, `bv2nat` unknown to MathSAT) | 7–10 s, all correct |
-| Conv8 (the 13 8-bit checks below) | 9 s | **176 s**, same verdicts |
-| `w32` alone | timeout | **proved in 5 s** |
+| Probe (8 bit, 13 checks) | 5.1 s | 2.9 s, same verdicts |
+| ProbeInt2bv, ProbeNat (Probe with `int2bv`, `bv2nat`) | failed: `int2bv` unknown to the parser, `bv2nat` unknown to MathSAT | 3.7 s and 6.3 s, all correct |
+| Conv8 (the 13 8-bit checks below) | 9.1 s | **176.3 s**, same verdicts |
+| `w32` alone | timeout | **proved in 0.5 s** |
 | `w32s`, `w32bad`, `w64` alone | timeout | timeout |
 | Conv (all 17 checks below) | timeout | timeout |
 
