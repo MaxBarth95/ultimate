@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-14 done.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
+Status: **steps 0-14 done; step 15 (function-typed values and lambdas) designed, see `LAMBDAS.md`.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 ## Context
 
@@ -528,6 +528,19 @@ without a defining axiom, and document the limitations and the design choices be
   is the step-14 state.
 - **Docs:** `evaluation.md` "Step 14", `census.md` step 14, `LIMITATIONS.md` (state after step 14: §1, §3.1 now
   the plugin's rejections, §6, §7), exporter README exit codes.
+
+### Step 15: function-typed values and lambdas in Ultimate (designed)
+First in `census.md`'s greedy order (258 programs, 146 blocked by them alone). Only the plugin changes. Design,
+expressiveness against Strata and the soundness argument: `LAMBDAS.md`; the plan: `plans/strata-lambdas.md`.
+- **Plugin:** `StrataSupportChecker` stops rejecting lambdas, `$apply` and `arrow`, and rejects instead each
+  quantifier over a function type (Strata reports such models as unknown), except the bound variables of the lambda
+  definitions. A new `StrataLambdaEncoder` turns `arrow A B` into `[A]B` and `$apply(f, a)` into `f[a]` (Strata's own
+  SMT encoding), beta-reduces applications whose head is a lambda term, drops unused definitions, and gives the
+  remaining ones Strata's trigger.
+- **Tests:** a regression file per construct of the `LAMBDAS.md` §4 table (probes in `lambda-probes/`), not
+  copied from the corpus; golden exporter tests unchanged.
+- **Evaluation:** plugin census, Automizer against `strata verify` on every newly accepted program (no opposite
+  verdicts), full-set rerun unchanged for programs without function types.
 
 ### Steps 10-14: the exporter exports everything Strata supports (overview)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,
