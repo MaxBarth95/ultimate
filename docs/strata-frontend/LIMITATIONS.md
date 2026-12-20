@@ -30,7 +30,7 @@ The two parts of the frontend:
 | | Automizer, through this frontend | `strata verify` |
 |---|---|---|
 | Unit | the whole program. Every procedure with a body is an entry point, with its `requires` assumed (library mode) | each obligation, inside each procedure on its own |
-| Answers | **SAFE**: every check holds in every execution. **UNSAFE**: a feasible trace to the *first* violated check; the other checks are `NotAnalyzedResult`. Otherwise TIMEOUT, UNKNOWN or ERROR | per obligation: pass ✅, fail ❌, unknown ❓ |
+| Answers | **SAFE**: every check holds in every execution. **UNSAFE**: with `AutomizerBpl.epf`, a feasible trace to the *first* violated check, the other checks are `NotAnalyzedResult`; with `AutomizerBpl-Strata.epf`, a feasible trace to each violated check, and every other check holds or is unknown. Otherwise TIMEOUT, UNKNOWN or ERROR | per obligation: pass ✅, fail ❌, unknown ❓ |
 | Rejected input | `UnsupportedSyntaxResult` from the plugin, for what Ultimate does not support; or Strata's own syntax, type or pass error (exporter exit 1). This is not a verdict | parse, type or pass error |
 
 The evaluation summarises Strata per program as `all pass`, `some fail` (at least one ❌), `unknown` or `error`
@@ -111,7 +111,7 @@ Nothing here is a machine-checked proof. Each claim is tested, argued in writing
 | Loops | iterated. Invariants are checked at each iteration, not used to cut the loop | cut at the invariants | UNSAFE (a real trace) where Strata says unknown | `s31a_uninit_in_loop`, `dt_list_wrong`; eval (a) `Loops.lean#1,#6,#7`, `EqualitySimplification.lean#54` |
 | `decreases` of a loop | `assert` at the start and at the end of the body | checked at the cut | the same as Loops | `results_measure` |
 | Body contradicts its own `free ensures` | the path ends inside the body, so code after the call is unreachable | uses the contract | SAFE where Strata says unknown | eval (a) `FreeRequireEnsure.lean#1`, `CounterexampleWorkBudgetTest.lean#29` |
-| Assertions | assumed after they are checked (Ultimate's default); the run stops at the first violation | each obligation separately | only the first violation is reported | study §5.5; eval "Method" |
+| Assertions | assumed after they are checked (Boogie's `assert`). `AutomizerBpl.epf` stops at the first violation; `AutomizerBpl-Strata.epf` (`Stop after first violation was found = false`) reports every violation | each obligation separately, without assuming the earlier ones | with `AutomizerBpl.epf` only the first violation is reported. With `AutomizerBpl-Strata.epf`, a check that fails only after an earlier violated check holds in Automizer and fails in Strata (9 checks in 3 of 61 UNSAFE programs) | study §5.5; eval "All violations" |
 | Lemmas | proved as `procedure lemma$L`, never assumed | proved, not assumed later | same verdict | `s_lemma`, `s_lemma_valid` (study S6) |
 | Axiom scope | global in Boogie | only declarations after the axiom | handled by rejection (§3) | `PluginAxiomAfterProc` (study S1) |
 | Maps | extensional | extensional only with `--use-array-theory` | SAFE where Strata says unknown | `s37a_map_ext`; eval (a) `Map.lean#2` |
@@ -351,7 +351,7 @@ would avoid the timeouts of §5.2 but are sound only under strong conditions (`L
 | Values of datatype variables are not shown | exporter README "Completeness" |
 | When Ultimate merges two checks, the custom message is lost | `PLAN.md` step 5 (not re-verified) |
 | A type error's CLI line says "no result", as for Boogie type errors | plugin README "Errors" |
-| Only the first violation is reported (§2) | eval "Method" |
+| With `AutomizerBpl.epf`, only the first violation is reported. `AutomizerBpl-Strata.epf` reports all of them: on the 61 UNSAFE programs, 87 counterexamples instead of 61, no check left unanalysed, no verdict lost, 14 % more run time (§2) | eval "All violations" |
 
 ### 5.2 Performance and solver
 

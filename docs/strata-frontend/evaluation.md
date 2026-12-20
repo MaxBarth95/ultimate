@@ -13,6 +13,9 @@ evaluation with that state: see [Step 14](#step-14-rerun-after-the-exporter-expo
 that no Automizer verdict changed. The rest of this document keeps the numbers of step 8. `eval/results.csv` holds
 the step-14 state; the step-8 version is in the history of this file (commit `979b266cb2`).
 
+With `AutomizerBpl.epf`, Automizer stops at the first violation. The UNSAFE programs were rerun with
+`AutomizerBpl-Strata.epf`, which reports every violation: see [All violations](#all-violations-automizerbpl-strataepf).
+
 ## Step 14: rerun after the exporter exports everything
 
 **What changed since step 8.** The exporter now exports every program that Strata accepts. What Ultimate does not
@@ -72,6 +75,75 @@ verdicts.
 Automizer, 64 % (step 8: 64 %). Steps 10 to 14 did not aim at more coverage in Ultimate: they moved each decision to
 the tool that is responsible for it. Which constructs to support next in Ultimate is in `census.md`, step 14.
 
+## All violations: `AutomizerBpl-Strata.epf`
+
+**Question.** With `AutomizerBpl.epf`, Automizer stops at the first violation and reports the other checks as
+`NotAnalyzedResult`. That is the TraceAbstraction default `Stop after first violation was found = true`, not a
+property of the frontend. Does Automizer analyse every check of a Strata program when the option is off?
+
+**Settings.** `AutomizerBpl-Strata.epf` in `trunk/examples/programs/regression/strata` is `AutomizerBpl.epf` plus
+`Stop after first violation was found = false`. Its name starts with `AutomizerBpl`, so `StrataRegressionTestSuite`
+runs every regression program with it as well.
+
+**Run.** The 61 programs that are UNSAFE in step 14, all in the full set. `run.py --only <ids>` into two work
+directories, once with `--settings AutomizerBpl.epf` and once with `--settings AutomizerBpl-Strata.epf`. Same build
+(this branch after step 15, with the uncommitted lambda changes of the plugin), 60 s, 4 runs at a time, on mains power,
+with 3 other Ultimate runs on the machine. `eval/all_violations.py` compares the logs; per program in
+`eval/all_violations.csv`.
+
+**Result.**
+
+| | `AutomizerBpl.epf` | `AutomizerBpl-Strata.epf` |
+|---|---|---|
+| UNSAFE | 61 | 61 |
+| `CounterExampleResult` | 61 | 87 |
+| `NotAnalyzedResult` | 137 | 0 |
+| timeouts or unknown at a check | 0 | 0 |
+| run time: total / median / max | 620 s / 9.5 s / 27.2 s | 705 s / 10.3 s / 43.6 s |
+
+- **Every check is analysed and no verdict is lost.** 19 programs get more than one counterexample, each at its
+  Strata line with its Strata label. Each check that is not violated gets a `PositiveResult`.
+- **With Java assertions (`-ea`), as in `StrataRegressionTestSuite`,** every UNSAFE program with more than one
+  error location crashed with `AutomizerBpl-Strata.epf`: an `AssertionError` "post condition false not entailed by
+  condition ..." in `FloydHoareValidityCheck.checkSafe`. Also on plain Boogie (two assertions and a postcondition
+  that are violated), so the cause is in Ultimate. After the CEGAR loop, `TraceAbstractionStarter` asserts that the
+  Floyd-Hoare annotation of a result is inductive *and* false at every error location. With the option off, a
+  result can carry an annotation together with error locations that were reached, and there it cannot be false.
+  Fix: the safety part is checked only when no error location of the result is UNSAFE; inductivity is always
+  checked. The check runs only with `-ea`, so verdicts and the runs above (without `-ea`) are unaffected.
+- **Run time** grows by 14 % in total. Most of it is in two loop programs with a failing `decreases`
+  (`Loops.lean#5`: 9.5 s → 38.8 s; `Loops.lean#6`: 27.2 s → 43.6 s), where the loop is analysed further after the
+  first violation.
+
+**Against `strata verify`, per check.** A check matches an obligation by label, and by line when a label occurs more
+than once. Two renamings are undone: Strata calls a precondition `$__callElimAssert_<label>_<n>`, and it reports both
+`decreases` checks of a loop as one obligation `insertLoopInvAssert_measure_loop_<n>`.
+
+| Automizer | `strata verify` | Checks |
+|---|---|---|
+| violated | ❌ fail | 70 |
+| violated | ❓ unknown | 17 |
+| violated | ✅ pass | **0** |
+| holds | ❌ fail | 9 |
+
+- In 43 of the 61 programs, the violated checks are exactly the obligations that Strata fails.
+- **Violated where Strata says unknown (17 checks, 15 programs).** Automizer has a feasible trace where Strata cannot
+  decide: 7 termination lemmas `*_terminates_0` of `rec` functions; 4 claims about uninterpreted functions under
+  quantified axioms (`Cvc5FullSaturateQuant.lean#3`, `TypeAscription.lean#8` and `#9`, `Lemmas.lean#1`); 6 checks in
+  loops (`decreases`, preconditions in a measure or invariant at the end of the body, an assertion in a loop body).
+  This is the class "Automizer stronger" of §5.4 of `LIMITATIONS.md`, now visible per check.
+- **Holds where Strata fails (9 checks, 3 programs).** Automizer assumes a check after it checked it (Boogie's
+  `assert`), so a later check holds on every trace on which the earlier ones hold. Strata checks each obligation
+  without the earlier ones.
+  - `FailingAssertion.lean#2`: `assert x == 1; assert x == 2; assert x != 7`. The third holds after the first two.
+  - `EqualitySimplification.lean#39` (5): in `Holds`, `assert [andTrue]: p && q` fails, and with `p` assumed
+    `andTrueLeft`, `impliesTrueLeft` and `orFalseLeft` hold. In `Fails`, `assume !q; assert [andFalse]: p && q` fails,
+    and the trace ends there, so `orFalse` and `unrelated` hold.
+  - `Examples/SafeBvOps` (3): the precondition of `bv32.safeNeg(x)` excludes the minimal `x`, so the overflow checks
+    of `safeSDiv` and `safeSMod` hold; the precondition `y != 0` of `safeSDiv` makes that of `safeSMod` hold.
+- So with `AutomizerBpl-Strata.epf` the violated checks are the checks that fail on a trace on which all earlier
+  checks hold. Each of them is a check that Strata does not pass.
+
 ## Method
 
 **Versions.**
@@ -86,7 +158,8 @@ the tool that is responsible for it. Which constructs to support next in Ultimat
 - `AutomizerBpl.xml` and `AutomizerBpl.epf` from `trunk/examples/programs/regression/strata`.
 - Toolchain timeout 60 s (`--core.toolchain.timeout.in.seconds 60`); the process is killed at 90 s.
 - 4 runs at a time, each with its own `-data` directory and config copy. With these settings Automizer stops at the
-  first violation and reports the other checks as `NotAnalyzedResult`.
+  first violation and reports the other checks as `NotAnalyzedResult`. `AutomizerBpl-Strata.epf` reports every
+  violation ([All violations](#all-violations-automizerbpl-strataepf)); `run.py --settings` selects the file.
 - `TIMEOUT` and `ERROR` programs were rerun with `AutomizerBpl-FPandBP.epf`. Those results are in the notes; the
   verdict columns use the default settings.
 
@@ -135,7 +208,8 @@ the tool that is responsible for it. Which constructs to support next in Ultimat
 - **Obligation level.** Per program, a verdict pair was recorded, and for each obligation where the outputs allow:
   - a SAFE program proves all its checks;
   - for an UNSAFE program, the failing check was compared with the obligations that Strata fails;
-  - Automizer does not analyse the checks after the first violation.
+  - Automizer does not analyse the checks after the first violation. The comparison of every check is in
+    [All violations](#all-violations-automizerbpl-strataepf).
 
 **Reproduce.**
 
@@ -147,6 +221,10 @@ python3 docs/strata-frontend/eval/rec_axiom.py --old-exporter … --work <work> 
 python3 docs/strata-frontend/eval/rec_ground.py --automizer … --strata … --exporter … --regdir … --work <work>
                                                                              # step 8: rec programs in both sets
 python3 docs/strata-frontend/eval/analyze.py <work> [docs/strata-frontend/eval/results.csv]
+# all violations: <ids> = the UNSAFE programs of results.csv; the same run.sh arguments, two work directories
+docs/strata-frontend/eval/run.sh … <work-default> --only <ids>
+docs/strata-frontend/eval/run.sh … <work-strata> --only <ids> --settings AutomizerBpl-Strata.epf
+python3 docs/strata-frontend/eval/all_violations.py <work-default> <work-strata> docs/strata-frontend/eval/all_violations.csv
 ```
 
 Files in `eval/`:
@@ -161,6 +239,7 @@ Files in `eval/`:
 | `results.csv` | one row per program: exporter, Strata type check, Automizer, `strata verify`, `#guard_msgs`, class and note |
 | `rec.csv`, `rec_axiom.csv` | raw data for question 1 |
 | `rec_ground.csv` | raw data for question 1, step 8 |
+| `all_violations.py`, `all_violations.csv` | all violations: `AutomizerBpl.epf` against `AutomizerBpl-Strata.epf`, and each violated check against `strata verify` |
 
 - `run.sh` took about 45 min in step 7 (Automizer: 410 runs, 2123 s of run time in total); in step 8, without
   `strata verify`, 15 min (3428 s of Automizer run time, 4 runs at a time, with other jobs on the machine).

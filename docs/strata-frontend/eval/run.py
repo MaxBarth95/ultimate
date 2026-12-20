@@ -5,7 +5,7 @@ Stages (each is skipped when its output file exists, so a run can be resumed; de
   corpus.csv      the programs: .core.st files and the extracted embedded programs (extract.py)
   exporter.csv    strataToBoogie on every program (exit code, first diagnostic); STRATA_TO_BOOGIE_DUMP kept
   standalone.csv  `strata verify --type-check` on every program (with --heap-api on if it asks for it)
-  automizer.csv   Automizer (AutomizerBpl.xml/.epf of the regression folder) on the full set
+  automizer.csv   Automizer (AutomizerBpl.xml and --settings of the regression folder) on the full set
   strata.csv      `strata verify --solver z3` on the full set
   results.csv     everything joined, one row per distinct program (the raw results of evaluation.md)
 """
@@ -173,7 +173,7 @@ def automizer(a, work, progs):
             d = os.path.join(work, f'ult{s}')
             cmd = ['timeout', str(a.timeout + 30), 'java', f'-Dosgi.configuration.area={d}/config/', '-Xmx4G',
                    '-Xss4m', '-jar', launcher, '-data', f'{d}/data', '-tc', os.path.join(a.regdir, 'AutomizerBpl.xml'),
-                   '-s', os.path.join(a.regdir, 'AutomizerBpl.epf'), '--core.toolchain.timeout.in.seconds',
+                   '-s', os.path.join(a.regdir, a.settings), '--core.toolchain.timeout.in.seconds',
                    str(a.timeout), '-i', p['path']]
             rc, so, se, t = sh(cmd, a.timeout + 40, env=env)
             if rc == 124: rc = 'timeout'
@@ -265,6 +265,8 @@ def main():
     ap.add_argument('--strata', required=True); ap.add_argument('--strata-src', required=True)
     ap.add_argument('--regdir', required=True); ap.add_argument('--work', required=True)
     ap.add_argument('--timeout', type=int, default=60)
+    ap.add_argument('--settings', default='AutomizerBpl.epf',
+                    help='Automizer settings file in the regression folder, e.g. AutomizerBpl-Strata.epf')
     ap.add_argument('--jobs-automizer', type=int, default=4); ap.add_argument('--jobs-strata', type=int, default=4)
     ap.add_argument('--jobs-export', type=int, default=6)
     ap.add_argument('--only', help='comma-separated ids of full-set programs (for reruns into a fresh --work)')

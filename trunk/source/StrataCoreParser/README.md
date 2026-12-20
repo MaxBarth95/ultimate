@@ -9,6 +9,12 @@ e.g. `AutomizerBpl.xml`, then apply unchanged. The plan is in `docs/strata-front
 java ... -tc AutomizerBpl.xml -s AutomizerBpl.epf -i file.core.st
 ```
 
+The settings files are in `trunk/examples/programs/regression/strata`. `AutomizerBpl.epf` stops at the first
+violation and reports the other checks as not analyzed. `AutomizerBpl-Strata.epf` is the same with
+`Stop after first violation was found = false`: it reports a counterexample for each violated check. Automizer assumes
+each check after checking it, so a check that fails only after an earlier violated check holds, where `strata verify`
+fails it (`docs/strata-frontend/evaluation.md`, "All violations").
+
 ## Preferences
 
 | Label | Default | Meaning |
