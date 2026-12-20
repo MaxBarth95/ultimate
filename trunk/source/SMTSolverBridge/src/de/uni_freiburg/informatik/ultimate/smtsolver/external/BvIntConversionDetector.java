@@ -30,6 +30,7 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
 import de.uni_freiburg.informatik.ultimate.logic.Annotation;
@@ -40,11 +41,13 @@ import de.uni_freiburg.informatik.ultimate.logic.LambdaTerm;
 import de.uni_freiburg.informatik.ultimate.logic.LetTerm;
 import de.uni_freiburg.informatik.ultimate.logic.MatchTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
+import de.uni_freiburg.informatik.ultimate.logic.SMTLIBConstants;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 
 /**
- * Finds out whether terms contain a conversion between bit-vectors and integers, {@code bv2nat} or {@code nat2bv}, so
- * that the solver can be asked for its name before the first command with a conversion is streamed into it.
+ * Finds out whether terms contain a conversion between bit-vectors and integers, {@code bv2nat} or {@code nat2bv}, or a
+ * tester of a datatype, {@code (_ is C)}, so that the solver can be asked for its name before the first command with
+ * one of them is streamed into it.
  *
  * @author Max Barth (Max.Barth@lmu.de)
  */
@@ -67,11 +70,36 @@ public final class BvIntConversionDetector {
 	}
 
 	/**
+	 * @return whether {@code term} is an application of the tester {@code (_ is C)} of a constructor of a datatype
+	 */
+	public static boolean isTester(final Term term) {
+		if (!(term instanceof ApplicationTerm)) {
+			return false;
+		}
+		final FunctionSymbol fun = ((ApplicationTerm) term).getFunction();
+		return fun.isIntern() && fun.getName().equals(SMTLIBConstants.IS) && fun.getIndices() != null
+				&& fun.getIndices().length == 1;
+	}
+
+	/**
 	 * Walks the terms as a DAG: linear in the number of their distinct subterms, and not recursive.
 	 *
 	 * @return whether one of {@code terms} contains a conversion between bit-vectors and integers
 	 */
 	public static boolean contains(final Term... terms) {
+		return contains(BvIntConversionDetector::isConversion, terms);
+	}
+
+	/**
+	 * Walks the terms as {@link #contains(Term...)} does.
+	 *
+	 * @return whether one of {@code terms} contains a tester of a datatype
+	 */
+	public static boolean containsTester(final Term... terms) {
+		return contains(BvIntConversionDetector::isTester, terms);
+	}
+
+	private static boolean contains(final Predicate<Term> wanted, final Term... terms) {
 		final Set<Term> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		final ArrayDeque<Object> todo = new ArrayDeque<>();
 		for (final Term term : terms) {
@@ -89,7 +117,7 @@ public final class BvIntConversionDetector {
 				continue;
 			}
 			final Term term = (Term) next;
-			if (isConversion(term)) {
+			if (wanted.test(term)) {
 				return true;
 			}
 			addChildren(term, todo);
@@ -131,11 +159,13 @@ public final class BvIntConversionDetector {
 	}
 
 	/**
-	 * A {@link FormulaLet} that also finds out whether the term contains a conversion between bit-vectors and integers,
-	 * at the cost of one check per visited subterm: it needs no pass of its own.
+	 * A {@link FormulaLet} that also finds out whether the term contains a conversion between bit-vectors and integers
+	 * and whether it contains a tester of a datatype, at the cost of two checks per visited subterm: it needs no pass of
+	 * its own.
 	 */
 	public static final class Let extends FormulaLet {
 		private boolean mFoundConversion;
+		private boolean mFoundTester;
 
 		/**
 		 * @return whether the last term given to {@link #let(Term)} contains a conversion
@@ -144,9 +174,17 @@ public final class BvIntConversionDetector {
 			return mFoundConversion;
 		}
 
+		/**
+		 * @return whether the last term given to {@link #let(Term)} contains a tester
+		 */
+		public boolean foundTester() {
+			return mFoundTester;
+		}
+
 		@Override
 		public Term let(final Term input) {
 			mFoundConversion = false;
+			mFoundTester = false;
 			return super.let(input);
 		}
 
@@ -169,17 +207,21 @@ public final class BvIntConversionDetector {
 		}
 
 		private void check(final Term term) {
-			if (mFoundConversion) {
+			if (mFoundConversion && mFoundTester) {
 				return;
 			}
 			if (isConversion(term)) {
 				mFoundConversion = true;
+			} else if (isTester(term)) {
+				mFoundTester = true;
 			} else if (term instanceof QuantifiedFormula
 					&& ((QuantifiedFormula) term).getSubformula() instanceof AnnotatedTerm) {
 				// FormulaLet does not visit the patterns of a quantifier, which are few and small
 				final ArrayDeque<Object> patterns = new ArrayDeque<>();
 				addAnnotationValues((AnnotatedTerm) ((QuantifiedFormula) term).getSubformula(), patterns);
-				mFoundConversion = contains(flatten(patterns));
+				final Term[] patternTerms = flatten(patterns);
+				mFoundConversion = mFoundConversion || contains(patternTerms);
+				mFoundTester = mFoundTester || containsTester(patternTerms);
 			}
 		}
 

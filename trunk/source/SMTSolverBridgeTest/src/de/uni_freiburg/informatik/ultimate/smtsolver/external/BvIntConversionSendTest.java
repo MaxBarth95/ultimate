@@ -112,7 +112,7 @@ public class BvIntConversionSendTest {
 
 	private static String print(final Term term, final BvIntConversionDialect dialect) {
 		final StringBuilder sb = new StringBuilder();
-		new BvIntConversionPrintTerm(dialect, "test").append(sb, term);
+		new BvIntConversionPrintTerm(dialect, "test", false).append(sb, term);
 		return sb.toString();
 	}
 
@@ -270,7 +270,7 @@ public class BvIntConversionSendTest {
 			}
 		};
 		SmtCommandUtils.AssertCommand.writeLetted(counter,
-				new BvIntConversionPrintTerm(BvIntConversionDialect.MATHSAT, "test"), letted);
+				new BvIntConversionPrintTerm(BvIntConversionDialect.MATHSAT, "test", false), letted);
 		Assert.assertTrue("length " + length[0], length[0] > levels && length[0] < 100L * levels);
 	}
 

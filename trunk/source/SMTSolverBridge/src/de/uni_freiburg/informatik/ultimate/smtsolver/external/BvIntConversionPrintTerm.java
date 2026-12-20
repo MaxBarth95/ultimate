@@ -33,8 +33,10 @@ import de.uni_freiburg.informatik.ultimate.logic.Term;
 
 /**
  * Prints terms like {@link PrintTerm}, but writes the conversions between bit-vectors and integers, {@code bv2nat} and
- * {@code (_ nat2bv n)}, under the names of one solver. Like {@link PrintTerm}, it is not recursive, and it costs one
- * check per subterm.
+ * {@code (_ nat2bv n)}, under the names of one solver, and for Z3 the testers of datatypes {@code ((_ is C) t)} as
+ * {@code (is-C t)}: Z3 (4.15) rejects {@code (_ is C)} as ambiguous when the datatype of {@code C} has parameters and is
+ * used at two sorts, and it resolves {@code is-C} by the sort of the argument. Like {@link PrintTerm}, it is not
+ * recursive, and it costs two checks per subterm.
  *
  * @author Max Barth (Max.Barth@lmu.de)
  */
@@ -42,6 +44,7 @@ public class BvIntConversionPrintTerm extends PrintTerm {
 
 	private final BvIntConversionDialect mDialect;
 	private final String mSolver;
+	private final boolean mTestersAsIsC;
 
 	/**
 	 * @param dialect
@@ -49,14 +52,23 @@ public class BvIntConversionPrintTerm extends PrintTerm {
 	 *            error, since the solver should have been identified before
 	 * @param solver
 	 *            the solver, for error messages
+	 * @param testersAsIsC
+	 *            whether to write the tester {@code (_ is C)} as {@code is-C}
 	 */
-	public BvIntConversionPrintTerm(final BvIntConversionDialect dialect, final String solver) {
+	public BvIntConversionPrintTerm(final BvIntConversionDialect dialect, final String solver,
+			final boolean testersAsIsC) {
 		mDialect = dialect;
 		mSolver = solver;
+		mTestersAsIsC = testersAsIsC;
 	}
 
 	@Override
 	protected void walkTerm(final Term term) {
+		if (mTestersAsIsC && BvIntConversionDetector.isTester(term)) {
+			final ApplicationTerm app = (ApplicationTerm) term;
+			printApplication(PrintTerm.quoteIdentifier("is-" + app.getFunction().getIndices()[0]), app);
+			return;
+		}
 		if (!BvIntConversionDetector.isConversion(term)) {
 			super.walkTerm(term);
 			return;
@@ -73,6 +85,10 @@ public class BvIntConversionPrintTerm extends PrintTerm {
 		} else {
 			function = "(_ " + mDialect.getNat2BvName() + " " + fun.getIndices()[0] + ")";
 		}
+		printApplication(function, app);
+	}
+
+	private void printApplication(final String function, final ApplicationTerm app) {
 		// as ApplicationTerm.toStringHelper, with another name of the function
 		final Term[] args = app.getParameters();
 		mTodo.addLast(")");

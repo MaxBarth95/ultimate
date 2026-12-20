@@ -56,6 +56,7 @@ import de.uni_freiburg.informatik.ultimate.logic.QuotedObject;
 import de.uni_freiburg.informatik.ultimate.logic.SMTLIBException;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
 import de.uni_freiburg.informatik.ultimate.logic.Script.LBool;
+import de.uni_freiburg.informatik.ultimate.logic.SortSymbol;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 
 /**
@@ -97,6 +98,9 @@ public class Executor {
 	// The solver's names of bv2nat and nat2bv, asked for before the first command that contains one of them. Kept when
 	// the solver is restarted, since the command stays the same.
 	private BvIntConversionDialect mBvIntDialect;
+	// The solver's answer to (get-info :name), asked for before the first command that contains a conversion between
+	// bit-vectors and integers or a tester of a datatype; null before. Kept when the solver is restarted.
+	private String mSolverName;
 
 	/**
 	 *
@@ -223,10 +227,11 @@ public class Executor {
 
 	/**
 	 * @return the printer for the terms and sorts of the commands to the solver, which writes {@code bv2nat} and
-	 *         {@code nat2bv} under the solver's names. Commands with terms have to be {@link #prepare(Term...)}d first.
+	 *         {@code nat2bv} under the solver's names, and testers of datatypes as Z3 needs them. Commands with terms
+	 *         have to be {@link #prepare(Term...)}d first.
 	 */
 	public PrintTerm getTermPrinter() {
-		return new BvIntConversionPrintTerm(mBvIntDialect, mName);
+		return new BvIntConversionPrintTerm(mBvIntDialect, mName, "z3".equalsIgnoreCase(mSolverName));
 	}
 
 	/**
@@ -238,6 +243,9 @@ public class Executor {
 		if (mayNeedBvIntDialect() && BvIntConversionDetector.contains(terms)) {
 			identifyBvIntDialect();
 		}
+		if (mayNeedNameForTesters() && BvIntConversionDetector.containsTester(terms)) {
+			askSolverNameForTesters();
+		}
 	}
 
 	/**
@@ -247,13 +255,18 @@ public class Executor {
 	 * @return {@code term} with lets, as {@link Term#toString()} prints it
 	 */
 	public Term prepareLetted(final Term term) {
-		if (!mayNeedBvIntDialect()) {
+		final boolean mayNeedBvIntDialect = mayNeedBvIntDialect();
+		final boolean mayNeedNameForTesters = mayNeedNameForTesters();
+		if (!mayNeedBvIntDialect && !mayNeedNameForTesters) {
 			return new FormulaLet().let(term);
 		}
 		final BvIntConversionDetector.Let let = new BvIntConversionDetector.Let();
 		final Term letted = let.let(term);
-		if (let.foundConversion()) {
+		if (mayNeedBvIntDialect && let.foundConversion()) {
 			identifyBvIntDialect();
+		}
+		if (mayNeedNameForTesters && let.foundTester()) {
+			askSolverNameForTesters();
 		}
 		return letted;
 	}
@@ -263,26 +276,64 @@ public class Executor {
 	}
 
 	/**
+	 * Testers of datatypes are written differently for Z3 (see {@link BvIntConversionPrintTerm}), so the solver's name
+	 * is needed if there are datatypes. Checks the declared sorts, which are few, until the name is known.
+	 */
+	private boolean mayNeedNameForTesters() {
+		return mSolverName == null && mScript.getTheory() != null
+				&& mScript.getTheory().getDeclaredSorts().values().stream().anyMatch(SortSymbol::isDatatype);
+	}
+
+	/**
 	 * Asks the solver for its name, and from it for its names of the conversions between bit-vectors and integers.
 	 * Not done before it is needed: Bitwuzla, which has no integers, exits on {@code (get-info :name)}.
 	 */
 	private void identifyBvIntDialect() {
+		final String name;
+		try {
+			name = askSolverName();
+		} catch (final SMTLIBException e) {
+			throw new SMTLIBException(BvIntConversionDialect.unsupportedMessage(getLogStringPrefix(),
+					e.getMessage() + " and"), e);
+		}
+		mBvIntDialect = BvIntConversionDialect.fromSolverName(name, getLogStringPrefix());
+		mLogger.info(String.format("%s is %s: sending bv2nat as %s and nat2bv as %s", getLogStringPrefix(), name,
+				mBvIntDialect.getBv2NatName(), mBvIntDialect.getNat2BvName()));
+	}
+
+	private void askSolverNameForTesters() {
+		try {
+			askSolverName();
+		} catch (final SMTLIBException e) {
+			// only Z3 needs another spelling of the testers
+			mLogger.warn("%s %s: writing testers of datatypes as SMT-LIB does", getLogStringPrefix(), e.getMessage());
+			mSolverName = "";
+		}
+	}
+
+	/**
+	 * Asks the solver for its name, once.
+	 *
+	 * @return the solver's answer to {@code (get-info :name)}
+	 * @throws SMTLIBException
+	 *             if the solver does not tell its name, with a message to append to the solver's name
+	 */
+	private String askSolverName() {
+		if (mSolverName != null) {
+			return mSolverName;
+		}
 		final Object[] info;
 		try {
 			input("(get-info :name)");
 			info = parseGetInfoResult();
 		} catch (final SMTLIBException e) {
-			throw new SMTLIBException(BvIntConversionDialect.unsupportedMessage(getLogStringPrefix(),
-					"did not tell its name (" + e.getMessage() + ") and"), e);
+			throw new SMTLIBException("did not tell its name (" + e.getMessage() + ")", e);
 		}
 		if (info.length != 1 || !(info[0] instanceof QuotedObject)) {
-			throw new SMTLIBException(BvIntConversionDialect.unsupportedMessage(getLogStringPrefix(),
-					"answered (get-info :name) with " + Arrays.deepToString(info) + " and"));
+			throw new SMTLIBException("answered (get-info :name) with " + Arrays.deepToString(info));
 		}
-		final String name = ((QuotedObject) info[0]).getValue();
-		mBvIntDialect = BvIntConversionDialect.fromSolverName(name, getLogStringPrefix());
-		mLogger.info(String.format("%s is %s: sending bv2nat as %s and nat2bv as %s", getLogStringPrefix(), name,
-				mBvIntDialect.getBv2NatName(), mBvIntDialect.getNat2BvName()));
+		mSolverName = ((QuotedObject) info[0]).getValue();
+		return mSolverName;
 	}
 
 	public void exit() {
