@@ -37,7 +37,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.IIcfgSymbolTable;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.UnmodifiableTransFormula.Infeasibility;
@@ -406,10 +408,20 @@ public class TransFormulaBuilder {
 
 	public static UnmodifiableTransFormula constructTransFormulaFromTerm(final Term term,
 			final Set<? extends IProgramVar> vars, final ManagedScript script) {
-		final Set<ApplicationTerm> consts = SmtUtils.extractConstants(term, false);
-		if (!consts.isEmpty()) {
-			throw new UnsupportedOperationException("constants not yet supported");
-		}
+		return constructTransFormulaFromTerm(term, vars, Set.of(), script);
+	}
+
+	/**
+	 * As {@link #constructTransFormulaFromTerm(Term, Set, ManagedScript)}, for a term that may also contain constants
+	 * of the program.
+	 *
+	 * @param programConsts
+	 *            constants of the program, among them all constants that occur in term
+	 */
+	public static UnmodifiableTransFormula constructTransFormulaFromTerm(final Term term,
+			final Set<? extends IProgramVar> vars, final Set<? extends IProgramConst> programConsts,
+			final ManagedScript script) {
+		final Set<IProgramConst> consts = findProgramConsts(term, programConsts::stream);
 
 		// Try to extract existentially quantified variables and make them auxVars of the transition formula.
 		final var prenex = new PrenexNormalForm(script).transform(term);
@@ -431,8 +443,8 @@ public class TransFormulaBuilder {
 			additionalAuxVars = Set.of();
 		}
 
-		final TransFormulaBuilder tfb =
-				new TransFormulaBuilder(null, null, true, null, true, null, additionalAuxVars.isEmpty());
+		final TransFormulaBuilder tfb = new TransFormulaBuilder(null, null, consts.isEmpty(),
+				consts.isEmpty() ? null : consts, true, null, additionalAuxVars.isEmpty());
 		final Map<Term, Term> substitutionMapping = new HashMap<>();
 		for (final IProgramVar bv : vars) {
 			final TermVariable freshTv =
@@ -449,6 +461,30 @@ public class TransFormulaBuilder {
 		tfb.setInfeasibility(
 				SmtUtils.isFalseLiteral(substitutedTerm) ? Infeasibility.INFEASIBLE : Infeasibility.NOT_DETERMINED);
 		return tfb.finishConstruction(script);
+	}
+
+	/**
+	 * @return the program constants among {@code programConsts} that occur in {@code term}
+	 * @throws UnsupportedOperationException
+	 *             if a constant of term is not among them
+	 */
+	private static Set<IProgramConst> findProgramConsts(final Term term,
+			final Supplier<Stream<? extends IProgramConst>> programConsts) {
+		final Set<ApplicationTerm> occurring = SmtUtils.extractConstants(term, false);
+		if (occurring.isEmpty()) {
+			return Set.of();
+		}
+		final Map<ApplicationTerm, IProgramConst> byConstant = new HashMap<>();
+		programConsts.get().forEach(pc -> byConstant.put(pc.getDefaultConstant(), pc));
+		final Set<IProgramConst> result = new HashSet<>();
+		for (final ApplicationTerm constant : occurring) {
+			final IProgramConst pc = byConstant.get(constant);
+			if (pc == null) {
+				throw new UnsupportedOperationException("constant is no constant of the program: " + constant);
+			}
+			result.add(pc);
+		}
+		return result;
 	}
 
 	/**
@@ -476,16 +512,15 @@ public class TransFormulaBuilder {
 			throw new IllegalArgumentException("different number of argument on LHS and RHS");
 		}
 		final Set<IProgramVar> rhsPvs = new HashSet<>();
+		final Set<IProgramConst> consts = new HashSet<>();
 		for (final Term rh : rhs) {
-			final Set<ApplicationTerm> consts = SmtUtils.extractConstants(rh, false);
-			if (!consts.isEmpty()) {
-				throw new UnsupportedOperationException("constants not yet supported");
-			}
+			consts.addAll(findProgramConsts(rh, () -> symbolTable.getConstants().stream()));
 			final TermVarsFuns tvp = TermVarsFuns.computeTermVarsFuns(rh, mgdScript, symbolTable);
 			rhsPvs.addAll(tvp.getVars());
 		}
 
-		final TransFormulaBuilder tfb = new TransFormulaBuilder(null, null, true, null, true, null, true);
+		final TransFormulaBuilder tfb = new TransFormulaBuilder(null, null, consts.isEmpty(),
+				consts.isEmpty() ? null : consts, true, null, true);
 		final Map<Term, Term> substitutionMapping = new HashMap<>();
 
 		for (final IProgramVar pv : rhsPvs) {

@@ -63,8 +63,12 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ILocalProgramVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramNonOldVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramVar;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ProgramConst;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ProgramFunction;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ProgramVarUtils;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.TermVarsFuns;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.Substitution;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.normalforms.UnfTransformer;
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
@@ -103,10 +107,16 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  * The bit-vector overflow predicates of SMT-LIB 2.7 are replaced by equivalent formulas, and the conversions between
  * bit-vectors and integers are renamed to {@code bv2nat} and {@code nat2bv} ({@link Smt27Rewriter}).
  *
+ * The {@code declarations} are replayed in the script: declared sorts, functions and constants, and defined functions
+ * and sorts. A function without parameters becomes a {@link ProgramConst} of the symbol table, any other a
+ * {@link ProgramFunction}. The axioms that all graphs share are the axioms of the ICFG ({@link SmtFunctionsAndAxioms}),
+ * and are asserted in the script; the other axioms of a graph are assumed on an edge from a new entry location to its
+ * initial location. Axioms are closed formulas, so this is the same as assuming them in every state of the graph.
+ *
  * What the reader does not support it rejects with {@link Kind#UNSUPPORTED}, naming it, and it never ignores anything:
- * non-empty {@code declarations} and {@code axioms}, sorts other than {@code Bool}, {@code Int}, {@code Real},
- * bit-vectors, floating-point numbers and arrays of these (such as strings, sequences, sets, datatypes and
- * uninterpreted sorts), symbols that Ultimate's term parser does not know, other versions of the format, kinds of
+ * datatypes, recursive definitions, sort definitions with parameters, sorts other than {@code Bool}, {@code Int},
+ * {@code Real}, bit-vectors, floating-point numbers, arrays and uninterpreted sorts (such as strings, sequences and
+ * regular languages), symbols that Ultimate's term parser does not know, other versions of the format, kinds of
  * properties and fields it does not know. Malformed JSON or SMT-LIB text is rejected with {@link Kind#SYNTAX}.
  */
 public final class CfgSmtReader {
@@ -114,7 +124,10 @@ public final class CfgSmtReader {
 	public static final String FORMAT = "cfg-smt";
 	public static final int VERSION = 1;
 
-	/** The sorts whose values Ultimate handles; an array sort is supported if its arguments are. */
+	/**
+	 * The sorts of theories whose values Ultimate handles; an array sort is supported if its arguments are.
+	 * Uninterpreted sorts are supported too.
+	 */
 	private static final Set<String> SUPPORTED_SORTS =
 			Set.of("Bool", "Int", "Real", "BitVec", "FloatingPoint", "RoundingMode", "Array");
 	/** The kinds of properties of error locations. */
@@ -145,6 +158,13 @@ public final class CfgSmtReader {
 
 	/** A variable of a graph: its name as written in the file and its program variable. */
 	private record Variable(String name, IProgramVar programVar) {
+	}
+
+	/**
+	 * A variable that may occur free in a term to be parsed: its name as written in the file, its sort, and the term
+	 * that replaces it (the term variable of a program variable, or a parameter of a defined function).
+	 */
+	private record Bound(String name, Sort sort, Term replacement) {
 	}
 
 	private CfgSmtReader(final ManagedScript mgdScript, final String fileName) {
@@ -189,31 +209,34 @@ public final class CfgSmtReader {
 		mFileName = string(root, "source", "the file");
 		knownFields(root, FILE_FIELDS, "the file");
 		final JsonArray declarations = array(root, "declarations", "the file");
-		if (declarations.size() != 0) {
-			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
-					"Declarations of sorts and functions are not supported yet; the first is "
-							+ quote(declarations.get(0)));
-		}
 		final List<JsonObject> graphs = objects(array(root, "graphs", "the file"), "graphs");
 
-		// first the variables of all graphs, as transition formulas need the complete symbol table
+		// first the declarations and the variables of all graphs, as transition formulas need the complete symbol
+		// table
 		final DefaultIcfgSymbolTable symbols = new DefaultIcfgSymbolTable();
 		final Set<String> procedures = new LinkedHashSet<>();
 		final Map<String, List<Variable>> variables = new HashMap<>();
+		final Map<String, List<Term>> axioms = new HashMap<>();
 		final Set<String> termVariableNames = new HashSet<>();
 		mMgdScript.lock(this);
 		try {
+			for (final JsonElement declaration : declarations) {
+				declare(declaration, symbols);
+			}
 			for (final JsonObject graph : graphs) {
 				final String name = string(graph, "name", "a graph");
 				if (!procedures.add(name)) {
 					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Two graphs are named " + name);
 				}
 				knownFields(graph, GRAPH_FIELDS, "graph " + name);
-				final JsonArray axioms = array(graph, "axioms", "graph " + name);
-				if (axioms.size() != 0) {
-					throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
-							"Axioms are not supported yet; the first of graph " + name + " is " + quote(axioms.get(0)));
+				final List<Term> graphAxioms = new ArrayList<>();
+				for (final JsonElement axiom : array(graph, "axioms", "graph " + name)) {
+					if (!axiom.isJsonPrimitive() || !axiom.getAsJsonPrimitive().isString()) {
+						throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "An axiom of graph " + name + " is no string");
+					}
+					graphAxioms.add(parseTerm(axiom.getAsString(), List.of(), mScript.sort("Bool"), fileLocation()));
 				}
+				axioms.put(name, graphAxioms);
 				final List<Variable> vars = new ArrayList<>();
 				final Set<String> varNames = new HashSet<>();
 				for (final JsonObject var : objects(array(graph, "variables", "graph " + name), "variables")) {
@@ -223,20 +246,22 @@ public final class CfgSmtReader {
 						throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
 								"Graph " + name + " has two variables named " + varName);
 					}
-					final Sort sort = parseSort(string(var, "sort", "variable " + varName), name);
-					final String unsupportedSort = unsupported(sort);
-					if (unsupportedSort != null) {
-						throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(), "The sort " + unsupportedSort
-								+ " is not supported (variable " + varName + " of graph " + name + ")");
-					}
+					final Sort sort = parseSort(string(var, "sort", "variable " + varName),
+							"variable " + varName + " of graph " + name);
 					final String identifier = unquote(varName);
 					final String termVariableName = ProgramVarUtils.buildBoogieVarName(identifier, name, false, false);
 					if (!termVariableNames.add(termVariableName)) {
 						throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(), "Variable " + varName + " of graph "
 								+ name + " has the same internal name as another variable: " + termVariableName);
 					}
-					final ILocalProgramVar pv =
-							ProgramVarUtils.constructLocalProgramVar(identifier, name, sort, mMgdScript, this);
+					final ILocalProgramVar pv;
+					try {
+						pv = ProgramVarUtils.constructLocalProgramVar(identifier, name, sort, mMgdScript, this);
+					} catch (final SMTLIBException e) {
+						// its constants clash with a declared symbol
+						throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(), "Variable " + varName + " of graph "
+								+ name + " cannot be declared: " + e.getMessage(), e);
+					}
 					symbols.add(pv);
 					vars.add(new Variable(varName, pv));
 				}
@@ -247,6 +272,28 @@ public final class CfgSmtReader {
 		}
 		symbols.finishConstruction();
 
+		// the axioms of all graphs are the axioms of the ICFG; the other axioms of a graph are assumed at its start
+		final List<Term> shared = new ArrayList<>(graphs.isEmpty() ? List.of() : axioms.get(procedures.iterator().next()));
+		for (final List<Term> graphAxioms : axioms.values()) {
+			shared.retainAll(new HashSet<>(graphAxioms));
+		}
+		final SmtFunctionsAndAxioms smtFunctionsAndAxioms;
+		if (shared.isEmpty()) {
+			smtFunctionsAndAxioms = new SmtFunctionsAndAxioms(mMgdScript);
+		} else {
+			mMgdScript.lock(this);
+			try {
+				final TermVarsFuns tvf =
+						TermVarsFuns.computeTermVarsFuns(SmtUtils.and(mScript, shared), mMgdScript, symbols);
+				for (final Term axiom : shared) {
+					mMgdScript.assertTerm(this, axiom);
+				}
+				smtFunctionsAndAxioms = new SmtFunctionsAndAxioms(tvf.getClosedFormula(), tvf.getFuns(), mMgdScript);
+			} finally {
+				mMgdScript.unlock(this);
+			}
+		}
+
 		final Map<String, List<ILocalProgramVar>> noParams = new HashMap<>();
 		for (final String proc : procedures) {
 			noParams.put(proc, Collections.emptyList());
@@ -256,20 +303,22 @@ public final class CfgSmtReader {
 				new ModifiableGlobalsTable(new HashRelation<String, IProgramNonOldVar>()), mMgdScript, symbols,
 				procedures, noParams, noParams, edgeFactory,
 				new ConcurrencyInformation(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet()),
-				new SmtFunctionsAndAxioms(mMgdScript));
+				smtFunctionsAndAxioms);
 		final BasicIcfg<IcfgLocation> icfg = new BasicIcfg<>(mFileName, toolkit, IcfgLocation.class);
 		fileLocation().annotate(icfg);
 
 		final List<IcfgLocation> unreachableErrors = new ArrayList<>();
 		for (final JsonObject graph : graphs) {
 			final String name = string(graph, "name", "a graph");
-			buildGraph(graph, name, variables.get(name), icfg, symbols, edgeFactory, unreachableErrors);
+			final List<Term> ownAxioms = new ArrayList<>(axioms.get(name));
+			ownAxioms.removeAll(shared);
+			buildGraph(graph, name, variables.get(name), ownAxioms, icfg, symbols, edgeFactory, unreachableErrors);
 		}
 		return new Result(icfg, unreachableErrors);
 	}
 
 	private void buildGraph(final JsonObject graph, final String proc, final List<Variable> vars,
-			final BasicIcfg<IcfgLocation> icfg, final DefaultIcfgSymbolTable symbols,
+			final List<Term> ownAxioms, final BasicIcfg<IcfgLocation> icfg, final DefaultIcfgSymbolTable symbols,
 			final IcfgEdgeFactory edgeFactory, final List<IcfgLocation> unreachableErrors) throws CfgSmtException {
 		final String where = "graph " + proc;
 		final Map<String, JsonObject> locations = new LinkedHashMap<>();
@@ -340,19 +389,37 @@ public final class CfgSmtReader {
 				continue;
 			}
 			icfgLocations.put(id, loc);
-			final boolean isInitial = id.equals(initial);
-			icfg.addLocation(loc, isInitial, error != null, isInitial, false, loopHeads.contains(id), false);
+			final boolean isEntry = id.equals(initial) && ownAxioms.isEmpty();
+			icfg.addLocation(loc, isEntry, error != null, isEntry, false, loopHeads.contains(id), false);
+		}
+		final IcfgLocation entry;
+		if (ownAxioms.isEmpty()) {
+			entry = icfgLocations.get(initial);
+		} else {
+			// the axioms of this graph only, assumed on an edge from a new entry to the initial location; they are
+			// closed formulas, so assuming them once is assuming them everywhere
+			entry = new IcfgLocation(new StringDebugIdentifier(freshId("$axioms", locations)), proc);
+			fileLocation().annotate(entry);
+			icfg.addLocation(entry, true, false, true, false, false, false);
+			final UnmodifiableTransFormula tf;
+			mMgdScript.lock(this);
+			try {
+				tf = TransFormulaBuilder.constructTransFormulaFromTerm(SmtUtils.and(mScript, ownAxioms), Set.of(),
+						symbols.getConstants(), mMgdScript);
+			} finally {
+				mMgdScript.unlock(this);
+			}
+			final IcfgLocation target = icfgLocations.get(initial);
+			final IcfgInternalTransition assumeAxioms = edgeFactory.createInternalTransition(entry, target, null, tf);
+			entry.addOutgoing(assumeAxioms);
+			target.addIncoming(assumeAxioms);
+			fileLocation().annotate(assumeAxioms);
 		}
 		// procedures of an ICFG have an exit location; this one is reached only by an infeasible edge, which keeps it
 		// in copies of the ICFG that contain only what is reachable (as block encoding makes)
-		String exitId = "$exit";
-		for (int i = 1; locations.containsKey(exitId); i++) {
-			exitId = "$exit" + i;
-		}
-		final IcfgLocation exit = new IcfgLocation(new StringDebugIdentifier(exitId), proc);
+		final IcfgLocation exit = new IcfgLocation(new StringDebugIdentifier(freshId("$exit", locations)), proc);
 		fileLocation().annotate(exit);
 		icfg.addLocation(exit, false, false, false, true, false, false);
-		final IcfgLocation entry = icfgLocations.get(initial);
 		final IcfgInternalTransition toExit = edgeFactory.createInternalTransition(entry, exit, null,
 				TransFormulaBuilder.constructTransFormulaFromTerm(mScript.term("false"), Set.of(), mMgdScript));
 		entry.addOutgoing(toExit);
@@ -360,8 +427,10 @@ public final class CfgSmtReader {
 		fileLocation().annotate(toExit);
 
 		final Map<String, IProgramVar> byName = new HashMap<>();
+		final List<Bound> bound = new ArrayList<>();
 		for (final Variable var : vars) {
 			byName.put(var.name(), var.programVar());
+			bound.add(new Bound(var.name(), var.programVar().getSort(), var.programVar().getTermVariable()));
 		}
 		for (final JsonObject edge : edges) {
 			final String from = string(edge, "from", where);
@@ -369,7 +438,7 @@ public final class CfgSmtReader {
 				continue;
 			}
 			final ILocation edgeLoc = range(edge);
-			final UnmodifiableTransFormula tf = transFormula(edge, vars, byName, symbols, edgeLoc, where);
+			final UnmodifiableTransFormula tf = transFormula(edge, bound, byName, symbols, edgeLoc, where);
 			final IcfgLocation source = icfgLocations.get(from);
 			final IcfgLocation target = icfgLocations.get(string(edge, "to", where));
 			final IcfgInternalTransition transition = edgeFactory.createInternalTransition(source, target, null, tf);
@@ -382,7 +451,16 @@ public final class CfgSmtReader {
 		}
 	}
 
-	private UnmodifiableTransFormula transFormula(final JsonObject edge, final List<Variable> vars,
+	/** An id that is not among the ids of {@code locations}: {@code base}, perhaps with a number appended. */
+	private static String freshId(final String base, final Map<String, JsonObject> locations) {
+		String id = base;
+		for (int i = 1; locations.containsKey(id); i++) {
+			id = base + i;
+		}
+		return id;
+	}
+
+	private UnmodifiableTransFormula transFormula(final JsonObject edge, final List<Bound> vars,
 			final Map<String, IProgramVar> byName, final DefaultIcfgSymbolTable symbols, final ILocation edgeLoc,
 			final String where) throws CfgSmtException {
 		final int operations =
@@ -397,7 +475,8 @@ public final class CfgSmtReader {
 			for (final TermVariable tv : formula.getFreeVars()) {
 				used.add(symbols.getProgramVar(tv));
 			}
-			return TransFormulaBuilder.constructTransFormulaFromTerm(formula, used, mMgdScript);
+			return TransFormulaBuilder.constructTransFormulaFromTerm(formula, used, symbols.getConstants(),
+					mMgdScript);
 		}
 		if (edge.has("assign")) {
 			final JsonObject assign = object(edge, "assign", where);
@@ -484,11 +563,11 @@ public final class CfgSmtReader {
 	}
 
 	/**
-	 * Parses a term over the variables of a graph. The term is wrapped as {@code (forall ((r S) vars) (= r term))}, so
-	 * that it may be of any sort and the variables are bound; the bound variables are then replaced by the term
-	 * variables of the program variables.
+	 * Parses a term over the variables {@code vars} (of a graph, or the parameters of a defined function). The term is
+	 * wrapped as {@code (forall ((r S) vars) (= r term))}, so that it may be of any sort and the variables are bound;
+	 * the bound variables are then replaced.
 	 */
-	private Term parseTerm(final String text, final List<Variable> vars, final Sort sort, final ILocation loc)
+	private Term parseTerm(final String text, final List<Bound> vars, final Sort sort, final ILocation loc)
 			throws CfgSmtException {
 		final String literal = stringLiteral(text);
 		if (literal != null) {
@@ -504,9 +583,9 @@ public final class CfgSmtReader {
 		}
 		final StringBuilder sb = new StringBuilder("(forall ((");
 		sb.append(PrintTerm.quoteIdentifier(RESULT_VARIABLE)).append(' ').append(sort).append(')');
-		for (final Variable var : vars) {
-			sb.append(" (").append(PrintTerm.quoteIdentifier(unquote(var.name()))).append(' ')
-					.append(var.programVar().getSort()).append(')');
+		for (final Bound var : vars) {
+			sb.append(" (").append(PrintTerm.quoteIdentifier(unquote(var.name()))).append(' ').append(var.sort())
+					.append(')');
 		}
 		sb.append(") (= ").append(PrintTerm.quoteIdentifier(RESULT_VARIABLE)).append(' ').append(rewritten)
 				.append("))");
@@ -543,7 +622,7 @@ public final class CfgSmtReader {
 		}
 		final Map<Term, Term> substitution = new HashMap<>();
 		for (int i = 0; i < vars.size(); i++) {
-			substitution.put(bound[i + 1], vars.get(i).programVar().getTermVariable());
+			substitution.put(bound[i + 1], vars.get(i).replacement());
 		}
 		// Ultimate expects terms in its normal form, e.g. without (+ x 0) or distinct
 		final Term pairwise = new PairwiseDistinct(mScript).transform(term);
@@ -653,10 +732,14 @@ public final class CfgSmtReader {
 		return null;
 	}
 
-	/** @return the sort or argument of {@code sort} that is not supported, or null if Ultimate supports the sort */
+	/**
+	 * @return the sort or argument of {@code sort} that is not supported, or null if Ultimate supports the sort: a sort
+	 *         of {@link #SUPPORTED_SORTS} or an uninterpreted sort, with supported arguments
+	 */
 	private static String unsupported(final Sort sort) {
 		final Sort real = sort.getRealSort();
-		if (!real.isInternal() || !SUPPORTED_SORTS.contains(real.getName())) {
+		if (real.isInternal() ? !SUPPORTED_SORTS.contains(real.getName())
+				: real.getSortSymbol().isDatatype() || real.isSortVariable()) {
 			return real.toString();
 		}
 		for (final Sort argument : real.getArguments()) {
@@ -687,81 +770,229 @@ public final class CfgSmtReader {
 		return string.length() <= QUOTE_LENGTH ? string : string.substring(0, QUOTE_LENGTH) + "...";
 	}
 
-	/** A sort in SMT-LIB syntax, such as {@code Int}, {@code (_ BitVec 8)} or {@code (Array Int Bool)}. */
-	private Sort parseSort(final String text, final String graph) throws CfgSmtException {
-		final List<String> tokens = new ArrayList<>();
-		int i = 0;
-		while (i < text.length()) {
-			final char c = text.charAt(i);
-			if (Character.isWhitespace(c)) {
-				i++;
-			} else if (c == '(' || c == ')') {
-				tokens.add(String.valueOf(c));
-				i++;
-			} else if (c == '|') {
-				final int end = text.indexOf('|', i + 1);
-				if (end < 0) {
-					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed sort " + text);
-				}
-				tokens.add(text.substring(i, end + 1));
-				i = end + 1;
-			} else {
-				int end = i;
-				while (end < text.length() && !Character.isWhitespace(text.charAt(end)) && text.charAt(end) != '('
-						&& text.charAt(end) != ')') {
-					end++;
-				}
-				tokens.add(text.substring(i, end));
-				i = end;
-			}
+	/**
+	 * A sort in SMT-LIB syntax, such as {@code Int}, {@code (_ BitVec 8)}, {@code (Array Int Bool)} or a declared sort,
+	 * that Ultimate supports.
+	 *
+	 * @param where
+	 *            what has the sort, for messages
+	 */
+	private Sort parseSort(final String text, final String where) throws CfgSmtException {
+		final SExpr sexpr;
+		try {
+			sexpr = SExpr.parse(text);
+		} catch (final IllegalArgumentException e) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
+					"Malformed sort " + text + " of " + where + ": " + e.getMessage(), e);
 		}
-		final int[] position = { 0 };
+		return parseSort(sexpr, where);
+	}
+
+	private Sort parseSort(final SExpr text, final String where) throws CfgSmtException {
 		final Sort sort;
 		try {
-			sort = parseSort(tokens, position);
+			sort = sort(text);
 		} catch (final SMTLIBException e) {
 			if (isUnknownSymbol(e)) {
-				// a sort that the script does not know, such as a datatype or an uninterpreted sort
+				// a sort that the script does not know
 				throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
-						"The sort " + text + " is not supported (graph " + graph + "): " + e.getMessage(), e);
+						"The sort " + text + " is not supported (" + where + "): " + e.getMessage(), e);
 			}
 			throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
-					"Malformed sort " + text + " in graph " + graph + ": " + e.getMessage(), e);
-		} catch (final IndexOutOfBoundsException | IllegalArgumentException e) {
+					"Malformed sort " + text + " of " + where + ": " + e.getMessage(), e);
+		} catch (final IllegalArgumentException e) {
 			throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
-					"Malformed sort " + text + " in graph " + graph + ": " + e.getMessage(), e);
+					"Malformed sort " + text + " of " + where + ": " + e.getMessage(), e);
 		}
-		if (sort == null || position[0] != tokens.size()) {
-			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed sort " + text + " in graph " + graph);
+		final String unsupported = unsupported(sort);
+		if (unsupported != null) {
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+					"The sort " + unsupported + " is not supported (" + where + ")");
 		}
 		return sort;
 	}
 
-	private Sort parseSort(final List<String> tokens, final int[] position) {
-		final String token = tokens.get(position[0]++);
-		if (!"(".equals(token)) {
-			if (")".equals(token)) {
-				throw new IllegalArgumentException("unexpected )");
-			}
-			return mScript.sort(unquote(token));
+	private Sort sort(final SExpr text) {
+		if (text.isAtom()) {
+			return mScript.sort(unquote(text.atom()));
 		}
-		final String head = tokens.get(position[0]++);
-		if ("_".equals(head)) {
+		if (text.size() == 0 || !text.child(0).isAtom()) {
+			throw new IllegalArgumentException("no sort");
+		}
+		if ("_".equals(text.child(0).atom())) {
 			// an indexed sort such as (_ BitVec 8)
-			final String name = unquote(tokens.get(position[0]++));
-			final List<String> indices = new ArrayList<>();
-			while (!")".equals(tokens.get(position[0]))) {
-				indices.add(tokens.get(position[0]++));
+			if (text.size() < 3) {
+				throw new IllegalArgumentException("no index");
 			}
-			position[0]++;
-			return mScript.sort(name, indices.toArray(String[]::new));
+			final String[] indices = new String[text.size() - 2];
+			for (int i = 2; i < text.size(); i++) {
+				if (!text.child(i).isAtom()) {
+					throw new IllegalArgumentException("index is no numeral");
+				}
+				indices[i - 2] = text.child(i).atom();
+			}
+			return mScript.sort(unquote(text.child(1).atom()), indices);
 		}
-		final List<Sort> arguments = new ArrayList<>();
-		while (!")".equals(tokens.get(position[0]))) {
-			arguments.add(parseSort(tokens, position));
+		final Sort[] arguments = new Sort[text.size() - 1];
+		for (int i = 1; i < text.size(); i++) {
+			arguments[i - 1] = sort(text.child(i));
 		}
-		position[0]++;
-		return mScript.sort(unquote(head), arguments.toArray(Sort[]::new));
+		return mScript.sort(unquote(text.child(0).atom()), arguments);
+	}
+
+	/**
+	 * Replays one command of {@code declarations} in the script, and adds the declared function to the symbol table:
+	 * a constant as a {@link ProgramConst}, any other function as a {@link ProgramFunction}.
+	 */
+	private void declare(final JsonElement element, final DefaultIcfgSymbolTable symbols) throws CfgSmtException {
+		if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "A declaration is no string");
+		}
+		final String text = element.getAsString();
+		final SExpr decl;
+		try {
+			decl = SExpr.parse(text);
+		} catch (final IllegalArgumentException e) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
+					"Malformed declaration " + quote(text) + ": " + e.getMessage(), e);
+		}
+		if (decl.isAtom() || decl.size() == 0 || !decl.child(0).isAtom()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+		}
+		final String command = decl.child(0).atom();
+		final String where = "declaration " + quote(text);
+		switch (command) {
+		case "declare-sort": {
+			expect(decl, 3, text);
+			final int arity = arity(decl.child(2), text);
+			try {
+				mScript.declareSort(symbol(decl.child(1), text), arity);
+			} catch (final SMTLIBException e) {
+				throw cannotDeclare(text, e);
+			}
+			return;
+		}
+		case "define-sort": {
+			expect(decl, 4, text);
+			if (decl.child(2).isAtom() || decl.child(2).size() != 0) {
+				throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+						"Sort definitions with parameters are not supported: " + quote(text));
+			}
+			final Sort definition = parseSort(decl.child(3), where);
+			try {
+				mScript.defineSort(symbol(decl.child(1), text), new Sort[0], definition);
+			} catch (final SMTLIBException e) {
+				throw cannotDeclare(text, e);
+			}
+			return;
+		}
+		case "declare-const": {
+			expect(decl, 3, text);
+			declareFunction(symbol(decl.child(1), text), new Sort[0], parseSort(decl.child(2), where), null, text,
+					symbols);
+			return;
+		}
+		case "declare-fun": {
+			expect(decl, 4, text);
+			if (decl.child(2).isAtom()) {
+				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+			}
+			final Sort[] params = new Sort[decl.child(2).size()];
+			for (int i = 0; i < params.length; i++) {
+				params[i] = parseSort(decl.child(2).child(i), where);
+			}
+			declareFunction(symbol(decl.child(1), text), params, parseSort(decl.child(3), where), null, text,
+					symbols);
+			return;
+		}
+		case "define-fun": {
+			expect(decl, 5, text);
+			if (decl.child(2).isAtom()) {
+				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+			}
+			final List<Bound> params = new ArrayList<>();
+			for (final SExpr param : decl.child(2).children()) {
+				if (param.isAtom() || param.size() != 2) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+				}
+				final String name = param.child(0).atom();
+				if (name == null) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+				}
+				final Sort sort = parseSort(param.child(1), where);
+				params.add(new Bound(name, sort, mScript.variable(unquote(name), sort)));
+			}
+			final Sort result = parseSort(decl.child(3), where);
+			final Term body = parseTerm(decl.child(4).text(), params, result, fileLocation());
+			declareFunction(symbol(decl.child(1), text), params.stream().map(Bound::sort).toArray(Sort[]::new),
+					result, new Definition(params.stream().map(p -> (TermVariable) p.replacement())
+							.toArray(TermVariable[]::new), body),
+					text, symbols);
+			return;
+		}
+		case "declare-datatype":
+		case "declare-datatypes":
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+					"Datatypes are not supported yet: " + quote(text));
+		case "define-fun-rec":
+		case "define-funs-rec":
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+					"Recursive definitions are not supported: " + quote(text));
+		default:
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+					"The command " + command + " is not supported as a declaration: " + quote(text));
+		}
+	}
+
+	/** The parameters and the body of a defined function. */
+	private record Definition(TermVariable[] params, Term body) {
+	}
+
+	private void declareFunction(final String name, final Sort[] params, final Sort result,
+			final Definition definition, final String text, final DefaultIcfgSymbolTable symbols)
+			throws CfgSmtException {
+		try {
+			if (definition == null) {
+				mScript.declareFun(name, params, result);
+			} else {
+				mScript.defineFun(name, definition.params(), result, definition.body());
+			}
+		} catch (final SMTLIBException e) {
+			throw cannotDeclare(text, e);
+		}
+		if (params.length == 0) {
+			// a constant; transition formulas may contain the constants of the program
+			final ProgramConst constant = new ProgramConst(name, (ApplicationTerm) mScript.term(name), false);
+			symbols.add(constant);
+		} else {
+			symbols.addFun(new ProgramFunction(mScript.getFunctionSymbol(name)));
+		}
+	}
+
+	private CfgSmtException cannotDeclare(final String text, final SMTLIBException e) {
+		return new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
+				"Cannot declare " + quote(text) + ": " + e.getMessage(), e);
+	}
+
+	private void expect(final SExpr decl, final int size, final String text) throws CfgSmtException {
+		if (decl.size() != size) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+		}
+	}
+
+	private String symbol(final SExpr symbol, final String text) throws CfgSmtException {
+		if (!symbol.isAtom()) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+		}
+		return unquote(symbol.atom());
+	}
+
+	private int arity(final SExpr numeral, final String text) throws CfgSmtException {
+		try {
+			return Integer.parseInt(numeral.atom());
+		} catch (final NumberFormatException e) {
+			throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text), e);
+		}
 	}
 
 	/** The symbol without the bars of a quoted symbol. */
