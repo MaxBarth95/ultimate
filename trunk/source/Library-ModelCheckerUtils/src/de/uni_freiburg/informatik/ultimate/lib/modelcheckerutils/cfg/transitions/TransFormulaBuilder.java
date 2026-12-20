@@ -424,11 +424,19 @@ public class TransFormulaBuilder {
 		final Set<IProgramConst> consts = findProgramConsts(term, programConsts::stream);
 
 		// Try to extract existentially quantified variables and make them auxVars of the transition formula.
-		final var prenex = new PrenexNormalForm(script).transform(term);
+		// This is an optimization only: if the term is not in negation normal form, which PrenexNormalForm needs
+		// (e.g. a quantifier under not or =), the term is kept as it is.
+		Term prenex;
+		try {
+			prenex = new PrenexNormalForm(script).transform(term);
+		} catch (final UnsupportedOperationException notInNnf) {
+			prenex = term;
+		}
 		final Term transformedTerm;
 		final Set<TermVariable> additionalAuxVars;
-		if (prenex instanceof QuantifiedFormula) {
-			final var qs = new QuantifierSequence(script, prenex);
+		final var qs = prenex instanceof QuantifiedFormula ? new QuantifierSequence(script, prenex) : null;
+		// a quantifier whose variables do not occur, e.g. (forall ((x Int)) false), gives no quantifier block
+		if (qs != null && qs.getNumberOfQuantifierBlocks() > 0) {
 			final var firstBlock = qs.getQuantifierBlocks().get(0);
 			if (firstBlock.getQuantifier() == QuantifiedFormula.EXISTS) {
 				transformedTerm = QuantifierSequence.prependQuantifierSequence(script.getScript(),

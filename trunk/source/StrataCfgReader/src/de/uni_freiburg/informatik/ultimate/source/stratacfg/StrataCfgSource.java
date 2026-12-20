@@ -179,10 +179,10 @@ public class StrataCfgSource implements ISource {
 			}
 			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, e.getLocation(), e.getMessage()));
 		} catch (final RuntimeException | AssertionError | StackOverflowError e) {
-			// the file is well-formed as far as the reader checks, but Ultimate cannot build its ICFG
+			// the file is well-formed as far as the reader checks, but Ultimate fails to build its ICFG: an error of
+			// Ultimate, not a construct that the reader does not support
 			mLogger.error("Exception while reading " + input.getName(), e);
-			return abort(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, fileLocation(input),
-					"Ultimate cannot handle this file: " + e.getClass().getSimpleName() + ": " + e.getMessage()));
+			return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID, e));
 		}
 		// results stay on the level of the ICFG; traces are printed with the source ranges of the edges
 		mServices.getBacktranslationService().addTranslator(new StrataCfgTranslator());
