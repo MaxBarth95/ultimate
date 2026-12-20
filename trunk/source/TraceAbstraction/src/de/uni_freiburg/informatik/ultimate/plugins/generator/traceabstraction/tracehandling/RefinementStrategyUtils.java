@@ -27,7 +27,6 @@
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling;
 
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Set;
 
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
@@ -64,6 +63,19 @@ public class RefinementStrategyUtils {
 	}
 
 	/**
+	 * What the solver of a trace check meets.
+	 *
+	 * @param terms
+	 *            the classified terms of the trace, the axioms and the definitions of functions
+	 * @param sorts
+	 *            the sorts of these terms and of all symbols and sorts that the trace check declares
+	 * @param parameterSorts
+	 *            the parameter sorts of the declared and defined functions
+	 */
+	public record TraceCheckContents(TermClassifier terms, Set<Sort> sorts, Set<Sort> parameterSorts) {
+	}
+
+	/**
 	 * Sorts of SMT-LIB theories that Bitwuzla supports. It also supports uninterpreted sorts without parameters, but no
 	 * integers, reals, strings, datatypes or parametric sorts.
 	 */
@@ -72,10 +84,13 @@ public class RefinementStrategyUtils {
 			SmtSortUtils.ARRAY_SORT);
 
 	/**
-	 * @return true iff Bitwuzla supports all given sorts and their arguments.
+	 * @return true iff Bitwuzla supports the trace check: all its sorts and their arguments (no arrays as index of an
+	 *         array: "array sorts not supported as index sort of array"), and no {@code :pattern} annotations, which it
+	 *         does not parse.
 	 */
-	public static boolean isSupportedByBitwuzla(final Collection<Sort> sorts) {
-		return sorts.stream().allMatch(RefinementStrategyUtils::isSupportedByBitwuzla);
+	public static boolean isSupportedByBitwuzla(final TraceCheckContents contents) {
+		return !contents.terms().hasPatterns()
+				&& contents.sorts().stream().allMatch(RefinementStrategyUtils::isSupportedByBitwuzla);
 	}
 
 	private static boolean isSupportedByBitwuzla(final Sort sort) {
@@ -84,29 +99,35 @@ public class RefinementStrategyUtils {
 			if (!BITWUZLA_THEORY_SORTS.contains(realSort.getName())) {
 				return false;
 			}
+			if (realSort.isArraySort() && realSort.getArguments()[0].getRealSort().isArraySort()) {
+				return false;
+			}
 		} else if (realSort.getSortSymbol().isDatatype() || realSort.getArguments().length > 0) {
 			return false;
 		}
-		return isSupportedByBitwuzla(Arrays.asList(realSort.getArguments()));
+		return Arrays.stream(realSort.getArguments()).allMatch(RefinementStrategyUtils::isSupportedByBitwuzla);
 	}
 
 	/**
-	 * @return true iff MathSAT supports all given sorts and their arguments: it rejects arrays whose index or value
-	 *         sort is Bool ("Arrays with Bool as argument are not supported") and has no datatypes.
+	 * @return true iff MathSAT supports the trace check: no quantifiers and no
+	 *         {@link SmtUtils#FP_TO_IEEE_BV_EXTENSION}, no datatypes, no sort with Bool as argument ("Arrays with Bool
+	 *         as argument are not supported", "Higher-order compound types not supported"), and no function with a
+	 *         Bool parameter ("Functions with Bool arguments not supported").
 	 */
-	public static boolean isSupportedByMathsat(final Collection<Sort> sorts) {
-		return sorts.stream().allMatch(RefinementStrategyUtils::isSupportedByMathsat);
+	public static boolean isSupportedByMathsat(final TraceCheckContents contents) {
+		return hasNoQuantifiersNoBitvectorExtensions(contents.terms())
+				&& contents.sorts().stream().allMatch(RefinementStrategyUtils::isSupportedByMathsat)
+				&& contents.parameterSorts().stream().noneMatch(s -> SmtSortUtils.isBoolSort(s.getRealSort()));
 	}
 
 	private static boolean isSupportedByMathsat(final Sort sort) {
 		final Sort realSort = sort.getRealSort();
-		if (realSort.isArraySort()
-				&& Arrays.stream(realSort.getArguments()).anyMatch(s -> SmtSortUtils.isBoolSort(s.getRealSort()))) {
+		if (Arrays.stream(realSort.getArguments()).anyMatch(s -> SmtSortUtils.isBoolSort(s.getRealSort()))) {
 			return false;
 		}
 		if (!realSort.isInternal() && realSort.getSortSymbol().isDatatype()) {
 			return false;
 		}
-		return isSupportedByMathsat(Arrays.asList(realSort.getArguments()));
+		return Arrays.stream(realSort.getArguments()).allMatch(RefinementStrategyUtils::isSupportedByMathsat);
 	}
 }

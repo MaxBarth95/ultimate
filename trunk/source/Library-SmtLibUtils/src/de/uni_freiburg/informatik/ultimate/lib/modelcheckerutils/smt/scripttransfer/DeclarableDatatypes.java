@@ -25,6 +25,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -96,6 +97,15 @@ public final class DeclarableDatatypes implements ISmtDeclarable {
 		final Sort[] arguments =
 				Arrays.stream(sort.getArguments()).map(s -> transferSort(script, s, params)).toArray(Sort[]::new);
 		return script.sort(sort.getName(), sort.getIndices(), arguments);
+	}
+
+	/** @return the sorts of the datatypes, applied to their sort parameters */
+	public List<Sort> getSorts() {
+		final List<Sort> result = new ArrayList<>();
+		for (int i = 0; i < mDatatypes.length; i++) {
+			result.add(mDatatypes[i].getSort(null, mSortParams[i] == null ? new Sort[0] : mSortParams[i]));
+		}
+		return result;
 	}
 
 	/** The names of all datatypes declared together. */

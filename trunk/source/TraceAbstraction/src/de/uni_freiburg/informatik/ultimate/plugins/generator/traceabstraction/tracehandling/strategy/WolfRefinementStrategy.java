@@ -29,18 +29,16 @@ package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.t
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfgTransition;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.TraceCheckReasonUnknown.RefinementStrategyExceptionBlacklist;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.tracehandling.IIpTcStrategyModule;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.tracehandling.IRefinementStrategy;
-import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.TermClassifier;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
-import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.interpolantautomata.builders.StraightLineInterpolantAutomatonBuilder;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer.RefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.RefinementStrategyUtils;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.RefinementStrategyUtils.TraceCheckContents;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.StrategyFactory;
 
 /**
@@ -62,16 +60,13 @@ public class WolfRefinementStrategy<L extends IIcfgTransition<?>> extends BasicR
 	static <L extends IIcfgTransition<?>> IIpTcStrategyModule<?, L>[]
 			createModules(final StrategyFactory<L>.StrategyModuleFactory factory) {
 
-		final TermClassifier tc = factory.getTermClassifierForTrace();
 		// the solvers of the trace check declare every symbol of the program, not only those of the trace
-		final Set<Sort> sorts = factory.getSortsOfTraceCheck();
+		final TraceCheckContents contents = factory.getContentsOfTraceCheck();
 		final List<IIpTcStrategyModule<?, L>> rtr = new ArrayList<>();
-		if (RefinementStrategyUtils.hasNoQuantifiersNoBitvectorExtensions(tc)
-				&& RefinementStrategyUtils.isSupportedByMathsat(sorts)) {
-			// no quantifiers and no FP_TO_IEEE_BV_EXTENSION
+		if (RefinementStrategyUtils.isSupportedByMathsat(contents)) {
 			rtr.add(factory.createIpTcStrategyModuleMathsat(InterpolationTechnique.FPandBPonlyIfFpWasNotPerfect));
 		}
-		if (RefinementStrategyUtils.isSupportedByBitwuzla(sorts)) {
+		if (RefinementStrategyUtils.isSupportedByBitwuzla(contents)) {
 			rtr.add(factory.createIpTcStrategyModuleBitwuzla(InterpolationTechnique.FPandBPonlyIfFpWasNotPerfect));
 		}
 		rtr.add(factory.createIpTcStrategyModuleZ3(InterpolationTechnique.FPandBPonlyIfFpWasNotPerfect));

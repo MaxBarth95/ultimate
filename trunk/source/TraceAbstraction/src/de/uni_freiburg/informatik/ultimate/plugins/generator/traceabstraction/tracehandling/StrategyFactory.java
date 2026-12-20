@@ -50,6 +50,7 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.IPredicateUnifier;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.PredicateFactory;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.PredicateUnifier;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableDatatypes;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableFunctionSymbol;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableSortSymbol;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.HistoryRecordingScript;
@@ -103,6 +104,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tr
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WarthogNoAmRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WarthogRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.WolfRefinementStrategy;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.RefinementStrategyUtils.TraceCheckContents;
 
 /**
  * Factory for obtaining an {@link IRefinementStrategy}.
@@ -552,21 +554,23 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 		}
 
 		/**
-		 * @return The sorts that the solver of a trace check meets: the sorts of the trace and the axioms, and the
-		 *         sorts of every symbol and parametric sort declared in the script of the ICFG, since the trace check
-		 *         declares all of them
-		 *         ({@link de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.SmtFunctionsAndAxioms#transferAllSymbols}).
+		 * @return what the solver of a trace check meets: the terms of the trace, of the axioms and of the definitions
+		 *         of functions; their sorts and the sorts of every symbol, parametric sort and datatype declared in the
+		 *         script of the ICFG, since the trace check declares all of them
+		 *         ({@link de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.SmtFunctionsAndAxioms#transferAllSymbols});
+		 *         and the parameter sorts of the declared functions.
 		 */
-		public Set<Sort> getSortsOfTraceCheck() {
+		public TraceCheckContents getContentsOfTraceCheck() {
 			final TermClassifier tc = getTermClassifierForTrace();
 			final Set<Sort> sorts = new HashSet<>();
+			final Set<Sort> parameterSorts = new HashSet<>();
 			final HistoryRecordingScript script = HistoryRecordingScript
 					.extractHistoryRecordingScript(mCfgSmtToolkit.getManagedScript().getScript());
 			if (script != null) {
 				for (final ISmtDeclarable declarable : script.getSymbolTable().values()) {
 					if (declarable instanceof DeclarableFunctionSymbol) {
 						final DeclarableFunctionSymbol fun = (DeclarableFunctionSymbol) declarable;
-						sorts.addAll(Arrays.asList(fun.getParamSorts()));
+						parameterSorts.addAll(Arrays.asList(fun.getParamSorts()));
 						sorts.add(fun.getResultSort());
 						if (fun.getDefinition() != null) {
 							tc.checkTerm(fun.getDefinition());
@@ -580,11 +584,15 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 							params[i] = "S" + i;
 						}
 						sorts.add(script.sort(declarable.getName(), script.sortVariables(params)));
+					} else if (declarable instanceof DeclarableDatatypes) {
+						// a datatype is declared even if no symbol uses it
+						sorts.addAll(((DeclarableDatatypes) declarable).getSorts());
 					}
 				}
 			}
+			sorts.addAll(parameterSorts);
 			sorts.addAll(tc.getOccuringSorts());
-			return sorts;
+			return new TraceCheckContents(tc, sorts, parameterSorts);
 		}
 
 		public IPredicateUnifier getDefaultPredicateUnifier() {

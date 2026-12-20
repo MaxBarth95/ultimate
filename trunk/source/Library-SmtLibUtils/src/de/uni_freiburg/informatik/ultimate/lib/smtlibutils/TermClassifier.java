@@ -32,6 +32,7 @@ import java.util.Set;
 
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.polynomials.SolveForSubjectUtils;
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
+import de.uni_freiburg.informatik.ultimate.logic.Annotation;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
 import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
 import de.uni_freiburg.informatik.ultimate.logic.LambdaTerm;
@@ -63,6 +64,7 @@ public class TermClassifier extends NonRecursive {
 	private final Set<Sort> mOccuringSorts;
 	private final Set<String> mOccuringFunctionNames;
 	private final Set<Integer> mOccuringQuantifiers;
+	private boolean mHasPatterns;
 	private boolean mHasArrays;
 	private boolean mHasNonlinearArithmetic;
 
@@ -71,6 +73,7 @@ public class TermClassifier extends NonRecursive {
 		mOccuringSorts = new HashSet<>();
 		mOccuringFunctionNames = new HashSet<>();
 		mOccuringQuantifiers = new HashSet<>();
+		mHasPatterns = false;
 		mHasArrays = false;
 	}
 
@@ -92,6 +95,13 @@ public class TermClassifier extends NonRecursive {
 
 	public Set<Integer> getOccuringQuantifiers() {
 		return mOccuringQuantifiers;
+	}
+
+	/**
+	 * @return whether a term has a {@code :pattern} annotation (a trigger of a quantifier)
+	 */
+	public boolean hasPatterns() {
+		return mHasPatterns;
 	}
 
 	public boolean hasArrays() {
@@ -156,6 +166,11 @@ public class TermClassifier extends NonRecursive {
 
 		@Override
 		public void walk(final NonRecursive walker, final AnnotatedTerm term) {
+			for (final Annotation annotation : term.getAnnotations()) {
+				if (annotation.getKey().equals(":pattern")) {
+					mHasPatterns = true;
+				}
+			}
 			mTermsInWhichWeAlreadyDescended.add(term);
 			walker.enqueueWalker(new MyWalker(term.getSubterm()));
 		}
