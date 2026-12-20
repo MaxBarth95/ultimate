@@ -241,16 +241,18 @@ public class FunctionInliner extends BoogieTransformer implements IUnmanagedObse
 			final FunctionApplication app = (FunctionApplication) expr;
 			final String name = app.getIdentifier();
 			if (mInlinedFunctions.containsKey(name)) {
-				mCurrentScope = new Scope(mCurrentScope);
 				final FunctionDeclaration fdecl = mInlinedFunctions.get(name);
-				final Expression[] args = app.getArguments();
+				// Process the arguments in the scope of the caller, before the parameters are renamed. Otherwise, an
+				// argument that is named like a parameter would be renamed again, e.g., lt(y, x) would become y < y.
+				final Expression[] args = processExpressions(app.getArguments());
+				mCurrentScope = new Scope(mCurrentScope);
 				int pnr = 0;
 				for (final VarList vl : fdecl.getInParams()) {
 					if (vl.getIdentifiers().length == 0) {
 						pnr++;
 					} else {
 						for (final String i : vl.getIdentifiers()) {
-							mCurrentScope.addRenaming(i, processExpression(args[pnr]));
+							mCurrentScope.addRenaming(i, args[pnr]);
 							pnr++;
 						}
 					}
