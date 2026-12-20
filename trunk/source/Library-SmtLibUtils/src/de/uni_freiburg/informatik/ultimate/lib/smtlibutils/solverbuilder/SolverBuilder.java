@@ -846,6 +846,20 @@ public final class SolverBuilder {
 			return mSolverCommand;
 		}
 
+		/**
+		 * @return The command of MathSAT, which leaves division by zero unspecified, with the semantics of SMT-LIB
+		 *         2.6 instead: (bvudiv x 0) is all ones, (bvurem x 0) is x. MathSAT's help still calls the
+		 *         unspecified result the semantics of SMT-LIB, which it was before version 2.6.
+		 */
+		public String getSolverCommandWithSmtLibDivisionByZero() {
+			final String unspecified = "-theory.bv.div_by_zero_mode=1";
+			final String command = getSolverCommand();
+			if (!command.contains(unspecified)) {
+				throw new UnsupportedOperationException("No division by zero mode in the command of " + this);
+			}
+			return command.replace(unspecified, "-theory.bv.div_by_zero_mode=0");
+		}
+
 		public String getSolverCommand(final long timeout) {
 			if (timeout == -1) {
 				return getSolverCommand();

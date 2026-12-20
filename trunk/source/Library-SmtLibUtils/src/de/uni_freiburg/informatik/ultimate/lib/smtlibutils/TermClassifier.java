@@ -60,6 +60,7 @@ public class TermClassifier extends NonRecursive {
 	private Set<Term> mTermsInWhichWeAlreadyDescended;
 
 	private final Set<String> mOccuringSortNames;
+	private final Set<Sort> mOccuringSorts;
 	private final Set<String> mOccuringFunctionNames;
 	private final Set<Integer> mOccuringQuantifiers;
 	private boolean mHasArrays;
@@ -67,6 +68,7 @@ public class TermClassifier extends NonRecursive {
 
 	public TermClassifier() {
 		mOccuringSortNames = new HashSet<>();
+		mOccuringSorts = new HashSet<>();
 		mOccuringFunctionNames = new HashSet<>();
 		mOccuringQuantifiers = new HashSet<>();
 		mHasArrays = false;
@@ -74,6 +76,14 @@ public class TermClassifier extends NonRecursive {
 
 	public Set<String> getOccuringSortNames() {
 		return mOccuringSortNames;
+	}
+
+	/**
+	 * @return the sorts of all subterms, with their arguments (e.g., {@code (Array Int Bool)}, not only
+	 *         {@code Array}).
+	 */
+	public Set<Sort> getOccuringSorts() {
+		return mOccuringSorts;
 	}
 
 	public Set<String> getOccuringFunctionNames() {
@@ -113,6 +123,7 @@ public class TermClassifier extends NonRecursive {
 			} else {
 				final Sort currentSort = getTerm().getSort();
 				mOccuringSortNames.add(currentSort.getName());
+				mOccuringSorts.add(currentSort);
 				if (currentSort.isArraySort()) {
 					mHasArrays = true;
 				}
@@ -171,6 +182,11 @@ public class TermClassifier extends NonRecursive {
 		@Override
 		public void walk(final NonRecursive walker, final QuantifiedFormula term) {
 			mOccuringQuantifiers.add(term.getQuantifier());
+			// a bound variable need not occur in the subformula, e.g., (exists ((x Int)) true)
+			for (final TermVariable var : term.getVariables()) {
+				mOccuringSortNames.add(var.getSort().getName());
+				mOccuringSorts.add(var.getSort());
+			}
 			walker.enqueueWalker(new MyWalker(term.getSubformula()));
 		}
 

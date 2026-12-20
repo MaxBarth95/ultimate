@@ -26,9 +26,14 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling;
 
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Set;
+
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.TermClassifier;
+import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer.RefinementStrategy;
 
 /**
@@ -58,4 +63,47 @@ public class RefinementStrategyUtils {
 				&& tc.getOccuringQuantifiers().isEmpty();
 	}
 
+	/**
+	 * Sorts of SMT-LIB theories that Bitwuzla supports. It also supports uninterpreted sorts without parameters, but no
+	 * integers, reals, strings, datatypes or parametric sorts.
+	 */
+	private static final Set<String> BITWUZLA_THEORY_SORTS = Set.of(SmtSortUtils.BOOL_SORT,
+			SmtSortUtils.BITVECTOR_SORT, SmtSortUtils.FLOATINGPOINT_SORT, SmtSortUtils.ROUNDINGMODE_SORT,
+			SmtSortUtils.ARRAY_SORT);
+
+	/**
+	 * @return true iff Bitwuzla supports all given sorts and their arguments.
+	 */
+	public static boolean isSupportedByBitwuzla(final Collection<Sort> sorts) {
+		return sorts.stream().allMatch(RefinementStrategyUtils::isSupportedByBitwuzla);
+	}
+
+	private static boolean isSupportedByBitwuzla(final Sort sort) {
+		final Sort realSort = sort.getRealSort();
+		if (realSort.isInternal()) {
+			if (!BITWUZLA_THEORY_SORTS.contains(realSort.getName())) {
+				return false;
+			}
+		} else if (realSort.getSortSymbol().isDatatype() || realSort.getArguments().length > 0) {
+			return false;
+		}
+		return isSupportedByBitwuzla(Arrays.asList(realSort.getArguments()));
+	}
+
+	/**
+	 * @return true iff MathSAT supports all given sorts and their arguments: it rejects arrays whose index or value
+	 *         sort is Bool ("Arrays with Bool as argument are not supported").
+	 */
+	public static boolean isSupportedByMathsat(final Collection<Sort> sorts) {
+		return sorts.stream().allMatch(RefinementStrategyUtils::isSupportedByMathsat);
+	}
+
+	private static boolean isSupportedByMathsat(final Sort sort) {
+		final Sort realSort = sort.getRealSort();
+		if (realSort.isArraySort()
+				&& Arrays.stream(realSort.getArguments()).anyMatch(s -> SmtSortUtils.isBoolSort(s.getRealSort()))) {
+			return false;
+		}
+		return isSupportedByMathsat(Arrays.asList(realSort.getArguments()));
+	}
 }

@@ -5,8 +5,10 @@ file_export_version=3.0
 @de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=0.0.1
 #every error location gets its own verdict
 /instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Stop\ after\ first\ violation\ was\ found=false
-#bit-vector strategy (bitwuzla, Z3, MathSAT); also proves the integer examples
+#bit-vector strategy (MathSAT, Bitwuzla, Z3; each only if it supports every sort of the program); also proves the integer examples
 /instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ refinement\ strategy=WOLF
+#division by zero as in SMT-LIB 2.6 and Strata: (bvudiv x 0) is all ones, (bvurem x 0) is x
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/MathSAT\ divides\ by\ zero\ as\ SMT-LIB=true
 \!/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding=
 @de.uni_freiburg.informatik.ultimate.plugins.blockencoding=0.0.1
 #keeps error locations whose edges are infeasible, so that they still get a verdict of their own

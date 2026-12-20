@@ -26,7 +26,10 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import de.uni_freiburg.informatik.ultimate.automata.IAutomaton;
 import de.uni_freiburg.informatik.ultimate.automata.nestedword.INestedWordAutomaton;
@@ -47,6 +50,10 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.IPredicateUnifier;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.PredicateFactory;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.PredicateUnifier;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableFunctionSymbol;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableSortSymbol;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.HistoryRecordingScript;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.ISmtDeclarable;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.ITraceCheckPreferences.AssertCodeBlockOrder;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.TraceCheckReasonUnknown.RefinementStrategyExceptionBlacklist;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.taskidentifier.TaskIdentifier;
@@ -58,6 +65,7 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils.SimplificationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.TermClassifier;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
+import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheckUtils;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.IPostconditionProvider;
@@ -541,6 +549,42 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 		public TermClassifier getTermClassifierForTrace() {
 			return TraceCheckUtils.classifyTermsInTrace(mCounterexample.getWord(),
 					mCfgSmtToolkit.getSmtFunctionsAndAxioms());
+		}
+
+		/**
+		 * @return The sorts that the solver of a trace check meets: the sorts of the trace and the axioms, and the
+		 *         sorts of every symbol and parametric sort declared in the script of the ICFG, since the trace check
+		 *         declares all of them
+		 *         ({@link de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.SmtFunctionsAndAxioms#transferAllSymbols}).
+		 */
+		public Set<Sort> getSortsOfTraceCheck() {
+			final TermClassifier tc = getTermClassifierForTrace();
+			final Set<Sort> sorts = new HashSet<>();
+			final HistoryRecordingScript script = HistoryRecordingScript
+					.extractHistoryRecordingScript(mCfgSmtToolkit.getManagedScript().getScript());
+			if (script != null) {
+				for (final ISmtDeclarable declarable : script.getSymbolTable().values()) {
+					if (declarable instanceof DeclarableFunctionSymbol) {
+						final DeclarableFunctionSymbol fun = (DeclarableFunctionSymbol) declarable;
+						sorts.addAll(Arrays.asList(fun.getParamSorts()));
+						sorts.add(fun.getResultSort());
+						if (fun.getDefinition() != null) {
+							tc.checkTerm(fun.getDefinition());
+						}
+					} else if (declarable instanceof DeclarableSortSymbol
+							&& ((DeclarableSortSymbol) declarable).getArity() > 0) {
+						// a parametric sort is declared even if no symbol uses it
+						final int arity = ((DeclarableSortSymbol) declarable).getArity();
+						final String[] params = new String[arity];
+						for (int i = 0; i < arity; i++) {
+							params[i] = "S" + i;
+						}
+						sorts.add(script.sort(declarable.getName(), script.sortVariables(params)));
+					}
+				}
+			}
+			sorts.addAll(tc.getOccuringSorts());
+			return sorts;
 		}
 
 		public IPredicateUnifier getDefaultPredicateUnifier() {

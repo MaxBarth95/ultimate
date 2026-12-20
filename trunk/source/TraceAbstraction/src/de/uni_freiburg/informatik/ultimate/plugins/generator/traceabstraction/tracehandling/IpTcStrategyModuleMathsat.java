@@ -57,7 +57,11 @@ public class IpTcStrategyModuleMathsat<L extends IIcfgTransition<?>> extends IpT
 
 	@Override
 	protected SolverSettings getSolverSettings() {
-		return mPrefs.constructSolverSettings(mTaskIdentifier).setUseExternalSolver(ExternalSolver.MATHSAT)
+		final String command = mPrefs.getMathsatSmtLibDivisionByZero()
+				? ExternalSolver.MATHSAT.getSolverCommandWithSmtLibDivisionByZero()
+				: ExternalSolver.MATHSAT.getSolverCommand();
+		return mPrefs.constructSolverSettings(mTaskIdentifier)
+				.setUseExternalSolver(true, command, ExternalSolver.MATHSAT.getDefaultLogic())
 				.setSolverMode(SolverMode.External_ModelsAndUnsatCoreMode);
 	}
 }

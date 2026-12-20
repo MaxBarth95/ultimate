@@ -86,6 +86,10 @@ public class DeclarableSortSymbol implements ISmtDeclarable {
 		return mName;
 	}
 
+	public int getArity() {
+		return mArity;
+	}
+
 	@Override
 	public String toString() {
 		return "(" + PrintTerm.quoteIdentifier(mName) + " " + mArity + ")";

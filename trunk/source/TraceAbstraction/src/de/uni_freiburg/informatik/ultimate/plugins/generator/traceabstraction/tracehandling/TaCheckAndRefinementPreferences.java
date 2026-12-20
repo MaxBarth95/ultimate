@@ -92,6 +92,7 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 	private final boolean mDumpFeatureVectors;
 	private final boolean mCompressDumpedScript;
 	private final Map<String, String> mAdditionalSolverOptions;
+	private final boolean mMathsatSmtLibDivisionByZero;
 	private final boolean mUseMinimalUnsatCoreEnumerationForSmtInterpol;
 	private final RefinementStrategy mAcceleratedInterpolationRefinementStrategy;
 
@@ -172,6 +173,8 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 				TraceAbstractionPreferenceInitializer.LABEL_USE_MINIMAL_UNSAT_CORE_ENUMERATION_FOR_SMTINTERPOL);
 		mAdditionalSolverOptions =
 				ultimatePrefs.getKeyValueMap(TraceAbstractionPreferenceInitializer.LABEL_ADDITIONAL_SMT_OPTIONS);
+		mMathsatSmtLibDivisionByZero =
+				ultimatePrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_MATHSAT_SMTLIB_DIVISION_BY_ZERO);
 	}
 
 	private String getFeatureVectorsDumpPath() {
@@ -330,6 +333,13 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 
 	public Map<String, String> getAdditionalSolverOptions() {
 		return mAdditionalSolverOptions;
+	}
+
+	/**
+	 * @return true iff MathSAT is to divide by zero as SMT-LIB 2.6 says, as the other solvers do.
+	 */
+	public boolean getMathsatSmtLibDivisionByZero() {
+		return mMathsatSmtLibDivisionByZero;
 	}
 
 	public static class TaAssertCodeBlockOrder extends AssertCodeBlockOrder {

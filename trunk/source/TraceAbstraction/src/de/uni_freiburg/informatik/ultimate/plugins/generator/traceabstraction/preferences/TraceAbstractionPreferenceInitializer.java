@@ -311,6 +311,13 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 	private static final Map<String, String> DEF_ADDITIONAL_SMT_OPTIONS =
 			IcfgPreferenceInitializer.DEF_ADDITIONAL_SMT_OPTIONS;
 
+	public static final String LABEL_MATHSAT_SMTLIB_DIVISION_BY_ZERO = "MathSAT divides by zero as SMT-LIB";
+	private static final boolean DEF_MATHSAT_SMTLIB_DIVISION_BY_ZERO = false;
+	private static final String DESC_MATHSAT_SMTLIB_DIVISION_BY_ZERO =
+			"Run MathSAT with -theory.bv.div_by_zero_mode=0, the semantics of SMT-LIB 2.6 that the other solvers "
+					+ "implement: (bvudiv x 0) is all ones and (bvurem x 0) is x. Otherwise MathSAT leaves the result "
+					+ "unspecified (mode 1), which is enough for C, where division by zero is undefined.";
+
 	public static final String LABEL_USE_MINIMAL_UNSAT_CORE_ENUMERATION_FOR_SMTINTERPOL =
 			"Use minimal unsat core enumeration";
 	private static final boolean DEF_USE_MINIMAL_UNSAT_CORE_ENUMERATION_FOR_SMTINTERPOL = false;
@@ -763,7 +770,10 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 								DEF_USE_MINIMAL_UNSAT_CORE_ENUMERATION_FOR_SMTINTERPOL,
 								DESC_USE_MINIMAL_UNSAT_CORE_ENUMERATION_FOR_SMTINTERPOL, PreferenceType.Boolean),
 						new UltimatePreferenceItem<>(LABEL_ADDITIONAL_SMT_OPTIONS, DEF_ADDITIONAL_SMT_OPTIONS,
-								PreferenceType.KeyValue)),
+								PreferenceType.KeyValue),
+						new UltimatePreferenceItem<>(LABEL_MATHSAT_SMTLIB_DIVISION_BY_ZERO,
+								DEF_MATHSAT_SMTLIB_DIVISION_BY_ZERO, DESC_MATHSAT_SMTLIB_DIVISION_BY_ZERO,
+								PreferenceType.Boolean)),
 
 				new UltimatePreferenceItem<>(LABEL_INTERPOLATED_LOCS, DEF_INTERPOLANTS, PreferenceType.Combo,
 						InterpolationTechnique.values()),
