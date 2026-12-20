@@ -92,7 +92,7 @@ public class RefinementStrategyUtils {
 
 	/**
 	 * @return true iff MathSAT supports all given sorts and their arguments: it rejects arrays whose index or value
-	 *         sort is Bool ("Arrays with Bool as argument are not supported").
+	 *         sort is Bool ("Arrays with Bool as argument are not supported") and has no datatypes.
 	 */
 	public static boolean isSupportedByMathsat(final Collection<Sort> sorts) {
 		return sorts.stream().allMatch(RefinementStrategyUtils::isSupportedByMathsat);
@@ -102,6 +102,9 @@ public class RefinementStrategyUtils {
 		final Sort realSort = sort.getRealSort();
 		if (realSort.isArraySort()
 				&& Arrays.stream(realSort.getArguments()).anyMatch(s -> SmtSortUtils.isBoolSort(s.getRealSort()))) {
+			return false;
+		}
+		if (!realSort.isInternal() && realSort.getSortSymbol().isDatatype()) {
 			return false;
 		}
 		return isSupportedByMathsat(Arrays.asList(realSort.getArguments()));

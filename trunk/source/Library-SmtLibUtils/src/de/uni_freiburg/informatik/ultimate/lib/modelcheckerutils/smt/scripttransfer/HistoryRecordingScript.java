@@ -31,9 +31,11 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.Hashtable;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.ISmtDeclarable.IllegalSmtDeclarableUsageException;
+import de.uni_freiburg.informatik.ultimate.logic.DataType;
 import de.uni_freiburg.informatik.ultimate.logic.SMTLIBException;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
 import de.uni_freiburg.informatik.ultimate.logic.Sort;
@@ -110,6 +112,20 @@ public class HistoryRecordingScript extends WrapperScript {
 	}
 
 	@Override
+	public void declareDatatype(final DataType datatype, final DataType.Constructor[] constrs) {
+		super.declareDatatype(datatype, constrs);
+		insert(new DeclarableDatatypes(new DataType[] { datatype }, new DataType.Constructor[][] { constrs },
+				new Sort[][] { null }));
+	}
+
+	@Override
+	public void declareDatatypes(final DataType[] datatypes, final DataType.Constructor[][] constrs,
+			final Sort[][] sortParams) {
+		super.declareDatatypes(datatypes, constrs, sortParams);
+		insert(new DeclarableDatatypes(datatypes, constrs, sortParams));
+	}
+
+	@Override
 	public void push(final int levels) {
 		super.push(levels);
 		assert levels > 0;
@@ -138,8 +154,10 @@ public class HistoryRecordingScript extends WrapperScript {
 					markerCount++;
 					break;
 				}
-				final ISmtDeclarable old = mSymbolTable.remove(current.getName());
-				assert old != null;
+				for (final String name : names(current)) {
+					final ISmtDeclarable old = mSymbolTable.remove(name);
+					assert old != null;
+				}
 			}
 		}
 		assert markerCount == levels;
@@ -151,8 +169,18 @@ public class HistoryRecordingScript extends WrapperScript {
 
 	private void insert(final ISmtDeclarable declarable) {
 		mHistory.push(declarable);
-		final ISmtDeclarable old = mSymbolTable.put(declarable.getName(), declarable);
-		assert old == null : "overwriting already existing symbol in history: " + old;
+		for (final String name : names(declarable)) {
+			final ISmtDeclarable old = mSymbolTable.put(name, declarable);
+			assert old == null : "overwriting already existing symbol in history: " + old;
+		}
+	}
+
+	/** The names under which the symbol table knows a declaration: all sorts of datatypes declared together. */
+	private static List<String> names(final ISmtDeclarable declarable) {
+		if (declarable instanceof DeclarableDatatypes) {
+			return ((DeclarableDatatypes) declarable).getNames();
+		}
+		return List.of(declarable.getName());
 	}
 
 	/**

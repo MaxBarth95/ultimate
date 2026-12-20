@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.Map;
 
+import de.uni_freiburg.informatik.ultimate.logic.DataType;
 import de.uni_freiburg.informatik.ultimate.logic.FormulaLet;
 import de.uni_freiburg.informatik.ultimate.logic.PrintTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuotedObject;
@@ -221,6 +222,85 @@ public class SmtCommandUtils {
 		@Override
 		public String toString() {
 			return buildString(mSort, mArity);
+		}
+
+		@Override
+		public Void executeWithExecutor(final Executor executor, final PrintWriter pw) {
+			final String command = toString();
+			if (pw != null) {
+				pw.println(command);
+			}
+			executor.input(command);
+			executor.parseSuccess();
+			return null;
+		}
+	}
+
+	/**
+	 * Declares datatypes, always in the form of {@code declare-datatypes}.
+	 */
+	public static class DeclareDatatypesCommand implements ISmtCommand<Void> {
+		private final DataType[] mDatatypes;
+		private final DataType.Constructor[][] mConstructors;
+		private final Sort[][] mSortParams;
+
+		/**
+		 * @param sortParams
+		 *            the sort parameters of each datatype, null for a datatype without parameters
+		 */
+		public DeclareDatatypesCommand(final DataType[] datatypes, final DataType.Constructor[][] constructors,
+				final Sort[][] sortParams) {
+			mDatatypes = datatypes;
+			mConstructors = constructors;
+			mSortParams = sortParams;
+		}
+
+		public static String buildString(final DataType[] datatypes, final DataType.Constructor[][] constructors,
+				final Sort[][] sortParams) {
+			final StringBuilder sb = new StringBuilder("(declare-datatypes (");
+			for (int i = 0; i < datatypes.length; i++) {
+				sb.append(i == 0 ? "(" : " (").append(PrintTerm.quoteIdentifier(datatypes[i].getName())).append(' ')
+						.append(sortParams[i] == null ? 0 : sortParams[i].length).append(')');
+			}
+			sb.append(") (");
+			for (int i = 0; i < datatypes.length; i++) {
+				if (i > 0) {
+					sb.append(' ');
+				}
+				if (sortParams[i] != null) {
+					sb.append("(par (");
+					for (int j = 0; j < sortParams[i].length; j++) {
+						sb.append(j == 0 ? "" : " ").append(sortParams[i][j]);
+					}
+					sb.append(") ");
+				}
+				sb.append('(');
+				for (int j = 0; j < constructors[i].length; j++) {
+					final DataType.Constructor constructor = constructors[i][j];
+					sb.append(j == 0 ? "(" : " (").append(PrintTerm.quoteIdentifier(constructor.getName()));
+					for (int k = 0; k < constructor.getArgumentSorts().length; k++) {
+						sb.append(" (").append(PrintTerm.quoteIdentifier(constructor.getSelectors()[k])).append(' ')
+								.append(constructor.getArgumentSorts()[k]).append(')');
+					}
+					sb.append(')');
+				}
+				sb.append(')');
+				if (sortParams[i] != null) {
+					sb.append(')');
+				}
+			}
+			return sb.append("))").toString();
+		}
+
+		@Override
+		public Void executeWithScript(final Script script) {
+			script.declareDatatypes(mDatatypes, mConstructors, mSortParams);
+			return null;
+		}
+
+		@Override
+		public String toString() {
+			return buildString(mDatatypes, mConstructors, mSortParams);
 		}
 
 		@Override

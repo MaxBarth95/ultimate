@@ -36,6 +36,7 @@ import java.util.Map;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.logic.Assignments;
+import de.uni_freiburg.informatik.ultimate.logic.DataType;
 import de.uni_freiburg.informatik.ultimate.logic.Logics;
 import de.uni_freiburg.informatik.ultimate.logic.Model;
 import de.uni_freiburg.informatik.ultimate.logic.NoopScript;
@@ -107,6 +108,23 @@ public class Scriptor extends NoopScript {
 	public void declareSort(final String sort, final int arity) throws SMTLIBException {
 		super.declareSort(sort, arity);
 		mExecutor.input(SmtCommandUtils.DeclareSortCommand.buildString(sort, arity));
+		mExecutor.parseSuccess();
+	}
+
+	@Override
+	public void declareDatatype(final DataType datatype, final DataType.Constructor[] constrs)
+			throws SMTLIBException {
+		super.declareDatatype(datatype, constrs);
+		mExecutor.input(SmtCommandUtils.DeclareDatatypesCommand.buildString(new DataType[] { datatype },
+				new DataType.Constructor[][] { constrs }, new Sort[][] { null }));
+		mExecutor.parseSuccess();
+	}
+
+	@Override
+	public void declareDatatypes(final DataType[] datatypes, final DataType.Constructor[][] constrs,
+			final Sort[][] sortParams) throws SMTLIBException {
+		super.declareDatatypes(datatypes, constrs, sortParams);
+		mExecutor.input(SmtCommandUtils.DeclareDatatypesCommand.buildString(datatypes, constrs, sortParams));
 		mExecutor.parseSuccess();
 	}
 

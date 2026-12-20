@@ -183,6 +183,19 @@ action code {:
 			if (conversion != null) {
 				return conversion;
 			}
+			if (resultSort != null) {
+				// (as f S) also qualifies a function that is not overloaded in its result, e.g. the constructor of
+				// a datatype without parameters; the theory finds such a function only without the result sort
+				Term unqualified;
+				try {
+					unqualified = parser.getScript().term(name, indices, null, param);
+				} catch (SMTLIBException notUnique) {
+					unqualified = null;
+				}
+				if (unqualified != null && unqualified.getSort() == resultSort) {
+					return unqualified;
+				}
+			}
 			return parser.getScript().term(name, indices, resultSort, param);
 		} catch (SMTLIBException se) {
 			parser.report_error("Undeclared function symbol "+name, fsym);

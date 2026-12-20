@@ -42,6 +42,7 @@ import java.util.Map;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.logic.Assignments;
+import de.uni_freiburg.informatik.ultimate.logic.DataType;
 import de.uni_freiburg.informatik.ultimate.logic.Logics;
 import de.uni_freiburg.informatik.ultimate.logic.Model;
 import de.uni_freiburg.informatik.ultimate.logic.NoopScript;
@@ -51,6 +52,7 @@ import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 import de.uni_freiburg.informatik.ultimate.smtsolver.external.SmtCommandUtils.AssertCommand;
 import de.uni_freiburg.informatik.ultimate.smtsolver.external.SmtCommandUtils.DeclareFunCommand;
+import de.uni_freiburg.informatik.ultimate.smtsolver.external.SmtCommandUtils.DeclareDatatypesCommand;
 import de.uni_freiburg.informatik.ultimate.smtsolver.external.SmtCommandUtils.DeclareSortCommand;
 import de.uni_freiburg.informatik.ultimate.smtsolver.external.SmtCommandUtils.DefineFunCommand;
 import de.uni_freiburg.informatik.ultimate.smtsolver.external.SmtCommandUtils.DefineSortCommand;
@@ -161,6 +163,21 @@ public class NonIncrementalScriptor extends NoopScript {
 	public void declareSort(final String sort, final int arity) throws SMTLIBException {
 		super.declareSort(sort, arity);
 		addToCurrentAssertionStack(new DeclareSortCommand(sort, arity));
+	}
+
+	@Override
+	public void declareDatatype(final DataType datatype, final DataType.Constructor[] constrs)
+			throws SMTLIBException {
+		super.declareDatatype(datatype, constrs);
+		addToCurrentAssertionStack(new DeclareDatatypesCommand(new DataType[] { datatype },
+				new DataType.Constructor[][] { constrs }, new Sort[][] { null }));
+	}
+
+	@Override
+	public void declareDatatypes(final DataType[] datatypes, final DataType.Constructor[][] constrs,
+			final Sort[][] sortParams) throws SMTLIBException {
+		super.declareDatatypes(datatypes, constrs, sortParams);
+		addToCurrentAssertionStack(new DeclareDatatypesCommand(datatypes, constrs, sortParams));
 	}
 
 	@Override

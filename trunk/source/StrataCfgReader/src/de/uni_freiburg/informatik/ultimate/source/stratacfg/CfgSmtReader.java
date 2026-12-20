@@ -74,6 +74,7 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.normalforms.UnfTransf
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
 import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
+import de.uni_freiburg.informatik.ultimate.logic.DataType;
 import de.uni_freiburg.informatik.ultimate.logic.FormulaUnLet;
 import de.uni_freiburg.informatik.ultimate.logic.PrintTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
@@ -113,8 +114,10 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  * and are asserted in the script; the other axioms of a graph are assumed on an edge from a new entry location to its
  * initial location. Axioms are closed formulas, so this is the same as assuming them in every state of the graph.
  *
+ * Datatypes are declared in the script too; their constructors and selectors are functions of the theory.
+ *
  * What the reader does not support it rejects with {@link Kind#UNSUPPORTED}, naming it, and it never ignores anything:
- * datatypes, recursive definitions, sort definitions with parameters, sorts other than {@code Bool}, {@code Int},
+ * recursive definitions, sort definitions with parameters, sorts other than {@code Bool}, {@code Int},
  * {@code Real}, bit-vectors, floating-point numbers, arrays and uninterpreted sorts (such as strings, sequences and
  * regular languages), symbols that Ultimate's term parser does not know, other versions of the format, kinds of
  * properties and fields it does not know. Malformed JSON or SMT-LIB text is rejected with {@link Kind#SYNTAX}.
@@ -738,8 +741,7 @@ public final class CfgSmtReader {
 	 */
 	private static String unsupported(final Sort sort) {
 		final Sort real = sort.getRealSort();
-		if (real.isInternal() ? !SUPPORTED_SORTS.contains(real.getName())
-				: real.getSortSymbol().isDatatype() || real.isSortVariable()) {
+		if (real.isInternal() && !SUPPORTED_SORTS.contains(real.getName())) {
 			return real.toString();
 		}
 		for (final Sort argument : real.getArguments()) {
@@ -789,9 +791,18 @@ public final class CfgSmtReader {
 	}
 
 	private Sort parseSort(final SExpr text, final String where) throws CfgSmtException {
+		return parseSort(text, Map.of(), where);
+	}
+
+	/**
+	 * @param params
+	 *            the sort parameters in scope, by name
+	 */
+	private Sort parseSort(final SExpr text, final Map<String, Sort> params, final String where)
+			throws CfgSmtException {
 		final Sort sort;
 		try {
-			sort = sort(text);
+			sort = sort(text, params);
 		} catch (final SMTLIBException e) {
 			if (isUnknownSymbol(e)) {
 				// a sort that the script does not know
@@ -812,9 +823,10 @@ public final class CfgSmtReader {
 		return sort;
 	}
 
-	private Sort sort(final SExpr text) {
+	private Sort sort(final SExpr text, final Map<String, Sort> params) {
 		if (text.isAtom()) {
-			return mScript.sort(unquote(text.atom()));
+			final Sort param = params.get(unquote(text.atom()));
+			return param != null ? param : mScript.sort(unquote(text.atom()));
 		}
 		if (text.size() == 0 || !text.child(0).isAtom()) {
 			throw new IllegalArgumentException("no sort");
@@ -835,7 +847,7 @@ public final class CfgSmtReader {
 		}
 		final Sort[] arguments = new Sort[text.size() - 1];
 		for (int i = 1; i < text.size(); i++) {
-			arguments[i - 1] = sort(text.child(i));
+			arguments[i - 1] = sort(text.child(i), params);
 		}
 		return mScript.sort(unquote(text.child(0).atom()), arguments);
 	}
@@ -930,10 +942,35 @@ public final class CfgSmtReader {
 					text, symbols);
 			return;
 		}
-		case "declare-datatype":
-		case "declare-datatypes":
-			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
-					"Datatypes are not supported yet: " + quote(text));
+		case "declare-datatype": {
+			expect(decl, 3, text);
+			declareDatatypes(List.of(symbol(decl.child(1), text)), List.of(decl.child(2)), text);
+			return;
+		}
+		case "declare-datatypes": {
+			expect(decl, 3, text);
+			final List<String> names = new ArrayList<>();
+			final List<Integer> arities = new ArrayList<>();
+			for (final SExpr sortDecl : decl.child(1).children()) {
+				if (sortDecl.isAtom() || sortDecl.size() != 2) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+				}
+				names.add(symbol(sortDecl.child(0), text));
+				arities.add(arity(sortDecl.child(1), text));
+			}
+			if (decl.child(2).isAtom() || decl.child(2).size() != names.size()) {
+				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+			}
+			for (int i = 0; i < names.size(); i++) {
+				final int params = parameters(decl.child(2).child(i)).size();
+				if (params != arities.get(i)) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text)
+							+ ": " + names.get(i) + " has " + params + " parameters, not " + arities.get(i));
+				}
+			}
+			declareDatatypes(names, decl.child(2).children(), text);
+			return;
+		}
 		case "define-fun-rec":
 		case "define-funs-rec":
 			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
@@ -942,6 +979,82 @@ public final class CfgSmtReader {
 			throw new CfgSmtException(Kind.UNSUPPORTED, fileLocation(),
 					"The command " + command + " is not supported as a declaration: " + quote(text));
 		}
+	}
+
+	/**
+	 * Declares datatypes in the script; their constructors and selectors are functions of the theory, not of the
+	 * program.
+	 *
+	 * @param declarations
+	 *            for each datatype, its constructors, or {@code (par (params) constructors)}
+	 */
+	private void declareDatatypes(final List<String> names, final List<SExpr> declarations, final String text)
+			throws CfgSmtException {
+		final String where = "declaration " + quote(text);
+		final DataType[] datatypes = new DataType[names.size()];
+		try {
+			for (int i = 0; i < names.size(); i++) {
+				datatypes[i] = mScript.datatype(names.get(i), parameters(declarations.get(i)).size());
+			}
+		} catch (final SMTLIBException e) {
+			throw cannotDeclare(text, e);
+		}
+		final DataType.Constructor[][] constructors = new DataType.Constructor[names.size()][];
+		final Sort[][] sortParams = new Sort[names.size()][];
+		for (int i = 0; i < names.size(); i++) {
+			final List<String> paramNames = parameters(declarations.get(i));
+			final Map<String, Sort> params = new HashMap<>();
+			if (!paramNames.isEmpty()) {
+				sortParams[i] = mScript.sortVariables(paramNames.toArray(String[]::new));
+				for (int j = 0; j < paramNames.size(); j++) {
+					params.put(paramNames.get(j), sortParams[i][j]);
+				}
+			}
+			final SExpr constrs = paramNames.isEmpty() ? declarations.get(i) : declarations.get(i).child(2);
+			if (constrs.isAtom() || constrs.size() == 0) {
+				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+			}
+			constructors[i] = new DataType.Constructor[constrs.size()];
+			for (int j = 0; j < constrs.size(); j++) {
+				final SExpr constr = constrs.child(j);
+				if (constr.isAtom() || constr.size() == 0) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+				}
+				final String[] selectors = new String[constr.size() - 1];
+				final Sort[] argumentSorts = new Sort[constr.size() - 1];
+				for (int k = 1; k < constr.size(); k++) {
+					final SExpr selector = constr.child(k);
+					if (selector.isAtom() || selector.size() != 2) {
+						throw new CfgSmtException(Kind.SYNTAX, fileLocation(), "Malformed declaration " + quote(text));
+					}
+					selectors[k - 1] = symbol(selector.child(0), text);
+					argumentSorts[k - 1] = parseSort(selector.child(1), params, where);
+				}
+				try {
+					constructors[i][j] = mScript.constructor(symbol(constr.child(0), text), selectors, argumentSorts);
+				} catch (final SMTLIBException e) {
+					throw cannotDeclare(text, e);
+				}
+			}
+		}
+		try {
+			mScript.declareDatatypes(datatypes, constructors, sortParams);
+		} catch (final SMTLIBException e) {
+			throw cannotDeclare(text, e);
+		}
+	}
+
+	/** The names of the sort parameters of a datatype declaration {@code (par (params) constructors)}, else none. */
+	private static List<String> parameters(final SExpr declaration) {
+		if (declaration.isAtom() || declaration.size() != 3 || !"par".equals(declaration.child(0).atom())
+				|| declaration.child(1).isAtom()) {
+			return List.of();
+		}
+		final List<String> result = new ArrayList<>();
+		for (final SExpr param : declaration.child(1).children()) {
+			result.add(unquote(String.valueOf(param.atom())));
+		}
+		return result;
 	}
 
 	/** The parameters and the body of a defined function. */
