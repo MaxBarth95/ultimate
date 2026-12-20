@@ -261,5 +261,5 @@ Greedy order (each round lifts the feature that unblocks the most programs not y
 - **Strings, sequences and `cover` are next**, with 110 to 117 programs each in the greedy order.
 - **Accepted is not verified.** Of the 114 newly accepted programs, Automizer decides 70 (66 as Strata does, 4 that
   Strata leaves unknown, no opposite verdict) and times out on 34, which keep a lambda definition (`LAMBDAS.md` §6,
-  §8). Ground instances of the definitions (`LAMBDAS.md` §7 item 1) would address those without unblocking any
-  further program.
+  §8). Ground facts instead of the definitions would avoid those timeouts only under strong conditions
+  (`LAMBDAS.md` §7 item 1: the form first proposed is unsound), and would unblock no further program.

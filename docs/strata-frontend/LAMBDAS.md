@@ -271,8 +271,8 @@ make a model spurious.
     plugin does not set it: it would change Ultimate's solver settings for every Strata program, and a timeout
     and a fast `unknown` give the same verdict for these programs.
   - This repeats the earlier experience with quantified axioms in Ultimate: `IrrelevantAxioms`, and the `rec` and
-    datatype axioms (`LIMITATIONS.md` §5.2), which the frontend therefore replaced by ground facts. §7 item 1 is the
-    same remedy for lambdas.
+    datatype axioms (`LIMITATIONS.md` §5.2), which the frontend therefore replaced by ground facts. For lambdas, ground
+    facts are not sound in general (§7 item 1).
 - **Beta-reduction is the general remedy.** It removes a definition wherever the function position is a lambda
   term, also after inlining. The resulting query is quantifier-free unless the program has its own quantifiers. It
   does not see through assignments: `g := fun ...; g(1)` keeps the axiom.
@@ -286,18 +286,41 @@ make a model spurious.
   - PQE does run on transition formulas in sequential composition (large block encoding, "Simplify code blocks").
     That makes `g = lambda1(y)` disappear by DER, which leaves `select(lambda1(y), 1)` for the trigger.
   - It cannot help with the timeouts: they come from the definitions of lambdas held in state, which no
-    elimination of quantified variables reaches. The remedy for those is §7 item 1.
+    elimination of quantified variables reaches. Ground facts would avoid them only under strong conditions
+    (§7 item 1).
 
 ## 7. Open questions
 
-1. **Ground instances instead of quantified definitions.** At each application `t[a]` whose function position is
-   not a lambda term, add for each lambda `K` of the matching type the valid instance
-   `t == $lambdaK(cK(t)) ==> t[a] == e(cK(t), a)`, with fresh functions `cK` that recover the captures
-   (`cK($lambdaK(s̄)) == s̄`). Every fact is an instance of a definition, so SAFE stays sound, and the queries are
-   quantifier-free, which removes the timeouts of §6. A counterexample then needs an argument like §5.3 for the
-   equalities between function values that the program states (`ext`), and needs the type of `t`, which the
-   exporter knows. This is the datatype-facts design (`LIMITATIONS.md` §4) applied to lambdas. Not done in this
-   step: the definitions stay Strata's.
+1. **Ground instances instead of quantified definitions: not sound in the form first proposed, and not done.** The
+   idea was the datatype-facts design (`LIMITATIONS.md` §4) applied to lambdas: at each application `t[a]` whose
+   function position is not a lambda term, assume for each lambda `K` of the matching type the instance
+   `t == $lambdaK(cK(t)) ==> t[a] == e(cK(t), a)`, where new functions `cK` recover the captures. The queries would
+   be quantifier-free, so the timeouts of §6 would go. Checked on 2026-12-20, it does not work as a general remedy:
+   - **A fact at the application cannot name the captures.** They are the values at the lambda's creation; `y` may
+     have changed since `g := fun z => z + y`. Hence the functions `cK`, which need a fact at the creation.
+   - **The fact first proposed, `cK($lambdaK(s̄)) == s̄`, is unsound.** It says that `$lambdaK` is injective in its
+     captures, which is false: `fun x => y * 0` is the same function for `y = 1` and `y = 2`. With both facts,
+     `f1 == f2` becomes false where Strata, which is extensional, has it true: `if (f1 == f2) { assert false; }`
+     would be SAFE where a real execution fails (a false SAFE), and the negated claim a false UNSAFE.
+   - **The sound choice fact, `$lambdaK(cK($lambdaK(s̄))) == $lambdaK(s̄)`, is useless.** It says only that
+     `cK` picks *some* captures that give the same function, never the ones at the creation. z3 finds a model of
+     `g == lam1(y)`, the choice fact and the instance in which `g[1] != 1 + y` (`y = 38`, `c(g) = -1`), so not
+     even `g := fun z => z + y; assert g(1) == 1 + y` is proved
+     ([`lambda-probes/ground/hilbert.smt2`](lambda-probes/ground/hilbert.smt2): `sat`).
+   - **The injective fact makes that proof go through**
+     ([`injective.smt2`](lambda-probes/ground/injective.smt2): `unsat`), and it is harmless where the program
+     cannot tell two equal functions apart. Then a model can take lambdas with different captures as different
+     arrays that agree with the real functions everywhere the program looks (argued, not proved). That needs all of
+     the following, else the quantified definitions would have to stay:
+     - no equality or disequality on a type that contains a function type (also datatype and map equality);
+     - no map indexed by a type that contains a function type (a store observes the equality of keys);
+     - no application of a function value under one of the program's quantifiers (it looks at every index);
+     - an infinite argument type for each lambda (`int`, `real`, ...), so that an index exists where the arrays
+       may differ unobserved;
+     - instantiation that closes in finitely many steps: no lambda may be applicable to a function of its own type
+       that it captures (`twice`), else the instances of instances do not end and a counterexample could rest on
+       an application left without one.
+   - **Decision (user, 2026-12-20):** not implemented. The definitions stay Strata's, with the timeouts of §6.
 2. **Quantifiers over function types.** Ultimate could accept them, keep SAFE, and turn UNSAFE into unknown, as
    Strata does. This needs a result transformation in Ultimate (from the plugin or a post-processing step), which
    does not exist.

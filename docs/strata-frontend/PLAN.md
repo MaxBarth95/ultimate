@@ -541,7 +541,9 @@ expressiveness against Strata, soundness and results: `LAMBDAS.md`; the plan: `p
   inlines functions whose signature has a function type, beta-reduces applications of lambda terms, drops unused
   definitions, and gives the remaining ones Strata's trigger. Programs without a function type pass unchanged.
 - **Decision (user):** keep Strata's quantified definitions and let z3 time out on them, with no extra solver
-  option. Ground instances of the definitions are the open alternative (`LAMBDAS.md` §7 item 1).
+  option. Ground instances of the definitions were examined afterwards and not done: the form first proposed is
+  unsound, the sound choice form proves nothing, and the injective form is sound only under strong conditions
+  (`LAMBDAS.md` §7 item 1).
 - **Tests:** 9 `lambda_*` regression files and `unsupported_lambda_quant`, from a matrix of constructs (probes in
   `lambda-probes/`); `unsupported_lambda` became `lambda_eta`; `unsupported_heap_api` expects its remaining
   rejections. `StrataRegressionTestSuite`: 260 run, 1 failure (`LoopSimple`, pre-existing with assertions on).

@@ -195,3 +195,6 @@ The exporter's golden tests are unchanged: 71 of 71.
   constructs that finish.
 - Full-set rerun not done: programs without a function type are unchanged by construction, and the census shows
   that none of them changed (LAMBDAS.md §8.2).
+- Ground instances, examined afterwards (2026-12-20): the injective capture fact first proposed is unsound, the
+  sound choice fact proves nothing, and the injective fact is sound only under strong conditions. Decision (user):
+  only correct the docs (LAMBDAS.md §7 item 1).

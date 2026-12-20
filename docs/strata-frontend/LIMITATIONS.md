@@ -324,8 +324,8 @@ Strata's SMT arrays; each lambda is Strata's lifted function with its quantified
 `StrataLambdaEncoder` beta-reduces applications of lambda terms, after inlining functions whose signature has a
 function type, and drops definitions that nothing uses. The one new rejection is a quantifier over a type that
 contains a function type, since a solver's model may contain only some of the functions (Strata reports such
-`sat` answers as unknown). Not chosen: ground instances of the definitions instead of the quantified definitions
-(`LAMBDAS.md` §7 item 1), which would avoid the timeouts of §5.2.
+`sat` answers as unknown). Not chosen: ground instances of the definitions instead of the quantified ones, which
+would avoid the timeouts of §5.2 but are sound only under strong conditions (`LAMBDAS.md` §7 item 1).
 
 ### 4.7 Results, backtranslation and errors
 
@@ -449,8 +449,8 @@ Only items that the sources support. Since step 13 each of them is work in Ultim
 exporter. Numbers are programs that use the construct, and in brackets those blocked by it alone (`census.md`,
 step 15), in the census's greedy order where it applies.
 1. **Lambdas held in state** (34 of the 114 programs that step 15 accepts time out). Ground instances of the lambda
-   definitions instead of the quantified ones (`LAMBDAS.md` §7 item 1), and quantifiers over function types (36; 18),
-   which need a result that turns UNSAFE into unknown.
+   definitions would avoid the timeouts, but are sound only under strong conditions (`LAMBDAS.md` §7 item 1). Also
+   quantifiers over function types (36; 18), which need a result that turns UNSAFE into unknown.
 2. **Strings and regular expressions** (221 and 51; 117 and 1, and 47 need exactly both), **sequences** (133; 88) and
    **sets** (29; 24). Ultimate has no syntax for them. The exporter names Strata's operators exactly
    (`{:strata_op}`), so a plugin could map them to SMT-LIB's theories. Whether `{:builtin}` sorts work with
