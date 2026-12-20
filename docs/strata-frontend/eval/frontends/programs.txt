@@ -1,0 +1,29 @@
+# Handwritten programs (frontends/python, frontends/laurel) and the .lr.st files of Strata. $FRONTENDS is
+# docs/strata-frontend/eval/frontends, $STRATA a Strata checkout (Strata-CLI/.lake/packages/Strata).
+python:$FRONTENDS/python/arith_safe.py
+python:$FRONTENDS/python/arith_unsafe.py
+python:$FRONTENDS/python/branch_safe.py
+python:$FRONTENDS/python/branch_unsafe.py
+python:$FRONTENDS/python/list_safe.py
+python:$FRONTENDS/python/loop_safe.py
+python:$FRONTENDS/python/loop_unsafe.py
+python:$FRONTENDS/python/param_safe.py
+laurel:$FRONTENDS/laurel/call_unsafe.lr.st
+laurel:$FRONTENDS/laurel/loop_invariant_safe.lr.st
+laurel:$FRONTENDS/laurel/loop_safe.lr.st
+laurel:$FRONTENDS/laurel/loop_unsafe.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_arithmetic.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_bitvector_types.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_comparisons.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_control_flow.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_failing_assert.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_generic_opaque.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_opaque_callee.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_operators.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_strings_loop.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_strings.lr.st
+laurel:$STRATA/StrataLaurel/Tests/CBMC/tests/test_strings_mixed.lr.st
+laurel:$STRATA/StrataTest/Backends/CBMC/contracts/test_contract.lr.st
+laurel:$STRATA/StrataTest/Backends/CBMC/strings/tests/frame_unused_writer.lr.st
+laurel:$STRATA/StrataTest/Backends/CBMC/strings/tests/frame_used_writer.lr.st
+laurel:$STRATA/StrataTest/Backends/CBMC/strings/tests/reject/non_ascii_unused_local.lr.st
