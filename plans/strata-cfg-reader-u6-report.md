@@ -81,3 +81,59 @@ writer session, which fixes it in Strata's SMT-LIB printer; the reader does not 
   (coverage) UNSAFE, as their tests expect. e_a4f144f9b1 is now rejected for its string literal, as on the Boogie route.
 - An exception while the reader builds the ICFG is an error of Ultimate, so it is reported as `ExceptionOrErrorResult`,
   not as unsupported syntax.
+
+## After U6, U7 and U6c: census and verdicts
+
+Exports: Strata-fork `cfg-export` cc685205, which writes testers as `((_ is C) t)`; 2,599 of 2,631 programs export.
+Ultimate: strata-cfg-reader f8ba9ae5fc. Two more changes were needed on the Ultimate side:
+
+- Z3 (4.15) rejects `((_ is C) t)` as an ambiguous reference when the datatype of `C` has parameters and the file uses
+  it at two sorts (28 files, e.g. e_4da831a6ca). The solver bridge asks the solver for its name before the first
+  command with a tester, and writes testers as `(is-C t)` for Z3 only; other solvers get the SMT-LIB spelling.
+- WOLF chose solvers that fail on the program (10 errors in the first verdict run). It now looks at everything a trace
+  check sends: the trace, the axioms, the definitions of functions, all declared sorts and datatypes (also unused ones),
+  and the parameter sorts of functions. MathSAT is not used for a quantifier in a definition (e_bcca28244b), a Bool
+  parameter of a function, Bool as argument of any parametric sort (`(Foo Int Bool)`: "Higher-order compound types not
+  supported"), or a datatype that no symbol uses (e_aea23ddaac). Bitwuzla is not used for `:pattern` annotations, which
+  it does not parse, or for arrays as array index.
+
+Census (reader only, 2,599 exported programs):
+
+| | comparison (e9701aaeab) | now |
+|---|---|---|
+| accepted | 1,252 | 2,318 |
+| full set accepted | 98 | 335 of 377 |
+| coverage set accepted | 1,154 | 1,983 of 2,222 |
+| rejected | 1,268 (+1 syntax error) | 281 |
+| Ultimate exceptions | 4 (reported as unsupported) | 0 |
+
+The 281 rejections are all constructs Ultimate does not support, each named with its range: 126 cover locations
+(format version 2), 149 strings, 6 regular expressions.
+
+Verdicts on the 335 accepted full-set programs (60 s, 4 at a time): SAFE 215, UNSAFE 93, UNKNOWN 17, TIMEOUT 10, no
+errors.
+
+- 214 are accepted by both routes: 199 same verdict (69 of 79 in the comparison), 0 opposite, 0 errors. Remaining
+  differences:
+
+  | cfg route | Boogie route | programs |
+  |---|---|---|
+  | SAFE | TIMEOUT | f_Examples_IrrelevantAxioms, f_Examples_TwoLoops, e_f62e7aa2a9, e_0f56940737, e_8450bc0fa7 |
+  | SAFE / UNSAFE | ERROR | e_1293795706 (SAFE), e_ed1ac9f523 (UNSAFE) |
+  | TIMEOUT | UNSAFE | e_0dd999a51d, e_4a99c8331e, e_a0e46c62f1, e_952460bc9a, e_ae8205385c, e_82a1fef297 |
+  | UNKNOWN | UNSAFE | e_888e4b6459 |
+  | UNKNOWN | SAFE | e_c88faf020b |
+
+  The timeouts with datatypes are lemmas that fail only in a model of quantified rank axioms over a recursive datatype,
+  e.g. e_0dd999a51d: `(not (forall ((xs IntList)) (=> rank axioms (=> (not ((_ is Nil) xs)) (< (rank xs) (rank xs))))))`.
+  On this formula alone Z3 times out and cvc5 answers unknown; Strata reports unknown. Bringing quantified assumes into
+  negation normal form first, as the Boogie route does, did not change this, so it is not done.
+- 121 are accepted only by the cfg route (the Boogie route rejects them): SAFE 64, UNSAFE 38, UNKNOWN 15, TIMEOUT 4.
+  The UNSAFE program e_dd52d4fe61 (two unconstrained sets of sets, `assert s = t`) was checked by hand.
+- 32 of the 335 have edges with `abstraction` (all are calls replaced by the callee's contract): 16 SAFE, 13 UNKNOWN,
+  3 UNSAFE. In each of the 3 UNSAFE programs the violated check is reached without an abstraction edge (checked on the
+  graphs: f_StrataTest_Transform_CounterFixtures_AssumedAllocatesExactly, f_StrataTest_Transform_CounterFixtures_CFGLoop,
+  e_f2926232ed).
+
+Time on the 199 with the same verdict: cfg route 1,459 s (median 6.7 s), Boogie route 1,662 s (median 8.0 s, measured in
+the comparison under another load, so only roughly comparable; load average here 6 to 13 on 8 cores).
