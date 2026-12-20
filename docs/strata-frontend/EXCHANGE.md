@@ -280,10 +280,14 @@ or `selector`.
    - since step 11: type parameters (of types, datatypes, functions, procedures, lemmas and quantifiers) and `cover`;
    - since step 12: Strata's own types, operators and literals (`strata_type`, `strata_op`, `strata_string`,
      `strata_literal`), each at the Strata range of its first use;
-   - since step 13: lambdas, function-typed values and their applications (`strata_lambda`, `strata_apply`, the
-     type `arrow`). The declarations of a heap program that Strata's heap elaboration generates have no Strata
-     range; their rejections are at line 1.
+   - in step 13 also lambdas, function-typed values and their applications. Since step 15 it accepts them and
+     rejects instead each quantifier over a type that contains a function type (`LAMBDAS.md` §5.3). The
+     declarations of a heap program that Strata's heap elaboration generates have no Strata range; their
+     rejections are at line 1.
    It also drops the `rec` definitions, which z3 cannot use, and the rank hypotheses of termination lemmas.
+   Then `StrataLambdaEncoder` (step 15) turns `arrow A B` into `[A]B` and `$apply(f, a)` into `f[a]`, beta-reduces
+   applications of lambda terms, drops unused lambdas, and gives the remaining definitions Strata's trigger
+   (`LAMBDAS.md` §3.1). A program without `arrow` passes unchanged.
 4. **Relocate** (`StrataLocationRelocator.relocate`). It walks the whole AST and does three things:
    - **Locations:** it replaces each node's location by the Strata range of its `.bpl` line. Nodes without a
      location inherit their parent's.

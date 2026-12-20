@@ -58,6 +58,7 @@ import de.uni_freiburg.informatik.ultimate.boogie.ast.IfThenElseExpression;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.LoopInvariantSpecification;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.NamedAttribute;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.NamedType;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.PrimitiveType;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Procedure;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.QuantifierExpression;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.RequiresSpecification;
@@ -100,8 +101,13 @@ import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.Pro
  * ({@code {:strata_rec_no_value}});</li>
  * <li>a quantifier over a datatype ({@code {:strata_datatype}}) that needs a witness: with existential force in a
  * formula that is proved, or with universal force in a formula that is assumed. The datatype facts describe only the
- * terms the program mentions, so a witness that it does not mention is missed.</li>
+ * terms the program mentions, so a witness that it does not mention is missed;</li>
+ * <li>a quantifier over a type that contains a function type: a solver's model may contain only some of the
+ * functions, so a counterexample could be spurious. The quantifier of a lambda's definition
+ * ({@code {:strata_lambda_def}}) is exempt (docs/strata-frontend/LAMBDAS.md).</li>
  * </ul>
+ * Function types, lifted lambdas and their definitions pass; {@link StrataLambdaEncoder} turns them into Boogie that
+ * Ultimate translates. The body of a lambda is checked like a function body.
  * The checker runs on the Boogie as parsed, before its locations are replaced by Strata locations.
  */
 public final class StrataSupportChecker {
@@ -124,6 +130,10 @@ public final class StrataSupportChecker {
 	public static final String ATTR_LAMBDA = "strata_lambda";
 	public static final String ATTR_LAMBDA_DEF = "strata_lambda_def";
 	public static final String ATTR_APPLY = "strata_apply";
+	public static final String ATTR_CONSTRUCTOR = "strata_constructor";
+
+	/** The {@code strata_type} of function types. */
+	public static final String ARROW = "arrow";
 
 	private static final String UNVERIFIED = "unverified";
 	private static final String VALUE_PLACE = "in a value or condition that later claims can depend on either way";
@@ -197,6 +207,7 @@ public final class StrataSupportChecker {
 		checkRecFunctions(recDefs);
 		checkPolymorphism(unit);
 		checkOpaque(unit);
+		checkFunctionTypeQuantifiers(unit);
 
 		final List<Declaration> kept = new ArrayList<>();
 		Procedure firstProcedure = null;
@@ -208,7 +219,13 @@ public final class StrataSupportChecker {
 					continue;
 				}
 				if (hasAttribute(attrs, ATTR_LAMBDA_DEF)) {
-					// The definition of a lifted lambda, which is rejected as such (checkOpaque).
+					// The definition of a lifted lambda. Its body is a value, like a function body; the quantifier
+					// over the captures and the argument is a definition (LAMBDAS.md, section 5.3).
+					final Expression body = lambdaDefinitionBody(ax);
+					checkRecApplications(body);
+					checkWitnesses(body, Pol.BOTH, Role.PROVED,
+							"in the body of a lambda, which is a value that claims can use either way");
+					kept.add(ax);
 					continue;
 				}
 				if (hasAttribute(attrs, ATTR_REC_NO_VALUE)) {
@@ -318,7 +335,8 @@ public final class StrataSupportChecker {
 		};
 		for (final Declaration d : unit.getDeclarations()) {
 			if (isOpaque(d)) {
-				// Strata's own types and operators, lambdas: rejected as such (checkOpaque).
+				// Strata's own types and operators (rejected as such, checkOpaque), and the generic `arrow` and
+				// `$apply`, which StrataLambdaEncoder replaces by map types and map selects.
 				continue;
 			}
 			if (d instanceof TypeDeclaration && ((TypeDeclaration) d).getTypeParams().length > 0) {
@@ -355,13 +373,115 @@ public final class StrataSupportChecker {
 	}
 
 	/**
-	 * Whether {@code d} is a declaration the exporter writes for Strata's own types and operators, or for a lambda:
-	 * {@link #checkOpaque} rejects it as such.
+	 * Whether {@code d} is a declaration the exporter writes for Strata's own types and operators, which
+	 * {@link #checkOpaque} rejects as such, or the generic function type {@code arrow} and its application
+	 * {@code $apply}, which {@link StrataLambdaEncoder} replaces. Lifted lambdas and their definitions are not opaque:
+	 * they are checked like any other function and axiom.
 	 */
 	private static boolean isOpaque(final Declaration d) {
 		final Attribute[] attrs = d.getAttributes();
-		return hasAttribute(attrs, ATTR_TYPE) || hasAttribute(attrs, ATTR_OP) || hasAttribute(attrs, ATTR_LAMBDA)
-				|| hasAttribute(attrs, ATTR_LAMBDA_DEF) || hasAttribute(attrs, ATTR_APPLY);
+		return hasAttribute(attrs, ATTR_TYPE) || hasAttribute(attrs, ATTR_OP) || hasAttribute(attrs, ATTR_APPLY);
+	}
+
+	// ---------------------------------------------------------------- quantifiers over function types
+
+	/**
+	 * Rejects each quantifier that binds a variable whose type contains a function type: directly, as the argument
+	 * of a type or a map, or through the fields of a datatype. A solver's model may contain only some of the functions
+	 * of a function type, so a quantifier over all of them can hold in the model and fail for the real functions: a
+	 * counterexample built on it could be spurious. Strata reports such models as unknown; Ultimate cannot, so the
+	 * quantifier is rejected (LAMBDAS.md, section 5.3).
+	 *
+	 * The quantifier of a lambda's definition ({@code strata_lambda_def}) is exempt, since the definition extends every
+	 * model to all functions; its body is checked.
+	 */
+	private void checkFunctionTypeQuantifiers(final Unit unit) {
+		String arrow = null;
+		final Map<String, List<ASTType>> fieldTypes = new HashMap<>();
+		for (final Declaration d : unit.getDeclarations()) {
+			if (d instanceof final TypeDeclaration td && ARROW.equals(attributeString(td.getAttributes(), ATTR_TYPE))) {
+				arrow = td.getIdentifier();
+			} else if (d instanceof final FunctionDeclaration f && hasAttribute(f.getAttributes(), ATTR_CONSTRUCTOR)
+					&& f.getOutParam().getType() instanceof final NamedType out) {
+				final List<ASTType> fields = fieldTypes.computeIfAbsent(out.getName(), k -> new ArrayList<>());
+				for (final VarList vl : f.getInParams()) {
+					for (int i = 0; i < vl.getIdentifiers().length; i++) {
+						fields.add(vl.getType());
+					}
+				}
+			}
+		}
+		if (arrow == null) {
+			return;
+		}
+		final String arrowName = arrow;
+		final GeneratedBoogieAstVisitor quantifiers = new GeneratedBoogieAstVisitor() {
+			@Override
+			public boolean visit(final QuantifierExpression q) {
+				for (final VarList vl : q.getParameters()) {
+					if (containsFunctionType(vl.getType(), arrowName, fieldTypes, new HashSet<>())) {
+						reject("unsupported: `" + (q.isUniversal() ? "forall" : "exists") + "` over `"
+								+ typeString(vl.getType()) + "`, a type that contains a function type: a solver's "
+								+ "model may contain only some of the functions, so a quantifier over all of them can "
+								+ "hold in the model and fail for the real functions, which could give a false UNSAFE "
+								+ "(Strata reports such models as unknown)", q);
+						break;
+					}
+				}
+				return true;
+			}
+		};
+		for (final Declaration d : unit.getDeclarations()) {
+			if (isOpaque(d)) {
+				continue;
+			}
+			if (d instanceof final Axiom ax && hasAttribute(ax.getAttributes(), ATTR_LAMBDA_DEF)) {
+				lambdaDefinitionBody(ax).accept(quantifiers);
+			} else {
+				d.accept(quantifiers);
+			}
+		}
+	}
+
+	private static boolean containsFunctionType(final ASTType type, final String arrow,
+			final Map<String, List<ASTType>> fieldTypes, final Set<String> visitedDatatypes) {
+		if (type instanceof final NamedType nt) {
+			if (nt.getName().equals(arrow)) {
+				return true;
+			}
+			if (nt.getTypeArgs() != null) {
+				for (final ASTType a : nt.getTypeArgs()) {
+					if (containsFunctionType(a, arrow, fieldTypes, visitedDatatypes)) {
+						return true;
+					}
+				}
+			}
+			final List<ASTType> fields = fieldTypes.get(nt.getName());
+			if (fields != null && visitedDatatypes.add(nt.getName())) {
+				for (final ASTType f : fields) {
+					if (containsFunctionType(f, arrow, fieldTypes, visitedDatatypes)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+		if (type instanceof final ArrayType at) {
+			if (containsFunctionType(at.getValueType(), arrow, fieldTypes, visitedDatatypes)) {
+				return true;
+			}
+			for (final ASTType i : at.getIndexTypes()) {
+				if (containsFunctionType(i, arrow, fieldTypes, visitedDatatypes)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** The body of a lambda's definition; throws if the definition does not have the exporter's form. */
+	private static Expression lambdaDefinitionBody(final Axiom ax) {
+		return StrataLambdaEncoder.LambdaDefinition.of(ax).body();
 	}
 
 	// ---------------------------------------------------------------- Strata's own types, operators, literals
@@ -377,17 +497,16 @@ public final class StrataSupportChecker {
 			final Attribute[] attrs = d.getAttributes();
 			if (d instanceof TypeDeclaration && hasAttribute(attrs, ATTR_TYPE)) {
 				final String name = attributeString(attrs, ATTR_TYPE);
+				if (ARROW.equals(name)) {
+					// Function types: StrataLambdaEncoder makes them map types.
+					continue;
+				}
 				reject("unsupported: type `" + name + "`" + theory(name), d);
 			} else if (d instanceof FunctionDeclaration && hasAttribute(attrs, ATTR_OP)) {
 				final String name = attributeString(attrs, ATTR_OP);
 				reject("unsupported: operation `" + name + "`" + theory(name), d);
 			} else if (d instanceof ConstDeclaration && hasAttribute(attrs, ATTR_STRING)) {
 				reject("unsupported: string literal (strings are not supported)", d);
-			} else if (d instanceof FunctionDeclaration && hasAttribute(attrs, ATTR_LAMBDA)) {
-				reject("unsupported: lambda expression (function-typed values and lambdas are not supported)", d);
-			} else if (d instanceof FunctionDeclaration && hasAttribute(attrs, ATTR_APPLY)) {
-				reject("unsupported: application of a function-typed value (function-typed values and lambdas are "
-						+ "not supported)", d);
 			} else if (d instanceof ConstDeclaration && hasAttribute(attrs, ATTR_LITERAL)) {
 				reject("unsupported: literal `" + attributeString(attrs, ATTR_LITERAL) + "`", d);
 			}
@@ -401,9 +520,6 @@ public final class StrataSupportChecker {
 		final String n = name == null ? "" : name;
 		if (n.endsWith("string") || n.endsWith("String") || n.matches("(Str|CpStr|U8Str|U16Str|U32Str)\\..*")) {
 			return " (strings are not supported)";
-		}
-		if ("arrow".equals(n)) {
-			return " (function-typed values and lambdas are not supported)";
 		}
 		if ("regex".equals(n) || n.startsWith("Re.")) {
 			return " (regular expressions are not supported)";
@@ -657,6 +773,9 @@ public final class StrataSupportChecker {
 			if (nt.getTypeArgs() == null || nt.getTypeArgs().length == 0) {
 				return name;
 			}
+			if (ARROW.equals(name) && nt.getTypeArgs().length == 2) {
+				return "(" + typeString(nt.getTypeArgs()[0]) + " -> " + typeString(nt.getTypeArgs()[1]) + ")";
+			}
 			final StringBuilder sb = new StringBuilder("(").append(name);
 			for (final ASTType a : nt.getTypeArgs()) {
 				sb.append(' ').append(typeString(a));
@@ -670,6 +789,9 @@ public final class StrataSupportChecker {
 				sb.append(' ').append(typeString(i));
 			}
 			return sb.append(' ').append(typeString(at.getValueType())).append(')').toString();
+		}
+		if (type instanceof final PrimitiveType pt) {
+			return pt.getName();
 		}
 		return String.valueOf(type);
 	}

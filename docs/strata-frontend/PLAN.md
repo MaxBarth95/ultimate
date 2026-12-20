@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-14 done; step 15 (function-typed values and lambdas) designed, see `LAMBDAS.md`.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
+Status: **steps 0-15 done; step 15 supports function-typed values and lambdas in the plugin, see `LAMBDAS.md`.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 Other languages through Strata (Python via Strata-Python, and Laurel) into Ultimate, measured on 20 December 2026: `python.md`.
 
@@ -531,18 +531,26 @@ without a defining axiom, and document the limitations and the design choices be
 - **Docs:** `evaluation.md` "Step 14", `census.md` step 14, `LIMITATIONS.md` (state after step 14: §1, §3.1 now
   the plugin's rejections, §6, §7), exporter README exit codes.
 
-### Step 15: function-typed values and lambdas in Ultimate (designed)
+### Step 15: function-typed values and lambdas in Ultimate (done)
 First in `census.md`'s greedy order (258 programs, 146 blocked by them alone). Only the plugin changes. Design,
-expressiveness against Strata and the soundness argument: `LAMBDAS.md`; the plan: `plans/strata-lambdas.md`.
-- **Plugin:** `StrataSupportChecker` stops rejecting lambdas, `$apply` and `arrow`, and rejects instead each
-  quantifier over a function type (Strata reports such models as unknown), except the bound variables of the lambda
-  definitions. A new `StrataLambdaEncoder` turns `arrow A B` into `[A]B` and `$apply(f, a)` into `f[a]` (Strata's own
-  SMT encoding), beta-reduces applications whose head is a lambda term, drops unused definitions, and gives the
-  remaining ones Strata's trigger.
-- **Tests:** a regression file per construct of the `LAMBDAS.md` §4 table (probes in `lambda-probes/`), not
-  copied from the corpus; golden exporter tests unchanged.
-- **Evaluation:** plugin census, Automizer against `strata verify` on every newly accepted program (no opposite
-  verdicts), full-set rerun unchanged for programs without function types.
+expressiveness against Strata, soundness and results: `LAMBDAS.md`; the plan: `plans/strata-lambdas.md`.
+- **Plugin:** `StrataSupportChecker` stops rejecting lambdas, `$apply` and `arrow`, checks the bodies of lambda
+  definitions like function bodies, and rejects instead each quantifier over a type that contains a function type
+  (Strata reports such models as unknown), except the bound variables of the lambda definitions. The new
+  `StrataLambdaEncoder` turns `arrow A B` into `[A]B` and `$apply(f, a)` into `f[a]` (Strata's own SMT encoding),
+  inlines functions whose signature has a function type, beta-reduces applications of lambda terms, drops unused
+  definitions, and gives the remaining ones Strata's trigger. Programs without a function type pass unchanged.
+- **Decision (user):** keep Strata's quantified definitions and let z3 time out on them, with no extra solver
+  option. Ground instances of the definitions are the open alternative (`LAMBDAS.md` §7 item 1).
+- **Tests:** 9 `lambda_*` regression files and `unsupported_lambda_quant`, from a matrix of constructs (probes in
+  `lambda-probes/`); `unsupported_lambda` became `lambda_eta`; `unsupported_heap_api` expects its remaining
+  rejections. `StrataRegressionTestSuite`: 260 run, 1 failure (`LoopSimple`, pre-existing with assertions on).
+  Golden 71 of 71.
+- **Results:** the plugin accepts 1777 of 2609 corpus programs (+114). On the 114, Automizer agrees with Strata on
+  66, decides 4 that Strata leaves unknown, times out on 34 (the definitions that stay), and gives no opposite
+  verdict.
+- **Docs:** `LAMBDAS.md`, `census.md` step 15, `LIMITATIONS.md` (§1.3, §3.1, §4.6, §5.2, §5.3, §6, §7), `EXCHANGE.md`
+  §3, plugin README.
 
 ### Steps 10-14: the exporter exports everything Strata supports (overview)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,

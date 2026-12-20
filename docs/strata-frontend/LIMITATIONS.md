@@ -71,6 +71,8 @@ says the exporter rejects, read "the exporter or, since the step named, the plug
 - **Step 14** measured the result. The exporter exports all 2609 corpus programs that Strata accepts, and refuses
   none. The plugin accepts 1663 of them and rejects 946. Automizer's verdicts on the full set are those of step 8,
   with the same reported checks; no wrong verdict was found (eval, "Step 14"; `census.md`, step 14).
+- **Step 15** supports lambdas and function-typed values in the plugin, with Strata's encoding (`LAMBDAS.md`), and
+  rejects instead quantifiers over function types. The plugin accepts 1777 of the 2609 programs.
 
 ### 1.3 How firm each part is
 
@@ -78,7 +80,7 @@ Nothing here is a machine-checked proof. Each claim is tested, argued in writing
 
 | Claim | Status | Evidence |
 |---|---|---|
-| Each construct is translated with Strata's meaning | tested: 71 golden tests and 121 regression files with stated verdicts, all passing after step 13 (`StrataRegressionTestSuite`: 242 run, 0 failures) | golden tests; regressions; PLAN steps 1-6 |
+| Each construct is translated with Strata's meaning | tested: 71 golden tests and 130 regression files with stated verdicts. After step 15, `StrataRegressionTestSuite`: 260 run, 1 failure (`LoopSimple` times out with assertions on, as with the plugin of step 14, §5.2) | golden tests; regressions; PLAN steps 1-6, 15 |
 | The exporter exports exactly the programs that Strata accepts | by construction: Strata's own parser, type checker and passes run as Lean functions, and since step 13 nothing else refuses. Corpus (step 14): 2609 of 2609 exported, 0 exit 4, 0 type errors on programs Strata accepts | `Driver.lean` `run`; eval "Summary" |
 | Datatype facts are true for real values | argued: each fact holds in the term algebra, with tag = constructor index and size = height | exporter README "Step 6", "Soundness" |
 | The datatype witness/polarity rule (§4.4) closes the gaps the facts leave | argued, and the rule is syntactic. The only gap known before step 8 (`dt_assume_vacuous`) is now rejected (`PluginDatatypeAssumeVacuous`). Accepting `exists` in an assumption rests on a duality argument | exporter README "Quantifiers that need a witness"; `Export.lean` `checkWitnesses` |
@@ -86,6 +88,8 @@ Nothing here is a machine-checked proof. Each claim is tested, argued in writing
 | No axiom is written where a `rec` precondition is false | argued: Strata's value there is the uninterpreted `f$unguarded(c)` | `RecRequires` |
 | Dropping the rank hypotheses of structural termination lemmas is sound | argued: dropping a hypothesis can only make a lemma harder to prove, and the facts about `D$size` are instances of Strata's rank axioms. "Complete enough" is argued too, with one negative test | exporter README "Termination and well-formedness lemmas"; `rec_terminates_structural_wrong` |
 | Dropping a trigger keeps the meaning | true, since triggers only guide the solver. The effect on solver performance was not measured | exporter README "Quantifiers" |
+| Function types and lambdas keep Strata's meaning (step 15) | argued: maps for function types, Strata's own lifted definitions; beta-reduction and dropping unused definitions keep every consequence | `LAMBDAS.md` §5.1; `lambda_*` |
+| A counterexample with lambda definitions present is real (step 15) | argued, not proved: a model extends to all functions when no quantifier ranges over a function type, which the plugin rejects except in the definitions themselves. Not exercised by the measurements: every UNSAFE there comes from a quantifier-free query | `LAMBDAS.md` §5.3; `unsupported_lambda_quant` |
 | Dropping `loopInvariant`s of unreachable CFG blocks is sound | argued: no execution reaches the block. Strata's `cfgLoopElim` does the same | `CfgDeadInvariant` |
 | No wrong verdict on Strata's corpus | measured: 214 programs that the plugin accepts (213 in step 8). No opposite verdicts, and every UNSAFE names a check that Strata fails, with the same label | eval "Summary", "Disagreements" |
 | Ultimate's Boogie frontend behaves as the study found | re-measured on this branch: 133 of 133 probe runs match | `docs/strata-frontend/probe-rerun.md` |
@@ -127,23 +131,23 @@ verified with a test.
 Since step 13 the exporter exports every program that Strata accepts, and `StrataSupportChecker` in the plugin
 rejects what Ultimate does not support. It reports every such construct in a program, each as its own
 `UnsupportedSyntaxResult`. "Corpus" is the number of the 2609 exported corpus programs that use the construct, and,
-in brackets, how many are blocked by it alone (`census.md`, step 14). The constructs moved from the exporter to the
-plugin in steps 10 to 13; their golden tests are called `Plugin*` (they check what the exporter writes), and the
+in brackets, how many are blocked by it alone (`census.md`, step 15). The constructs moved from the exporter to the
+plugin in steps 10 to 13; step 15 supports lambdas and function-typed values instead of rejecting them; their golden tests are called `Plugin*` (they check what the exporter writes), and the
 regression files `unsupported_*` check the plugin's rejection.
 
 | Construct | Reason | Evidence | Corpus |
 |---|---|---|---|
-| lambdas, function-typed values, `have` (sugar for a lambda) | no syntax (C4); the exporter lifts them to marked functions (`{:strata_lambda}`, `{:strata_apply}`) | `PluginLambda`, `PluginLambdas` | 258 (146) |
-| strings | no Boogie syntax in Ultimate (C4) | `PluginString`, `PluginStrings` | 221 (108) |
-| datatypes and type declarations with type parameters | Ultimate throws on type parameters (C1) | `PluginDatatypeParams`, `PluginTypeParams` | 173 (46) |
-| sequences | no syntax (C4) | `PluginSequence` | 133 (87) |
-| `cover` | dropping it, or turning it into `assert`, gives wrong verdicts (S7) | `PluginCover` | 128 (90) |
+| strings | no Boogie syntax in Ultimate (C4) | `PluginString`, `PluginStrings` | 221 (117) |
+| datatypes and type declarations with type parameters | Ultimate throws on type parameters (C1) | `PluginDatatypeParams`, `PluginTypeParams` | 173 (49) |
+| sequences | no syntax (C4) | `PluginSequence` | 133 (88) |
+| `cover` | dropping it, or turning it into `assert`, gives wrong verdicts (S7) | `PluginCover` | 128 (92) |
 | datatype quantifier that needs a witness (§4.4) | false UNSAFE | `PluginDatatypeExists*`, `PluginDatatypeNotForall`, `PluginDatatypeForall*`, `PluginDatatypeAssumeVacuous`, `PluginDatatypeQuantInFunction`, `PluginDatatypeNotExistsFreeRequires` | 106 (8) |
-| polymorphic procedure (also a call of one, or a local of polymorphic type) | Ultimate throws on type parameters (C1) | `PluginPolyProc` (study s07) | 71 (43) |
-| `rec` function applied to non-ground arguments | the uninterpreted function could take values the real one never takes, which risks a false UNSAFE (§4.5) | `PluginRecSymbolic`, `PluginRecSymbolicFunction` | 70 (43) |
+| polymorphic procedure (also a call of one, or a local of polymorphic type) | Ultimate throws on type parameters (C1) | `PluginPolyProc` (study s07) | 71 (47) |
+| `rec` function applied to non-ground arguments | the uninterpreted function could take values the real one never takes, which risks a false UNSAFE (§4.5) | `PluginRecSymbolic`, `PluginRecSymbolicFunction` | 88 (57) |
 | regular expressions | no syntax (C4) | `PluginStrings` | 51 (1) |
 | axiom or `distinct` after the first procedure or lemma, including lemmas that Strata generates | Strata scopes axioms to later declarations, Boogie makes them global, which risks a false SAFE (S1) | `PluginAxiomAfterProc`, `PluginDistinctAfterProc`, `PluginAxiomAfterLemma`, `PluginAxiomAfterCheck` | 48 (25) |
 | polymorphic function | Ultimate throws on type parameters (C1) | `StrataSupportChecker` `checkPolymorphism` | 37 (0) |
+| quantifier over a type that contains a function type (directly, in a map or type argument, or through a datatype field), except in a lambda's own definition | a solver's model may contain only some of the functions, which risks a false UNSAFE; Strata reports such models as unknown (`LAMBDAS.md` §5.3) | `unsupported_lambda_quant` | 36 (18) |
 | polymorphic lemma | as for polymorphic procedures | `PluginPolyLemma` | 35 (15) |
 | quantifier over a type variable | as for polymorphic functions | `checkPolymorphism` | 33 (0) |
 | sets | no syntax (C4) | `PluginSet` | 29 (24) |
@@ -152,9 +156,9 @@ regression files `unsupported_*` check the plugin's rejection.
 | `rec` function without parameters, marked unverified, or without a body | no ground application can be evaluated. An unverified one may have no model, and Strata's verdicts would then hold vacuously | golden `PluginRecNoParams`. `unverified` has no syntax in `.core.st` (Strata sets it only through its API, `FuncAttr.unverified`), so that case cannot be reached from a file | 2 (2) |
 | other operator or literal of Strata's without a Boogie counterpart | no counterpart | `checkOpaque` | 1 (0) |
 
-**Stricter than needed:** the plugin rejects every marked declaration, also one that only a dropped axiom uses. One
-corpus program is rejected only for that: a lambda in the body of a `rec` function that is never applied
-(`e_dc85c8067c`, `census.md`, step 14). Step 8 accepted it.
+**Stricter than needed, until step 14:** the plugin rejected every marked declaration, also one that only a dropped
+axiom uses: a lambda in the body of a `rec` function that is never applied (`e_dc85c8067c`). Since step 15 an unused
+lambda is dropped, and the program is accepted again.
 
 **Supported since the table of step 8:** top-level block commands, `bvN.toInt` and `as_bvN` (step 11; `TopLevelBlock`,
 `BvConversions`), and the heap API, which the exporter reads as `strata verify --heap-api on` does (step 13;
@@ -185,7 +189,8 @@ On a *reachable* block, such an annotation is still exit 1 (`RejectCfgStringInva
 | timeout while the exporter runs | `TimeoutResult` |
 
 The corpus produced 0 internal errors and 0 Boogie parse errors (eval, "Bugs and findings"). In step 14 too: on all
-2631 programs that pass Strata's type check, the plugin produced no `ExceptionOrErrorResult` (`census.md`, step 14).
+2631 programs that pass Strata's type check, the plugin produced no `ExceptionOrErrorResult` (`census.md`, step 14),
+and in step 15 neither (`census.md`, step 15).
 
 ---
 
@@ -312,7 +317,17 @@ The step-8 encoding:
 - `s39e_rec_unguarded_axiom`: a user's own contradictory axiom stays as written (S5). Every procedure is then
   vacuously SAFE, as in Strata.
 
-### 4.6 Results, backtranslation and errors
+### 4.6 Function types and lambdas (step 15)
+
+The plugin keeps Strata's encoding (`LAMBDAS.md`): `A -> B` is the map type `[A]B`, so total and extensional as
+Strata's SMT arrays; each lambda is Strata's lifted function with its quantified definition and Strata's trigger.
+`StrataLambdaEncoder` beta-reduces applications of lambda terms, after inlining functions whose signature has a
+function type, and drops definitions that nothing uses. The one new rejection is a quantifier over a type that
+contains a function type, since a solver's model may contain only some of the functions (Strata reports such
+`sat` answers as unknown). Not chosen: ground instances of the definitions instead of the quantified definitions
+(`LAMBDAS.md` §7 item 1), which would avoid the timeouts of §5.2.
+
+### 4.7 Results, backtranslation and errors
 
 | Choice | Reason | Evidence |
 |---|---|---|
@@ -347,6 +362,13 @@ The step-8 encoding:
 - **Quantified axioms over uninterpreted functions** time out with both settings: `Examples/IrrelevantAxioms`, and
   `Axioms.lean#1`, which already times out in IcfgBuilder. This is the same model-finding problem as with the
   `rec` and datatype axioms (eval (d)).
+- **Lambda definitions** (step 15) are such axioms too. Where a lambda reaches its application through a variable,
+  a field or a map, its quantified definition stays, and z3 runs every satisfiable query to its 12 s timeout, in
+  the ICFG builder and in the trace check, so the run times out with both settings. Applications of lambda terms
+  are beta-reduced and verify quickly (`LAMBDAS.md` §6).
+- **`LoopSimple`** (nonlinear invariant) times out in `StrataRegressionTestSuite` with the default settings: the
+  test JVM runs with assertions (`-ea`), and with them the run needs more than 60 s; without them, 6-8 s. Measured
+  in step 15 with the plugin of step 14 as well, so it is not caused by step 15.
 - **Exporter time:** a median of 0.1 s per program. Under load, at most 8.6 s (eval "Method").
 
 ### 5.3 Ultimate weaknesses
@@ -354,6 +376,9 @@ The step-8 encoding:
 - Assumptions with **alternating quantifiers** (`assume forall y :: g(y); assume exists y :: !g(y)`) throw
   `UnsupportedOperationException` in Ultimate. This affects `EqualitySimplification.lean#21` and `#29`, which give
   ERROR (eval finding 3).
+- After a proof, the **Hoare annotation's simplification** can hang in z3 on a lambda definition. Ultimate kills z3,
+  and the solver wrapper then fails on `pop` ("Not enough levels on assertion stack"): ERROR instead of SAFE, for 2
+  programs of step 15 (`LAMBDAS.md` §8.2).
 - Ultimate's CI has no Lean. `StrataRegressionTestSuite` skips when the exporter is not on `PATH` (`PLAN.md` step 2,
   "Risks").
 
@@ -407,6 +432,10 @@ same 23 differences as in step 8:
 
 No difference is a bug or one of the known gaps. The tools never give opposite verdicts.
 
+**Step 15** accepts 114 more programs (1777 of 2609, 68 %), 5 of them in the full set, and changes nothing for the
+others. On the 114, Automizer agrees with `strata verify` on 66, decides 4 that Strata leaves unknown, times out
+on 34 and gives no opposite verdict (`LAMBDAS.md` §8.2, `eval/lambda_eval.py`).
+
 **To rerun**, see eval "Reproduce": `eval/run.sh <exporter> <UAutomizer-linux> <strata> <Strata> <work>`, then
 `eval/rec_ground.py`, `eval/plugin_census.py` (step 14; its CSV goes into `<work>`) and
 `eval/analyze.py <work> eval/results.csv`. In step 8 the run took about 15 min without `strata verify`, whose step-7
@@ -418,19 +447,19 @@ results were reused; in step 14, about as long, and the plugin census about 67 m
 
 Only items that the sources support. Since step 13 each of them is work in Ultimate or the plugin, not in the
 exporter. Numbers are programs that use the construct, and in brackets those blocked by it alone (`census.md`,
-step 14), in the census's greedy order where it applies.
-1. **Lambdas and function-typed values** (258; 146). The exporter already writes them as lifted functions
-   `$lambdaK` with a defining axiom over `$apply`, and the type `arrow`. Ultimate would need to accept these
-   declarations; the defining axioms are quantified, and their effect on performance is not measured.
-2. **Strings and regular expressions** (221 and 51; 108 and 1, and 45 need exactly both), **sequences** (133; 87) and
+step 15), in the census's greedy order where it applies.
+1. **Lambdas held in state** (34 of the 114 programs that step 15 accepts time out). Ground instances of the lambda
+   definitions instead of the quantified ones (`LAMBDAS.md` §7 item 1), and quantifiers over function types (36; 18),
+   which need a result that turns UNSAFE into unknown.
+2. **Strings and regular expressions** (221 and 51; 117 and 1, and 47 need exactly both), **sequences** (133; 88) and
    **sets** (29; 24). Ultimate has no syntax for them. The exporter names Strata's operators exactly
    (`{:strata_op}`), so a plugin could map them to SMT-LIB's theories. Whether `{:builtin}` sorts work with
    interpolation and backtranslation is the study's open question 4; SMTInterpol has no string theory.
-3. **`cover`** (128; 90). It needs a reachability result per `cover`, not a safety check.
-4. **Polymorphism:** types and datatypes with parameters (173; 46), polymorphic procedures (71; 43), lemmas (35; 15),
+3. **`cover`** (128; 92). It needs a reachability result per `cover`, not a safety check.
+4. **Polymorphism:** types and datatypes with parameters (173; 49), polymorphic procedures (71; 47), lemmas (35; 15),
    functions (37; 0), quantifiers over type variables (33; 0). Ultimate throws on type parameters (C1); the plugin
    could monomorphize, or Ultimate could support them.
-5. **Symbolic `rec` applications** (70; 43). This needs an encoding with induction that does not hit z3's
+5. **Symbolic `rec` applications** (88; 57; 18 more programs than in step 14, found in lambda bodies). This needs an encoding with induction that does not hit z3's
    model-finding problem. The defining axiom "should not come back" (eval, "Question 1").
 6. **SMT-LIB datatypes in `Boogie2SMT`**, which its SMT library supports (exporter README). This could replace the
    ground facts and the witness rule (106; 8).

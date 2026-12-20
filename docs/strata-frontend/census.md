@@ -1,8 +1,9 @@
-# Steps 9 and 14: census of unsupported constructs
+# Steps 9, 14 and 15: census of unsupported constructs
 
 Step 9 counted what the exporter refused. Since step 13 the exporter refuses nothing that Strata accepts, so step 14
-counts what the plugin rejects instead: see [Step 14](#step-14-what-the-plugin-rejects) at the end. The step-14 tables
-are the ones to use when choosing what Ultimate should support next.
+counts what the plugin rejects instead: see [Step 14](#step-14-what-the-plugin-rejects). Step 15 supports lambdas and
+function-typed values in the plugin; its census, at the end ([Step 15](#step-15-after-lambdas)), is the one to use when
+choosing what Ultimate should support next.
 
 Every construct the exporter refuses, in every program of the step-8 corpus that it refuses, not only the first one.
 Since step 9, this is also the inventory of where the exporter breaks the design rule in `PLAN.md`, "Who supports
@@ -185,3 +186,80 @@ lambdas + `rec` value not computed (8).
   but a different kind of result: a reachability question per `cover`, not a safety check (not tried).
 - **The polymorphism group together** (parametric types, polymorphic procedures, lemmas and functions, quantifiers
   over type variables) is still large but rarely alone.
+
+## Step 15: after lambdas
+
+The same census, rerun after step 15 (`LAMBDAS.md`), which accepts lambdas and function-typed values and rejects
+instead each quantifier over a type that contains a function type. `eval/plugin_census.csv` is now the step-15
+state; the step-14 state is in the history (`git show ea42c8c418:docs/strata-frontend/eval/plugin_census.csv`).
+The run took about 115 min, longer than in step 14 because another census ran on the same machine; the census does
+not depend on time.
+
+### Results
+
+| Outcome | Step 14 | Step 15 |
+|---|---|---|
+| accepted by the plugin: Ultimate verifies them | 1663 of 2609 (64 %) | **1777 of 2609 (68 %)** |
+| rejected by the plugin | 946 | 832 |
+| Strata pass error (exit 1, as in `strata verify`) | 22 | 22 (the same programs) |
+
+- **114 newly accepted**, 5 of them in the full set, and no program changed in any other way. All 114 were blocked
+  by lambdas alone in step 14. `e_dc85c8067c` is accepted again: the lambda in its dropped `rec` definition is now
+  dropped as unused.
+- **Of the 146 programs blocked by lambdas alone, 32 stay rejected,** for reasons that the plugin could not see
+  before, because it stopped at the lambda:
+  - 18 for a **quantifier over a function type** (new in step 15; for example `forall` over `(IntList -> int)` in
+    `AbstractedLemmas.lean`, an abstracted call);
+  - 14 for a **`rec` function applied to non-ground arguments** inside a lambda's body, which the plugin now checks
+    like any function body (one program has both).
+- **Of all 258 programs with lambdas,** 114 are accepted; the other 144 are rejected for other features, mostly
+  parametric types (71), datatype quantifiers that need a witness (65), quantifiers over function types (36), `rec`
+  applications (24) and strings (21).
+
+| Feature | Programs that use it | Blocked only by it | of them in the full set |
+|---|---|---|---|
+| strings | 221 | 117 | 14 |
+| parametric types and datatypes | 173 | 49 | 10 |
+| sequences | 133 | 88 | 21 |
+| cover | 128 | 92 | 17 |
+| datatype quantifier that needs a witness | 106 | 8 | 3 |
+| rec function applied to non-ground arguments | 88 | 57 | 2 |
+| polymorphic procedure | 71 | 47 | 0 |
+| regular expressions | 51 | 1 | 0 |
+| axiom or distinct after the first procedure | 48 | 25 | 4 |
+| polymorphic function | 37 | 0 | 0 |
+| quantifier over a function type | 36 | 18 | 5 |
+| polymorphic lemma | 35 | 15 | 1 |
+| quantifier over a type variable | 33 | 0 | 0 |
+| sets | 29 | 24 | 22 |
+| map operation | 20 | 1 | 1 |
+| rec function: value at ground arguments not computed | 19 | 3 | 1 |
+| rec function without parameters, body or verification | 2 | 2 | 0 |
+| other operator or literal of Strata's | 1 | 0 | 0 |
+
+547 of the 832 rejected programs are blocked by one feature, 217 by two, 41 by three, 27 by four to six.
+
+Greedy order (each round lifts the feature that unblocks the most programs not yet unblocked):
+
+| Round | Lift | Programs unblocked | Cumulative |
+|---|---|---|---|
+| 1 | strings | 117 | 117 |
+| 2 | sequences | 110 | 227 |
+| 3 | cover | 115 | 342 |
+| 4 | rec function applied to non-ground arguments | 63 | 405 |
+| 5 | parametric types and datatypes | 58 | 463 |
+| 6 | datatype quantifier that needs a witness | 60 | 523 |
+| 7 | polymorphic procedure | 57 | 580 |
+| 8 | regular expressions | 51 | 631 |
+| 9 | axiom or distinct after the first procedure | 42 | 673 |
+| 10 | sets | 29 | 702 |
+| 11 | quantifier over a function type | 26 | 728 |
+| 12 | polymorphic lemma | 21 | 749 |
+
+### What it means
+
+- **Strings, sequences and `cover` are next**, with 110 to 117 programs each in the greedy order.
+- **Accepted is not verified.** Of the 114 newly accepted programs, Automizer decides 70 (66 as Strata does, 4 that
+  Strata leaves unknown, no opposite verdict) and times out on 34, which keep a lambda definition (`LAMBDAS.md` §6,
+  §8). Ground instances of the definitions (`LAMBDAS.md` §7 item 1) would address those without unblocking any
+  further program.

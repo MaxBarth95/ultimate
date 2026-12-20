@@ -30,6 +30,7 @@ FEATURES = [
     (r'sets are not supported', 'sets'),
     (r'only select, update and constant maps', 'map operation'),
     (r'function-typed values and lambdas', 'lambdas, function-typed values'),
+    (r'a type that contains a function type', 'quantifier over a function type'),
     (r'datatype facts cover only|^`(forall|exists)` over', 'datatype quantifier that needs a witness'),
     (r'datatype `[^`]*` with type parameters|^type `[^`]*` with parameters', 'parametric types and datatypes'),
     (r'^polymorphic procedure', 'polymorphic procedure'),

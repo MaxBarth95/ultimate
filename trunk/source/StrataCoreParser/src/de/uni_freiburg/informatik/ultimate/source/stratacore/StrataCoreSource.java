@@ -264,7 +264,14 @@ public class StrataCoreSource implements ISource {
 				mServices.getProgressMonitorService().cancelToolchain();
 				return emptyUnit(fileLocation);
 			}
-			final Unit supported = checked.unit();
+			final Unit supported;
+			try {
+				// Function types as maps, lambdas as Strata's definitions (LAMBDAS.md).
+				supported = StrataLambdaEncoder.encode(checked.unit());
+			} catch (final StrataExporterException e) {
+				deleteOutDir = false;
+				return fail(e, fileLocation);
+			}
 			mGenerated.addAll(StrataLocationRelocator.relocate(supported, map));
 			mProcedures.putAll(map.getProcedures());
 			mGlobals.putAll(map.getGlobals());

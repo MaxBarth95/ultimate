@@ -22,7 +22,8 @@ java ... -tc AutomizerBpl.xml -s AutomizerBpl.epf -i file.core.st
 |---|---|
 | `StrataCoreSource` | the `ISource`: runs the exporter, maps its diagnostics to results, parses the Boogie file, registers the backtranslator |
 | `StrataSourceMap` | reads the source map `<out>.bpl.map.json` (format: README of StrataToBoogie, "Usage") |
-| `StrataSupportChecker` | decides what Ultimate supports (`docs/strata-frontend/PLAN.md`, "Who supports what"): reads the exporter's `{:strata_...}` markers, rejects unsupported constructs with `UnsupportedSyntaxResult` at their Strata location (axiom scope, datatype witnesses, `rec` applications, type parameters, `cover`, Strata's own types, operators and literals, lambdas and function-typed values), drops `rec` definitions and the rank hypotheses of termination lemmas |
+| `StrataSupportChecker` | decides what Ultimate supports (`docs/strata-frontend/PLAN.md`, "Who supports what"): reads the exporter's `{:strata_...}` markers, rejects unsupported constructs with `UnsupportedSyntaxResult` at their Strata location (axiom scope, datatype witnesses, `rec` applications, type parameters, `cover`, Strata's own types, operators and literals, quantifiers over function types), drops `rec` definitions and the rank hypotheses of termination lemmas |
+| `StrataLambdaEncoder` | function types and lambdas (`docs/strata-frontend/LAMBDAS.md`): `arrow A B` becomes the map type `[A]B`, `$apply(f, a)` the select `f[a]`; applications of lambda terms are beta-reduced, after inlining functions whose signature has a function type; definitions nothing uses are dropped, the others get Strata's trigger `{$lambdaK(k̄)[x]}` |
 | `StrataLocationRelocator` | gives every Boogie node its Strata location, and every check the message of its Strata obligation |
 | `StrataBacktranslator` | translates counterexamples to Strata names |
 | `StrataNames` | undoes the exporter's renaming for names that are not in the source map's table |

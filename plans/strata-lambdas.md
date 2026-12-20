@@ -185,3 +185,13 @@ The exporter's golden tests are unchanged: 71 of 71.
 - `docs/strata-frontend/LAMBDAS.md` (new), plus `PLAN.md`, `census.md`, `LIMITATIONS.md`, `EXCHANGE.md`
 - `trunk/examples/programs/regression/strata/lambda_*.core.st`
 - `docs/strata-frontend/eval/lambda_eval.py` (new)
+
+## Outcome (2026-12-20)
+
+- Implemented as planned. Measured: Strata's quantified lambda definitions make z3 run every satisfiable query to
+  its 12 s timeout, so programs whose lambdas stay in state time out (LAMBDAS.md §6). Decision (user): keep Strata's
+  definitions, no extra solver option, and ask again at the end about ground instances (LAMBDAS.md §7 item 1).
+- Probes that only time out stay in `docs/strata-frontend/lambda-probes/`; the regression files cover the
+  constructs that finish.
+- Full-set rerun not done: programs without a function type are unchanged by construction, and the census shows
+  that none of them changed (LAMBDAS.md §8.2).
