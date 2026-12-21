@@ -7,4 +7,5 @@ program Core;
 // the check, a lemma, is in Strata's scope rule too (the exporter writes it; the plugin rejects it).
 function wf(x : int, y : int) : int requires y != 0; { int.safeDiv(x, y) }
 axiom [a]: wf(4, 2) == 2;
-procedure P() { };
+// `P` uses `wf`, so the axiom is reached (pruning.md).
+procedure P() { assert [q]: wf(4, 2) == 2; };
