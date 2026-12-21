@@ -164,3 +164,25 @@ Over all 40 (Ultimate against `strata verify`, per check):
 This was reported to the writer session, with two sound options: export the definitions, or put `abstraction` on the
 obligations that use them. The 40 are rerun once its re-exports are ready. Lists: `mutrec_ids.txt` in this
 session's scratchpad.
+
+## A1: rerun on the writer's `083a1549` (recursive functions unfolded on values)
+
+Rerun of 85 programs: the 40 mutual-block programs and the 49 exports that changed. Ultimate was compared with
+`strata verify` check by check. This branch was rebased onto `strata-cfg-reader` `55ce6e3e4f` (cover v2, WOLF solver
+choice by everything a trace check sends), with a full build and all 70 product jars checked against the target jars.
+- **The 3 wrong UNSAFE are gone:** `e_a439bea141`, `e_18a5fd18e6` and `e_90ecdd1d4a`.
+- Every counterexample is on a check that `strata verify` fails, or on a check it leaves unknown, and those were read
+  by hand:
+  - `e_712624d94a`: `R_false` is false.
+  - `e_cb53538d52`: Strata refuses the CFG body, and `y == 3` at the assert.
+  - `e_aeba4cd03f`: `f(x, z)` calls `g(z)` with `z` not smaller than `x`, so termination really fails.
+  - `e_323b625528`: only the label differs (`qp_1` against `$__callElimAssert_qp_1`).
+- **One verdict opposite to `strata verify`:** `e_6f75168fc9` (`CounterexampleAxiomGateTest`).
+  - The program is `rec function sumTo ...; axiom [bad]: sumTo(3) == 7; lemma [lc]: 1 > 2`.
+  - The export unfolds `sumTo(3)` inside the axiom, so the axiom becomes `false`, and Ultimate proves `lc`
+    vacuously (SAFE).
+  - `strata verify` does not unfold axioms and fails `lc`.
+  - Mathematically there is no model, so SAFE is defensible. But the export is now stronger than `strata verify`.
+    This was reported to the writer session.
+- The 13 ERRORs of the old branch point (11 for `Nil`, `PNil` or `LeafX`, and 2 for datatypes sent to MathSAT) are
+  gone on the rebased build, and all 13 agree with `strata verify`.

@@ -34,7 +34,7 @@ rejects only strings, regular expressions and `cover`.
 |---|---|---|---|---|
 | Quantifier over a function type (36; 18) | rejected | **possible false UNSAFE**: LambdaLift's `$__spuriousModels` marker is not in `isAbstractionMarker`, so `coreToCfg` drops it (`CoreToCfg.lean:182`) | CFG (soundness) | **A1** |
 | Hoare-annotation simplify fails on `pop` after a killed z3: ERROR instead of SAFE | 2 programs | same core code | both | **A2** |
-| Nullary constructor of a parametric datatype (`Nil`) parsed again without `(as Nil S)`: ERROR | — | 11 programs (A1) | CFG | **A2b** |
+| Nullary constructor of a parametric datatype (`Nil`) parsed again without `(as Nil S)`: ERROR | — | 11 programs (A1) | CFG | **A2b** (fixed on the base branch) |
 | `cover` (128; 92) | rejected | reader rejects format v2: 126; 110 | CFG (Boogie later) | **A3**, after A4 |
 | `cover` in dead code | rejected | **wrong SAFE**: the writer drops the cover (2 programs, A0) | CFG (soundness) | reported to writer |
 | Strings (221; 117), regex (51; 1), sequences (133; 88) | rejected | strings 170; 102, regex 54; 1, both 52 more; sequences pass (Strata's axioms) | CFG | **A4**, before A3 |
@@ -96,11 +96,19 @@ rejects only strings, regular expressions and `cover`.
     simplification.
 
 ### Writer: mutual `rec` blocks lose their definitions (wrong UNSAFE, reported 2026-12-21)
+- **Fixed by the writer in `083a1549`** (2026-12-21). The cause was broader: any recursive function with a body and
+  without per-constructor axioms is uninterpreted in the SMT, in `strata verify` too, which decides such goals only
+  by its evaluator. The export now unfolds calls on values as the evaluator does, and marks every edge that still
+  applies such a function with `abstraction`. In the rerun all 3 wrong UNSAFE are gone; for the one new opposite
+  verdict see the census notes.
 - `rec function a ... function b ...;`: both are declared, but neither definition is exported. This gives a wrong
   UNSAFE in `e_18a5fd18e6`, `e_90ecdd1d4a` and `e_a439bea141` (see the census notes, A1 rerun).
 - This is the writer session's fix. Once the re-exports are ready, rerun the 40 accepted mutual-block programs.
 
 ### A2b. Parametric nullary constructors in the CFG route
+- **Already fixed on the base branch** (2026-12-21). After rebasing onto `strata-cfg-reader` `55ce6e3e4f`, all 11
+  programs get a verdict that agrees with `strata verify`, check by check. The ERROR came from the old branch point
+  `9c2c58fc05`. No change on this branch.
 - **Reproduce** with `e_297a493a36`: the trace check throws `SMTLIBException: ambiguous function declaration
   reference ... Nil`, when a term is printed and parsed again (script transfer to the trace-check solver).
 - **Fix** where the term is printed or parsed: a nullary constructor whose sort is not determined by its arguments is
@@ -110,6 +118,8 @@ rejects only strings, regular expressions and `cover`.
   `e_c42194ce86`, `e_c5ce1d4940` and `e_d168c4a2ad`. The constructors are `Nil`, `PNil` and `LeafX`.
 
 ### A3. `cover` (format v2) in the reader (design note first)
+- **Done by the session `ultimate-cfg-reader-decls`** on `strata-cfg-reader` (`607375da1e`, report `55ce6e3e4f`).
+  This branch now includes it after the rebase. No change on this branch.
 - **Design note**: section in the step report, approved before code. Semantics (CfgExport.md "Meaning"):
   - a cover location is covered if some run reaches it, and each cover has its own verdict;
   - reached only through `abstraction` means unknown.
@@ -125,6 +135,8 @@ rejects only strings, regular expressions and `cover`.
   each next to an `assert`.
 
 ### A4. Strings, regular expressions, sequences in the reader (design note first)
+- **Owner open:** the session `strata-cfg-strings`, started at the user's request, plans strings in worktree
+  `ultimate-strata-cfg`. The user decides which session takes A4.
 - **Design note**, checked on probes before code:
   - Ultimate's script under `Logics.ALL` knows `String` and `str.*` (SMTInterpol `Theory.java:1236`). Does it
     parse `RegLan`, `re.*` and string literals?
