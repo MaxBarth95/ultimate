@@ -45,6 +45,13 @@ public class StrataCorePreferenceInitializer extends UltimatePreferenceInitializ
 			+ "the input file (<input>.bpl, <input>.bpl.map.json) instead of a temporary directory that is deleted "
 			+ "after parsing.";
 
+	public static final String LABEL_CUT_LOOPS = "Cut loops at their invariants";
+	private static final boolean DEF_CUT_LOOPS = false;
+	private static final String DESC_CUT_LOOPS = "Verify each loop that has an invariant as Strata does: check the "
+			+ "invariant on entry and after one iteration from an arbitrary state that satisfies it, instead of "
+			+ "executing the loop. A counterexample through such a cut is reported as unknown "
+			+ "(docs/strata-frontend/LOOP-INVARIANTS.md).";
+
 	public StrataCorePreferenceInitializer() {
 		super(Activator.PLUGIN_ID, Activator.PLUGIN_NAME);
 	}
@@ -55,6 +62,7 @@ public class StrataCorePreferenceInitializer extends UltimatePreferenceInitializ
 				new UltimatePreferenceItem<>(LABEL_EXPORTER_PATH, DEF_EXPORTER_PATH, DESC_EXPORTER_PATH,
 						PreferenceType.String),
 				new UltimatePreferenceItem<>(LABEL_KEEP_BOOGIE, DEF_KEEP_BOOGIE, DESC_KEEP_BOOGIE,
-						PreferenceType.Boolean), };
+						PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_CUT_LOOPS, DEF_CUT_LOOPS, DESC_CUT_LOOPS, PreferenceType.Boolean), };
 	}
 }

@@ -49,7 +49,7 @@ import de.uni_freiburg.informatik.ultimate.test.util.TestUtil;
  * Regression tests for Strata Core programs ({@code .core.st}) in {@code examples/programs/regression/strata}. The
  * expected verdict is on the first line of each file ({@code //#Safe}, {@code //#Unsafe}, {@code //#SyntaxError}, or
  * {@code //#Unsupported}: the plugin rejects a construct that Ultimate does not support, with an
- * {@code UnsupportedSyntaxResult}).
+ * {@code UnsupportedSyntaxResult}; {@code //#Unknown}: see {@link StrataUnknownDecider}).
  *
  * A file may also state text that Ultimate's results must contain: each line {@code //#Result: text} requires a result
  * whose long description (for a counterexample: the message and the trace) contains {@code text}, and each line
@@ -84,6 +84,9 @@ public class StrataRegressionTestSuite extends AbstractRegressionTestSuite {
 		}
 		if (expectsUnsupported(runDefinition.getInput())) {
 			return new ResultTextDecider(new UnsupportedDecider(), runDefinition.getInput());
+		}
+		if (StrataUnknownDecider.isExpected(runDefinition.getInput())) {
+			return new ResultTextDecider(new StrataUnknownDecider(), runDefinition.getInput());
 		}
 		return new ResultTextDecider(new SafetyCheckTestResultDecider(runDefinition, UNKNOWN_IS_SUCCESS),
 				runDefinition.getInput());

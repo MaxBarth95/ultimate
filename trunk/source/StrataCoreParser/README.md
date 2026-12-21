@@ -21,6 +21,7 @@ fails it (`docs/strata-frontend/evaluation.md`, "All violations").
 |---|---|---|
 | `Strata to Boogie exporter` | `strataToBoogie` | the exporter; a name without a directory is looked up on the PATH |
 | `Keep generated Boogie file` | `false` | write `<input>.bpl` and `<input>.bpl.map.json` next to the input instead of a temporary directory |
+| `Cut loops at their invariants` | `false` | verify each loop with a checked invariant as Strata does, from its invariants (`StrataLoopCutter`, `docs/strata-frontend/LOOP-INVARIANTS.md`); a counterexample through a cut is reported as unknown |
 
 ## Classes
 
@@ -33,6 +34,7 @@ fails it (`docs/strata-frontend/evaluation.md`, "All violations").
 | `StrataLocationRelocator` | gives every Boogie node its Strata location, and every check the message of its Strata obligation |
 | `StrataBacktranslator` | translates counterexamples to Strata names |
 | `StrataNames` | undoes the exporter's renaming for names that are not in the source map's table |
+| `StrataLoopCutter` | optional: cuts loops at their invariants (assert on entry, havoc what the body modifies with an `Overapprox` mark, assume, one iteration, assert, `assume false`) |
 
 ## Results
 
