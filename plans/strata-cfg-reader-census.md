@@ -135,3 +135,32 @@ Checked with the same reader build (`b2134cc38c`):
   The trace check fails with `SMTLIBException: ambiguous function declaration reference ... Nil`: the nullary
   constructor of a parametric datatype is parsed again without `(as Nil S)`. This is a gap in the reader's native
   datatypes (U7). It loses verdicts, but none is wrong.
+
+## A1: rerun on the writer's `3541c52d` (lemma marks under outer `forall`s)
+
+The writer moved the spurious-model check under a lemma's outer `forall`s, as `strata verify` opens them before
+lambda lifting. 26 exports changed, lemma marks only. All 26 were run through Ultimate (60 s) and `strata verify`
+(Strata-fork), and compared per check:
+- `e_6df8726d02`, `e_cf4ca9f583` and `e_e1c9230fda` are UNSAFE again, on the checks `strata verify` fails.
+- No SAFE where `strata verify` fails a check. The 4 ERRORs are A2b.
+- Two counterexamples are on checks where `strata verify` says unknown; both are right:
+  - `e_712624d94a`: `f(Cons(1, Nil())) == 1` is false, as `f` returns 0.
+  - `e_21e10eea31`: the export carries Strata's own guarded definition of `f`, which allows `f(Nil()) != 0`.
+- **Wrong UNSAFE, a writer bug that predates A1:** `e_18a5fd18e6` and `e_90ecdd1d4a`.
+  - A mutual block `rec function a ... function b ...;` is exported with both `declare-fun`s but without the
+    definitions: every graph has `axioms: []`. `a(4)` is unconstrained, and Ultimate reports a counterexample for
+    `a(4) == 2`, which `strata verify` proves.
+  - The exports `d6138393`, `47606`, `cc685` and `6bb8c8c8` are all the same. In `6bb8c8c8` the over-marked lemmas
+    only hid it: those programs got unknown.
+
+A corpus scan for mutual blocks that contain a `rec function` gives 49 programs, 40 of them accepted by the reader.
+Over all 40 (Ultimate against `strata verify`, per check):
+- **3 wrong UNSAFE:** `e_18a5fd18e6`, `e_90ecdd1d4a`, and `e_a439bea141` (`isEven` and `isOdd` over `int`; the
+  asserts `even4`, `odd3`, `even3`, `odd4` pass in Strata).
+- 11 SAFE, all with no failing check in Strata. The other counterexamples are all on failing checks.
+- 5 timeouts.
+- 9 ERRORs, all A2b (`Nil`, `PNil`, `LeafX`).
+
+This was reported to the writer session, with two sound options: export the definitions, or put `abstraction` on the
+obligations that use them. The 40 are rerun once its re-exports are ready. Lists: `mutrec_ids.txt` in this
+session's scratchpad.

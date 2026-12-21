@@ -34,7 +34,7 @@ rejects only strings, regular expressions and `cover`.
 |---|---|---|---|---|
 | Quantifier over a function type (36; 18) | rejected | **possible false UNSAFE**: LambdaLift's `$__spuriousModels` marker is not in `isAbstractionMarker`, so `coreToCfg` drops it (`CoreToCfg.lean:182`) | CFG (soundness) | **A1** |
 | Hoare-annotation simplify fails on `pop` after a killed z3: ERROR instead of SAFE | 2 programs | same core code | both | **A2** |
-| Nullary constructor of a parametric datatype (`Nil`) parsed again without `(as Nil S)`: ERROR | — | 4 full-set programs (A1) | CFG | **A2b** |
+| Nullary constructor of a parametric datatype (`Nil`) parsed again without `(as Nil S)`: ERROR | — | 11 programs (A1) | CFG | **A2b** |
 | `cover` (128; 92) | rejected | reader rejects format v2: 126; 110 | CFG (Boogie later) | **A3**, after A4 |
 | `cover` in dead code | rejected | **wrong SAFE**: the writer drops the cover (2 programs, A0) | CFG (soundness) | reported to writer |
 | Strings (221; 117), regex (51; 1), sequences (133; 88) | rejected | strings 170; 102, regex 54; 1, both 52 more; sequences pass (Strata's axioms) | CFG | **A4**, before A3 |
@@ -82,13 +82,19 @@ rejects only strings, regular expressions and `cover`.
   path stays.
 - Expected: SAFE instead of ERROR, no other verdict changes.
 
+### Writer: mutual `rec` blocks lose their definitions (wrong UNSAFE, reported 2026-12-21)
+- `rec function a ... function b ...;`: both are declared, but neither definition is exported. This gives a wrong
+  UNSAFE in `e_18a5fd18e6`, `e_90ecdd1d4a` and `e_a439bea141` (see the census notes, A1 rerun).
+- This is the writer session's fix. Once the re-exports are ready, rerun the 40 accepted mutual-block programs.
+
 ### A2b. Parametric nullary constructors in the CFG route
 - **Reproduce** with `e_297a493a36`: the trace check throws `SMTLIBException: ambiguous function declaration
   reference ... Nil`, when a term is printed and parsed again (script transfer to the trace-check solver).
 - **Fix** where the term is printed or parsed: a nullary constructor whose sort is not determined by its arguments is
   written `(as Nil S)`. This is U7's change for the bridge's parser, extended to where this term is read.
-- Expected: the 4 programs (`e_297a493a36`, `e_9eb63d4fc9`, `e_dc5feee5ab`, `e_e26782b316`) get a verdict; compare
-  with `strata verify`.
+- Expected: the 11 programs found so far get a verdict; compare with `strata verify`. These are `e_297a493a36`,
+  `e_9eb63d4fc9`, `e_dc5feee5ab`, `e_e26782b316`, `e_21c312b979`, `e_43b8c3f599`, `e_533ab775a6`, `e_aeba4cd03f`,
+  `e_c42194ce86`, `e_c5ce1d4940` and `e_d168c4a2ad`. The constructors are `Nil`, `PNil` and `LeafX`.
 
 ### A3. `cover` (format v2) in the reader (design note first)
 - **Design note**: section in the step report, approved before code. Semantics (CfgExport.md "Meaning"):
