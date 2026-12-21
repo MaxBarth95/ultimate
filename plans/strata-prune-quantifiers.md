@@ -131,6 +131,47 @@ then (after expanding `t`) `true`. Testers and selectors in the body are simplif
 Cost: the body is copied once per constructor, per expanded variable: `|Field| * |TypeTag|` copies for the Solidity
 frame. Measured on the programs below.
 
+## Revision after the first experiments (2026-12-21)
+
+**The guard is not exact.** The first implementation put the facts of `C_i(y)` as a guard, as the exporter does for
+terms that mention a bound variable. `dt_expand_record` (`assert exists p : Point :: Point..x(p) == a && ...`) then
+gave UNSAFE where Strata passes: Ultimate cannot prove the guard for any witness, since testers and selectors are
+uninterpreted and the guard is not an assumption. The same holds in the other direction: in an assumption
+`forall y :: G ==> B`, a model makes `G` false and the assumption is vacuous.
+
+**This gap exists without this branch.** The step-15 plugin gives a wrong UNSAFE on three three-line programs that
+Strata passes, because the exporter's facts for a term that mentions a bound variable of a quantifier over `int` are
+only a guard, and the witness rule looks only at quantifiers over datatypes:
+- `assert exists v : int :: Point..x(MkPoint(v, 0)) == a` (existential force where proved);
+- `assume forall v : int :: !(Point..x(MkPoint(v, 0)) == a); assert false` (universal force where assumed);
+- `assume forall v : int, w : int :: MkPoint(v, w) == p; assert false`.
+Reported, not fixed here (it changes what the checker accepts on the whole corpus); see the report.
+
+**Revised part 2: expand only where it is exact without a guard.** A bound variable `x` of a simple datatype is
+expanded only if
+- (before) the body mentions no datatype term that depends on `x` or on a bound variable of a type without datatypes,
+  other than `x` itself and selector and constructor terms built from `x` (these simplify away). The exporter writes
+  facts for each datatype term, so such a term shows as a tester, selector, tag or constructor applied to it, or as
+  its equality with a nullary constructor; and
+- (after) no tester, selector, tag or constructor is applied to a term with a fresh variable.
+Then the result has no datatype term that depends on its bound variables, and needs no facts: its meaning in
+Ultimate is its meaning in Strata. Otherwise the quantifier stays as it is, and the checker's witness rule judges it
+as before. `C(y) == t` becomes `isC(t) && sel_1(t) == y_1 && ...` when the fields have no datatype types other than
+enums (the exporter writes the facts of `sel_j(t)` for finite fields of a mentioned `t`).
+
+**Part 3: inline functions whose body quantifies over a datatype.** The Solidity frame condition does not pass the
+check above: it mentions `readField($heap, o, f)`, a `$Box` that depends on `o` and `f`, and uses `MkComposite(r, T)`
+as a map index; only facts for all values would make its expansion exact (the exporter's "no quantified axioms").
+But it is only ever *asserted* (`assert f$post2$asFunction(...)`), a position where the witness rule accepts a
+`forall` over a datatype. The checker rejects it because it judges a function body in both polarities, since Ultimate
+expands the body at each application. `StrataFunctionInliner` does that expansion first, for the functions whose body
+(after part 2) still has a quantifier over a datatype: each application becomes the body with the arguments
+substituted (simultaneously, without capture), the function is dropped, and the checker judges each quantifier where
+it is used, with the existing rule. Ultimate would expand the body at the same places; the exporter already writes
+the facts of an inlined body at each call. Trigger groups that are no longer valid patterns are dropped.
+
+Pipeline: `prune -> expand -> inline -> check`.
+
 ## Tests (trunk/examples/programs/regression/strata)
 
 Each with a safe and an unsafe case:
