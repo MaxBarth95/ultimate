@@ -73,6 +73,11 @@ says the exporter rejects, read "the exporter or, since the step named, the plug
   with the same reported checks; no wrong verdict was found (eval, "Step 14"; `census.md`, step 14).
 - **Step 15** supports lambdas and function-typed values in the plugin, with Strata's encoding (`LAMBDAS.md`), and
   rejects instead quantifiers over function types. The plugin accepts 1777 of the 2609 programs.
+- **Over-approximation** (branch `strata-overapprox`, `OVERAPPROX.md`): strings, `rec` functions applied to non-ground
+  arguments, and axioms whose datatype quantifier the witness rule rejects are no longer rejected but
+  over-approximated, and every place where that could matter is flagged, so that a counterexample through it is
+  UNKNOWN, not UNSAFE. The principle above holds: the over-approximation keeps every real execution. The rows of
+  these constructs in §3.1 apply with the preference `Over-approximate unsupported constructs` off.
 
 ### 1.3 How firm each part is
 
@@ -90,6 +95,7 @@ Nothing here is a machine-checked proof. Each claim is tested, argued in writing
 | Dropping a trigger keeps the meaning | true, since triggers only guide the solver. The effect on solver performance was not measured | exporter README "Quantifiers" |
 | Function types and lambdas keep Strata's meaning (step 15) | argued: maps for function types, Strata's own lifted definitions; beta-reduction and dropping unused definitions keep every consequence | `LAMBDAS.md` §5.1; `lambda_*` |
 | A counterexample with lambda definitions present is real (step 15) | argued, not proved: a model extends to all functions when no quantifier ranges over a function type, which the plugin rejects except in the definitions themselves. Not exercised by the measurements: every UNSAFE there comes from a quantifier-free query | `LAMBDAS.md` §5.3; `unsupported_lambda_quant` |
+| Over-approximated strings, symbolic `rec` applications and datatype axioms keep SAFE sound, and a counterexample that could depend on them is UNKNOWN | argued: each change keeps every real execution; a counterexample without a flagged statement mentions none of them and no axiom that was changed | `OVERAPPROX.md` "Soundness"; `overapprox_*` |
 | Dropping `loopInvariant`s of unreachable CFG blocks is sound | argued: no execution reaches the block. Strata's `cfgLoopElim` does the same | `CfgDeadInvariant` |
 | No wrong verdict on Strata's corpus | measured: 214 programs that the plugin accepts (213 in step 8). No opposite verdicts, and every UNSAFE names a check that Strata fails, with the same label | eval "Summary", "Disagreements" |
 | Ultimate's Boogie frontend behaves as the study found | re-measured on this branch: 133 of 133 probe runs match | `docs/strata-frontend/probe-rerun.md` |
