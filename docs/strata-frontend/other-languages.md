@@ -145,6 +145,9 @@ the plugin should refuse it up front instead. The second is a constant map (`map
 without being declared as a program function: a gap between the exporter's and the plugin's handling of `mapConst`.
 Both are on Ultimate's side; neither gives a wrong verdict.
 
+Both are fixed in Ultimate on branch `strata-solidity-crashes` (`solidity-crashes.md`): the 10 programs now give
+1 SAFE and 9 UNSAFE, each in agreement with Strata-Solidity.
+
 ## Results: Java
 
 | Stage | Programs |
