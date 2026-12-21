@@ -220,9 +220,16 @@ public final class SmtUtils {
 						.getSimplifiedTerm(formula);
 			} catch (final ToolchainCanceledException t) {
 				// we try to preserve the script if a timeout occurred
-				final int dirtyLevels = undoableScript.restore();
-				if (dirtyLevels > 0) {
-					logger.warn("Removed " + dirtyLevels + " from assertion stack");
+				try {
+					final int dirtyLevels = undoableScript.restore();
+					if (dirtyLevels > 0) {
+						logger.warn("Removed " + dirtyLevels + " from assertion stack");
+					}
+				} catch (final SMTLIBException e) {
+					// The solver may already be gone (e.g., killed because the toolchain was canceled), and then the
+					// stack levels of the wrapping scripts no longer agree. The cancellation stays the reported cause.
+					logger.warn("Could not restore the assertion stack after the cancellation: " + e.getMessage());
+					t.addSuppressed(e);
 				}
 				throw t;
 			}

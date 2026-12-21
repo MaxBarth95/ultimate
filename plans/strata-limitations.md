@@ -81,6 +81,19 @@ rejects only strings, regular expressions and `cover`.
 - No `catch` that hides an error. If the annotation cannot be simplified, the existing `ToolchainCanceledException`
   path stays.
 - Expected: SAFE instead of ERROR, no other verdict changes.
+- **Done (2026-12-21).**
+  - **Cause:** the global toolchain timeout fires during `SIMPLIFY_DDA` of the Hoare annotation, and the solver
+    process is killed. `Scriptor.pop` lowers its own level and then fails writing `(pop 1)`, while the wrappers
+    above it (`UndoableWrapperScript`, `HistoryRecordingScript`, `DiffWrapperScript`) count only after the inner
+    `pop` returns. `restore()` then pops a level that no longer exists, and its `SMTLIBException` replaces the
+    `ToolchainCanceledException`.
+  - **Fix:** in `SmtUtils.simplify`, a failed `restore()` after a cancellation is logged and attached to the
+    cancellation as a suppressed exception, and the cancellation is thrown. On a dead solver no wrapper's count
+    can be right, so the wrappers stay as they are.
+  - **Result:** on the Boogie route, `e_e6fde1c4c1` and `e_1481977309` give TIMEOUT at 60 s instead of ERROR, and
+    `e_e6fde1c4c1` is SAFE at 300 s (66 s in all). On the CFG route the annotation is not computed, so both are
+    SAFE before and after, and the A1 probes are unchanged. Both routes profit only where a timeout lands in this
+    simplification.
 
 ### Writer: mutual `rec` blocks lose their definitions (wrong UNSAFE, reported 2026-12-21)
 - `rec function a ... function b ...;`: both are declared, but neither definition is exported. This gives a wrong
