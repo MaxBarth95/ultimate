@@ -186,3 +186,6 @@ choice by everything a trace check sends), with a full build and all 70 product 
     This was reported to the writer session.
 - The 13 ERRORs of the old branch point (11 for `Nil`, `PNil` or `LeafX`, and 2 for datatypes sent to MathSAT) are
   gone on the rebased build, and all 13 agree with `strata verify`.
+- **Writer `f24a1ca6`:** axioms are no longer unfolded, only goals and path conditions are, as in `strata verify`.
+  `e_6f75168fc9` is the only changed export, and it is identical to its `3541c52d` version. Ultimate now reports
+  `lc` violated, matching `strata verify`. No verdict among the 85 is opposite to `strata verify` any more.
