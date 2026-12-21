@@ -172,13 +172,26 @@ public final class StrataSupportChecker {
 	private final Set<String> mRankFunctions = new HashSet<>();
 	private final Set<String> mConstants = new HashSet<>();
 	private final Map<String, FunctionDeclaration> mRecFunctions = new HashMap<>();
+	/** What is over-approximated instead of rejected (StrataOverapproximator). */
+	private final StrataOverapproximator mOverapprox;
+	/** While not null, rejections go here instead of into {@link #mRejections}. */
+	private List<Rejection> mDiverted;
 
-	private StrataSupportChecker(final StrataSourceMap map) {
+	private StrataSupportChecker(final StrataSourceMap map, final StrataOverapproximator overapprox) {
 		mMap = map;
+		mOverapprox = overapprox;
 	}
 
 	public static Result check(final Unit unit, final StrataSourceMap map) {
-		return new StrataSupportChecker(map).run(unit);
+		return check(unit, map, StrataOverapproximator.disabled());
+	}
+
+	/**
+	 * As {@link #check(Unit, StrataSourceMap)}, but accepts what {@code overapprox} over-approximates, and records
+	 * there the axioms whose datatype quantifiers would be rejected.
+	 */
+	public static Result check(final Unit unit, final StrataSourceMap map, final StrataOverapproximator overapprox) {
+		return new StrataSupportChecker(map, overapprox).run(unit);
 	}
 
 	private Result run(final Unit unit) {
@@ -289,7 +302,8 @@ public final class StrataSupportChecker {
 		node.accept(new GeneratedBoogieAstVisitor() {
 			@Override
 			public boolean visit(final FunctionApplication app) {
-				if (mRecFunctions.containsKey(app.getIdentifier()) && !isGround(app.getArguments())) {
+				if (mRecFunctions.containsKey(app.getIdentifier()) && !isGround(app.getArguments())
+						&& !mOverapprox.acceptsSymbolicRecApplications()) {
 					reject("unsupported: application of `rec` function `" + strataName(app.getIdentifier())
 							+ "` to arguments that are not ground values (literals and constructor terms): Ultimate "
 							+ "gets the function without its definition, and its value only for ground arguments, "
@@ -495,6 +509,10 @@ public final class StrataSupportChecker {
 	private void checkOpaque(final Unit unit) {
 		for (final Declaration d : unit.getDeclarations()) {
 			final Attribute[] attrs = d.getAttributes();
+			if (mOverapprox.accepts(unit, d)) {
+				// strings: over-approximated (StrataOverapproximator)
+				continue;
+			}
 			if (d instanceof TypeDeclaration && hasAttribute(attrs, ATTR_TYPE)) {
 				final String name = attributeString(attrs, ATTR_TYPE);
 				if (ARROW.equals(name)) {
@@ -548,14 +566,26 @@ public final class StrataSupportChecker {
 					+ "every procedure and lemma", ax);
 		}
 		checkRecApplications(ax.getFormula());
-		if (isDistinct) {
-			checkWitnesses(ax.getFormula(), Pol.BOTH, Role.BOTH, "in a `distinct`");
-		} else if (isAxiom) {
-			checkWitnesses(ax.getFormula(), Pol.POS, Role.ASSUMED, "in an axiom");
-		} else {
-			// The exporter's own axioms: the values of constants and datatype facts.
-			checkWitnesses(ax.getFormula(), Pol.BOTH, Role.PROVED,
-					"in the value of a constant, which claims can use either way");
+		if (mOverapprox.acceptsDatatypeQuantifiersInAxioms()) {
+			mDiverted = new ArrayList<>();
+		}
+		try {
+			if (isDistinct) {
+				checkWitnesses(ax.getFormula(), Pol.BOTH, Role.BOTH, "in a `distinct`");
+			} else if (isAxiom) {
+				checkWitnesses(ax.getFormula(), Pol.POS, Role.ASSUMED, "in an axiom");
+			} else {
+				// The exporter's own axioms: the values of constants and datatype facts.
+				checkWitnesses(ax.getFormula(), Pol.BOTH, Role.PROVED,
+						"in the value of a constant, which claims can use either way");
+			}
+		} finally {
+			final List<Rejection> diverted = mDiverted;
+			mDiverted = null;
+			if (diverted != null && !diverted.isEmpty()) {
+				// over-approximated instead: the axiom is dropped or kept, with a program-wide flag
+				mOverapprox.recordDatatypeAxiom(ax, diverted.stream().map(Rejection::message).toList());
+			}
 		}
 	}
 
@@ -870,7 +900,12 @@ public final class StrataSupportChecker {
 	// ---------------------------------------------------------------- helpers
 
 	private void reject(final String message, final BoogieASTNode node) {
-		mRejections.add(new Rejection(message, mMap.getLocation(node.getLocation().getStartLine())));
+		final Rejection rejection = new Rejection(message, mMap.getLocation(node.getLocation().getStartLine()));
+		if (mDiverted != null) {
+			mDiverted.add(rejection);
+		} else {
+			mRejections.add(rejection);
+		}
 	}
 
 	private String strataName(final String boogieName) {

@@ -253,8 +253,14 @@ public class StrataCoreSource implements ISource {
 				return fail(new StrataExporterException("Ultimate's Boogie parser rejected the output of the Strata "
 						+ "to Boogie exporter, which is kept in " + bplFile), fileLocation);
 			}
-			// What Ultimate does not support is rejected here, not by the exporter (PLAN.md, "Who supports what").
-			final StrataSupportChecker.Result checked = StrataSupportChecker.check(unit, map);
+			// What Ultimate does not support is rejected here, not by the exporter (PLAN.md, "Who supports what"),
+			// unless it is over-approximated (OVERAPPROX.md).
+			final StrataOverapproximator overapprox = new StrataOverapproximator(
+					prefs.getBoolean(StrataCorePreferenceInitializer.LABEL_OVERAPPROXIMATE),
+					prefs.getEnum(StrataCorePreferenceInitializer.LABEL_DATATYPE_AXIOMS,
+							StrataOverapproximator.DatatypeAxioms.class),
+					mLogger);
+			final StrataSupportChecker.Result checked = StrataSupportChecker.check(unit, map, overapprox);
 			if (!checked.rejections().isEmpty()) {
 				for (final StrataSupportChecker.Rejection rejection : checked.rejections()) {
 					mLogger.error(rejection.location() + ": " + rejection.message());
@@ -266,13 +272,15 @@ public class StrataCoreSource implements ISource {
 			}
 			final Unit supported;
 			try {
-				// Function types as maps, lambdas as Strata's definitions (LAMBDAS.md).
-				supported = StrataLambdaEncoder.encode(checked.unit());
+				// Function types as maps, lambdas as Strata's definitions (LAMBDAS.md). Then the flags of the
+				// over-approximations, on what Ultimate gets (OVERAPPROX.md).
+				supported = overapprox.mark(StrataLambdaEncoder.encode(overapprox.dropAxioms(checked.unit())), map);
 			} catch (final StrataExporterException e) {
 				deleteOutDir = false;
 				return fail(e, fileLocation);
 			}
 			mGenerated.addAll(StrataLocationRelocator.relocate(supported, map));
+			mGenerated.addAll(overapprox.getMarkers());
 			mProcedures.putAll(map.getProcedures());
 			mGlobals.putAll(map.getGlobals());
 			return supported;
