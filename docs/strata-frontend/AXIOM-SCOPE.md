@@ -66,7 +66,51 @@ negation would need their consistency over Ultimate's loose datatype encoding, w
 
 ## Where it occurs
 
-<!-- MEASUREMENTS -->
+Measured on 21 December 2026 with Automizer (`AutomizerBpl.xml`, `AutomizerBpl.epf`, 60 s) on the step-15 tool,
+with only the plugin's classes replaced, before and after the change. The machine was shared with other sessions
+(load about 35 on 8 cores), so times are not compared.
+
+**Front ends** (`python.md`, `other-languages.md`). Only Python has such axioms: the PySpec prelude's `invokeOn_*`
+axioms (`datetime_strptime`, `PySpecDict_modelOf_{boxed,empty,cons,insert,remove}`, and in the list programs facts
+about `List_*` and `DictStrAny_get*`), 6 to 12 per program. Each follows its own bodyless procedure, but the first
+procedures with a body come earlier: the termination lemmas Strata generates for `DictStrAny_insert` and
+`DictStrAny_remove`, and in the list programs the prelude procedures `DictStrAny_get`, `DictStrAny_get_or_none`,
+`List_take` and `List_drop`. So accepting only axioms that follow bodyless procedures (`PLAN.md` step 3) would not
+have helped. No procedure calls across one of them.
+
+| Programs | Late axioms | Before | After |
+|---|---|---|---|
+| Python, pruned (53 files, 49 reach the plugin) | 47 | 49 rejected; 47 of them also for the axiom scope | 49 rejected, none for the axiom scope; still for strings (49), datatype quantifiers in axioms (49), `rec` applications (47) |
+| Python, unpruned | 49 (2 of them after bodyless procedures only, which now need no guard) | not rerun | |
+| Laurel (18), Solidity (56), Java (12) | 0 | | unchanged: the plugin returns the same Boogie |
+
+The 4 Python files that do not reach the plugin are Strata's own errors (exit 1), before and after.
+
+**Corpus.** The 48 corpus programs of the step-15 census that use the construct (`eval/axiom_scope.csv`, with
+`strata verify`'s verdicts; `--heap-api on` for the 7 `CounterFixtures`):
+
+| Before | After | Programs |
+|---|---|---|
+| rejected | UNSAFE | 20 |
+| rejected | SAFE | 4 |
+| rejected | ERROR | 1 |
+| rejected | rejected, for other constructs (`cover`, sequences, datatype quantifiers, quantifiers over function types, heap datatypes) | 23 |
+
+Strata's verdicts:
+- **All 20 UNSAFE** report a check that `strata verify` fails.
+- **SAFE:** `e_df4b6babb1` (Strata: all pass), `e_f0b13364c1` (2 pass, 1 unknown), and two opposite verdicts that are
+  Strata's incompleteness, not Ultimate's error: `e_ccc8cc3c4c` (`recFn`) and `e_6f75168fc9` (`recAxiomLemma`), both
+  from `CounterexampleAxiomGateTest.lean`. In `recFn`, `axiom forall a : T :: sumTo(3) == 6 ==> a == k` makes `T`
+  a singleton, since `sumTo(3)` is 6; in `recAxiomLemma`, `axiom sumTo(3) == 7` contradicts the definition of
+  `sumTo`. Strata's query encodes `sumTo` without its definition, so the CLI reports `same` and `lc` as fail;
+  the test file itself documents that `same` holds and that `lc` passes under `--cel-mode gating` (its comments and
+  `#guard_msgs`). Ultimate has the value `sumTo(3) == 6` (`{:strata_rec_value}`), so it proves both. This is the
+  case `LIMITATIONS.md` §2 names: claims that hold in every execution which Strata fails without `--cel-mode gating`.
+  In both programs the axiom follows only Strata's termination lemmas of `sumTo`, which pass.
+- **ERROR:** `e_28325e08cc` (`EqualitySimplification.lean#47`): Ultimate's `UnsupportedOperationException` for
+  alternating quantifiers (`LIMITATIONS.md` §6, item 9), now reached because the axiom is no longer rejected.
+
+No program got the new rejection (a call across a late axiom).
 
 ## Tests
 
@@ -83,3 +127,11 @@ negation would need their consistency over Ultimate's loose datatype encoding, w
 | `late_distinct_safe`, `late_distinct_unsafe` | SAFE, UNSAFE | `distinct` (was `unsupported_distinct_after_proc`) |
 | `late_axiom_called_safe` | SAFE | a later procedure calls an earlier one |
 | `unsupported_axiom_call_across` | rejected | an earlier procedure calls a later one with a body |
+
+The whole regression folder, before (131 files) and after (138): every file that exists in both runs has the same
+verdict. The four old `unsupported_axiom_after_*`/`unsupported_distinct_after_proc` files became the `late_*` verdict
+tests above, and the new files give their expected verdicts.
+
+**Rerun.** `eval/axiom_scope_analyze.py <exported .bpl files>` lists the late axioms and calls across them. The
+corpus rows of `eval/axiom_scope.csv` come from running Automizer as above on the 48 programs, and `strata verify`
+(with `--heap-api on` for the `CounterFixtures`) on the same files.
