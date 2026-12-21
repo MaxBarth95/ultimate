@@ -78,3 +78,17 @@ precondition). Not done; noted as future work.
 4. Measure: the four programs, every Java/Solidity/Python/Laurel Core file with `while`, the regression folder, with
    and without the cut; compare every verdict with Strata's.
 5. Docs: `docs/strata-frontend/LOOP-INVARIANTS.md`, a short note in `LIMITATIONS.md`.
+
+## Changes during implementation
+
+- The cut havocs only if the guard holds on entry (`if (g) { havoc M; assume I; while ... }`), as Strata's loop
+  elimination does. Without it, Solidity `control_flow` was UNKNOWN (its postcondition needs the zero-iteration path
+  with the state unchanged), and the real violations of `LoopUnsafe` and Solidity `loop_unsafe` (zero iterations)
+  became UNKNOWN. Regressions `cut_not_entered_safe`, `cut_not_entered_wrong`.
+- Free invariants are assumed on entry as well (Ultimate assumes them at every visit of the loop head).
+- `AutomizerBpl-CutLoops.epf` = `AutomizerBpl-Strata.epf` + the option: with "Stop after first violation", a first
+  counterexample through a cut (reported as unknown) left the other checks unanalysed, so a real violation could be
+  lost (regression `cut_real_violation_first`).
+- The generated assertions and assumptions get an empty attribute array (the backtranslation dereferences it).
+- `StrataRegressionTestSuite` accepts `//#Unknown` (new `StrataUnknownDecider`: an `UnprovableResult`, no
+  counterexample, no timeout, no error), since a sound cut must answer unknown on some programs.
