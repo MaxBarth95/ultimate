@@ -87,23 +87,28 @@ import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
  * becomes
  *
  * <pre>
- * assert I;                                   // the invariant on entry
- * havoc M;                                    // Overapprox: a counterexample through it is reported as unknown
- * assume I;
- * while (g) { B; assert I; assume false; }    // one iteration from an arbitrary state that satisfies I
+ * assert I;                                     // the invariant on entry
+ * if (g) {                                      // else: the loop ends at once, the state is unchanged
+ *   havoc M;                                    // Overapprox: a counterexample through it is reported as unknown
+ *   assume I;
+ *   while (g) { B; assert I; assume false; }    // one iteration from an arbitrary state that satisfies I
+ * }
  * </pre>
  *
  * where {@code M} are the variables that {@code B} may modify. Every checked invariant is asserted on entry and after
- * the body, every invariant (checked or free) is assumed after the havoc. The new loop keeps {@code break} and jumps
- * out of the loop meaningful.
+ * the body, every invariant (checked or free) is assumed after the havoc, a free invariant also on entry. The new loop
+ * keeps {@code break} and jumps out of the loop meaningful. As in Strata's loop elimination, a loop that is not entered
+ * keeps its state (the {@code if}); after one or more iterations the state is arbitrary apart from the invariants and
+ * the negated guard.
  *
  * <p>
  * If all assertions of the result hold, so do those of the original program: the invariants are then inductive, hold
- * at every visit of the loop head, and the havoc covers every state the original program can have there. A
- * counterexample through the havoc may not be one of the original program (the invariant may be too weak); the havoc
- * carries an {@link Overapprox} annotation, so that Ultimate reports such a counterexample as unknown. A
- * counterexample that passes no havoc is one of the original program: the code before each cut loop is unchanged, and
- * the assertion on entry is the check of the first visit of the loop head.
+ * at every visit of the loop head, and once the loop is entered, the havoc covers every state the original program can
+ * have there. A counterexample through the havoc may not be one of the original program (the invariant may be too
+ * weak); the havoc carries an {@link Overapprox} annotation, so that Ultimate reports such a counterexample as unknown.
+ * A counterexample that passes no havoc is one of the original program: the code before each cut loop is unchanged,
+ * the assertion on entry is the check of the first visit of the loop head, and a loop that is not entered is left with
+ * the state unchanged, as in the original program.
  *
  * <p>
  * Programs on which the construction would not be sound are rejected with a {@link StrataExporterException}: a jump
@@ -283,11 +288,12 @@ public final class StrataLoopCutter {
 
 		final List<Statement> result = new ArrayList<>();
 		final LoopInvariantSpecification[] invariants = loop.getInvariants();
+		// The first visit of the loop head, as Ultimate executes it: checked invariants asserted, free ones assumed.
 		for (final LoopInvariantSpecification inv : invariants) {
-			if (!inv.isFree()) {
-				result.add(check(inv, ON_ENTRY));
-			}
+			result.add(inv.isFree() ? new AssumeStatement(inv.getLocation(), NO_ATTRIBUTES, copy(inv.getFormula()))
+					: check(inv, ON_ENTRY));
 		}
+		final List<Statement> entered = new ArrayList<>();
 		final Statement havoc;
 		if (modified.isEmpty()) {
 			// Nothing to havoc; the marker keeps a counterexample through the cut unknown all the same.
@@ -297,9 +303,9 @@ public final class StrataLoopCutter {
 					modified.stream().map(v -> new VariableLHS(loc, v)).toArray(VariableLHS[]::new));
 		}
 		new Overapprox(OVERAPPROXIMATION, loc).annotate(havoc);
-		result.add(havoc);
+		entered.add(havoc);
 		for (final LoopInvariantSpecification inv : invariants) {
-			result.add(new AssumeStatement(inv.getLocation(), NO_ATTRIBUTES, copy(inv.getFormula())));
+			entered.add(new AssumeStatement(inv.getLocation(), NO_ATTRIBUTES, copy(inv.getFormula())));
 		}
 
 		final List<Statement> newBody = new ArrayList<>(Arrays.asList(body));
@@ -312,7 +318,10 @@ public final class StrataLoopCutter {
 		final WhileStatement newLoop = new WhileStatement(loc, loop.getCondition(), new LoopInvariantSpecification[0],
 				newBody.toArray(new Statement[newBody.size()]));
 		ModelUtils.copyAnnotations(loop, newLoop);
-		result.add(newLoop);
+		entered.add(newLoop);
+		// The guard in the state before the loop: if it fails, the loop ends with the state unchanged.
+		result.add(new IfStatement(loc, copy(loop.getCondition()), entered.toArray(new Statement[entered.size()]),
+				new Statement[0]));
 		return result;
 	}
 
