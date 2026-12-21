@@ -137,3 +137,71 @@ errors.
 
 Time on the 199 with the same verdict: cfg route 1,459 s (median 6.7 s), Boogie route 1,662 s (median 8.0 s, measured in
 the comparison under another load, so only roughly comparable; load average here 6 to 13 on 8 cores).
+
+## U8: cover locations (format version 2)
+
+The reader reads version 2. A cover location becomes an error location with a `Check` of the new `Spec.COVER`, and
+Automizer reports a `CoverResult` for it:
+
+| run | verdict |
+|---|---|
+| reaches it without an edge with `abstraction` | covered (`CoverResult`, the cover location is reachable) |
+| Ultimate proves it unreachable, or no edge leads to it (reported by the reader) | not covered (`CoverResult`, not reachable) |
+| reaches it only through an edge with `abstraction`, or timeout | could not decide (`UnprovableResult`, timeout) |
+
+Error locations keep their verdicts; covers only add their own. The toolchain summary counts a covered location as
+correct and one that is not covered as incorrect, as `strata verify` fails such a cover; Automizer no longer reports that
+all specifications hold if a cover location is unreachable. `ResultUtil.combineLocationResults` treats a cover location
+as covered if one of its copies is.
+
+Changed outside the reader: `Spec` (Library-UltimateModel), `CoverResult`, `ResultSummarizer`, `ResultUtil`
+(Library-UltimateCore), `CegarLoopResultReporter` (TraceAbstraction).
+
+Per goal against `strata verify` (Strata-fork binary; `--vcgen symexec` for the 10 programs with `cfg` bodies), on the
+128 exports with cover locations (Strata-fork cfg-export 6bb8c8c8 and the later abstraction-mark change; 60 s, 4 at a
+time, load average 17 to 22 on 8 cores):
+
+| | Strata pass | Strata fail | Strata unknown |
+|---|---|---|---|
+| cover: Ultimate covered | 57 | 0 | 7 |
+| cover: Ultimate not covered | 0 | 53 | 5 |
+| cover: Ultimate could not decide / timeout | 0 | 0 | 4 / 6 |
+| cover: program rejected (strings) | 8 | 7 | 3 |
+
+- No cover gets the opposite verdict.
+- Where Strata answers unknown and Ultimate decides, the Ultimate verdicts are right by inspection: e.g. the cover
+  `i > 10` after `while (i < 10) i++` (e_21224e4744, e_dc73e633fc) is unreachable, Strata's loop invariant `i >= 0` is too
+  weak; `x != y` with an axiom that `T` has one value (e_dc7aee6cac); `div(x, 0) == 1` with an axiom `div(x, 0) == 0`
+  (e_f8cf5c26b7, a timeout in Strata); after the recursive call of e_32136308bd, whose contract is an abstraction, the
+  cover is still unreachable, which carries over to the program.
+- The two covers that no run reaches (e_c20daefc60, e_14bdd9887f) are not covered, as in Strata.
+- The other goals of these programs (asserts, requires, lemmas): no opposite verdicts either. Strata names some goals
+  differently from the export (`insertLoopInvAssert_...`, `$__callElimAssert_...`), so 14 are not matched by label; and
+  e_d233fb8c87's `assert f(0) == 0` is violated (with `c`, `f` is `fun y => 1`), which Ultimate finds and Strata leaves
+  unknown.
+- 16 programs with covers also use strings or regular expressions and are now rejected for them.
+
+Census after U8 (exports of Strata-fork cfg-export 3541c52d; rerun on the 128 files of version 2 and the 25 files that
+changed since the last census, the others are unchanged and read the same way):
+
+| | after U6c | after U8 |
+|---|---|---|
+| accepted | 2,318 | 2,428 |
+| full set accepted | 335 of 377 | 355 of 377 |
+| coverage set accepted | 1,983 of 2,222 | 2,073 of 2,222 |
+| rejected | 281 | 171: 157 strings, 14 regular expressions |
+| Ultimate exceptions | 0 | 0 |
+
+Verdicts on the 355 accepted full-set programs (60 s, 4 at a time, load average 8 to 25 on 8 cores): SAFE 218, UNSAFE
+110, UNKNOWN 16, TIMEOUT 11, no errors. For a program with covers this verdict combines its covers with its checks; the
+covers are compared per goal above.
+
+- The 335 of the previous run: all the same verdict but e_888e4b6459 (unknown before, a timeout now; one of the datatype
+  lemmas). The 10 full-set programs whose lemmas lost their abstraction marks in 3541c52d keep their verdicts.
+- 214 accepted by both routes: 199 same verdict, 0 opposite; the differences are those listed above (e_888e4b6459 now
+  under TIMEOUT / UNSAFE).
+- 20 new full-set programs, all with covers: UNSAFE 17 (at least one cover not covered or one check violated), SAFE 3.
+- The 32 programs with `abstraction` edges: 16 SAFE, 13 UNKNOWN, 3 UNSAFE, as before.
+
+Time on the 199 with the same verdict: cfg route 2,336 s (median 10.6 s), against 1,459 s in the previous run; the load
+was about twice as high, other sessions were building Lean.
