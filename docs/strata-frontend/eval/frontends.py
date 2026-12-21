@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Other languages through Strata into Ultimate: Python (Strata-Python) and Laurel. See frontends.sh for usage.
+"""Other languages through Strata into Ultimate: Python (Strata-Python), Laurel, Solidity (Strata-Solidity) and Java
+(jverify). See frontends.sh for usage.
 
 For each program (`--program LANG:FILE`, repeatable, or `--list FILE` with one `LANG:FILE` per line):
   core      Strata's own front end: Python via `py_to_strata` and `pyAnalyzeLaurel`, Laurel via `strata laurelAnalyze`,
             both with `--keep-all-files`. Strata's verdict comes from this run; the Core program handed to Ultimate is
             the one the first Core phase (`typeCheck`) writes, `<base>.1.typeCheck.core.st`, printed by Strata's
             `Core.formatProgram`. (`strata laurelToCore` prints a debug dump that does not parse.)
+            Solidity via `strataSolidity --verbose`, which prints the Core program (Laurel's translation, before any
+            Core phase, in the same concrete syntax) and verifies. Java via jverify twice: a normal run for its
+            verdict, and `--emit-laurel` whose Laurel Ion goes to the `strata laurelAnalyzeBinary --keep-all-files` of
+            jverify's own Strata for the Core file (the translated program, `<n>.Core.core.st`).
   reparse   `strata verify --type-check` on that file: does Strata's printed Core parse and type-check again?
   export    `strataToBoogie` on it (exit code, first diagnostic).
   ult       Automizer (AutomizerBpl.xml/.epf of the regression folder) on the .core.st: verdict, or the plugin's
@@ -76,6 +81,36 @@ def laurel_verdict(rc, out, user_labels):
     v = 'Failures found' if res['fail'] else 'Inconclusive' if res['unknown'] else 'Analysis success'
     return v, ', '.join(f'{k} {n}' for k, n in sorted(res.items())) + (f'; failed {failed}' if failed else '')
 
+def solidity_verdict(rc, so, se):
+    """strataSolidity prints `<n> passed, <n> failed, <n> unknown out of <n> total`, or `Exception: ...` on stderr when
+    the contract does not translate."""
+    if rc == 'timeout': return 'timeout', ''
+    m = re.search(r'^(\d+) passed, (\d+) failed, (\d+) unknown out of (\d+) total', so, re.M)
+    if m:
+        _, failed, unknown, _ = map(int, m.groups())
+        return ('Failures found' if failed else 'Inconclusive' if unknown else 'Analysis success'), m.group(0)
+    e = re.findall(r'^Exception: (.*)$', se, re.M) or (so + se).strip().splitlines()[-1:]
+    return f'error (exit {rc})', (e[0] if e else '')[:200]
+
+def solidity_core(so):
+    """The Core program `strataSolidity --verbose` prints after `==== Core Program ====`, up to the next line that is
+    not part of it (verification output starts with `====`, `Verifying`, or a result marker)."""
+    m = re.search(r'^==== Core Program ====\n(.*?)(?=^(?:====|Verifying|\u2705|\u274c|\u2753|\d+ passed, )|\Z)', so,
+                  re.M | re.S)
+    return m.group(1).rstrip() + '\n' if m and m.group(1).strip() else ''
+
+def jverify_verdict(rc, out):
+    """jverify prints `Found <n> errors`, `Verified methods: <n>`, `Failed methods: <n>`, `Skipped methods: <n>`."""
+    if rc == 'timeout': return 'timeout', ''
+    f = re.search(r'^Found (\d+) errors?', out, re.M)
+    c = {k: int(n) for k, n in re.findall(r'^(Verified|Failed|Skipped) methods: (\d+)', out, re.M)}
+    if not f: return f'error (exit {rc})', next((l for l in out.splitlines() if 'rror' in l), out.strip()[-200:])[:200]
+    comp = re.findall(r'error: Java compilation had an error: (.*)', out)
+    if comp: return 'compile error', comp[0][:200]
+    detail = f'{f.group(0)}; ' + ', '.join(f'{k.lower()} {n}' for k, n in c.items())
+    if int(f.group(1)) or c.get('Failed'): return 'Failures found', detail
+    return 'Analysis success', detail
+
 # ---------------------------------------------------------------- stage core
 def to_core(a, work, p):
     d = os.path.join(work, 'files', p['id']); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
@@ -94,15 +129,67 @@ def to_core(a, work, p):
                ion]
         rc, so, se, t = sh(cmd, a.timeout_strata, cwd=d)
         v, detail = python_verdict(rc, so)
+        log(work, p['id'], 'strata', ' '.join(cmd) + '\n' + so + se)
+    elif p['lang'] == 'solidity':
+        # Strata-Solidity's test runner adds the flags of `<name>.flags` next to a fixture.
+        flags = os.path.join(os.path.dirname(p['path']), p['base'] + '.flags')
+        extra = open(flags).read().split() if os.path.exists(flags) else []
+        # On the file where it is: some fixtures import files next to them.
+        cmd = [a.solidity, '--verbose', '--timeout=10', *extra, p['path']]
+        rc, so, se, t = sh(cmd, a.timeout_strata, cwd=d)
+        v, detail = solidity_verdict(rc, so, se)
+        log(work, p['id'], 'strata', ' '.join(cmd) + '\n' + so + se)
+        core_text = solidity_core(so)
+        core = ''
+        if core_text:
+            core = os.path.join(d, p['base'] + '.core.st')
+            with open(core, 'w') as f: f.write(core_text)
+        return dict(strata=v, strata_detail=detail, strata_time=f'{t:.1f}', core=core)
+    elif p['lang'] == 'java':
+        env = dict(os.environ, JAVA_HOME=a.jverify_java, JVERIFY_STRATA=a.jverify_strata)
+        cp = [f'--classpath={c}' for c in (a.jverify_classpath or '').split(os.pathsep) if c and os.path.exists(c)]
+        # `--`: jverify's --classpath takes any number of values and would swallow the input file.
+        cmd = [a.jverify, *cp, '--', p['path']]
+        rc, so, se, t = sh(cmd, a.timeout_strata, env=env, cwd=d)
+        v, detail = jverify_verdict(rc, so + se)
+        ion = os.path.join(d, p['base'] + '.laurel.st.ion')
+        cmd2 = [a.jverify, *cp, '--emit-laurel', ion, '--', p['path']]
+        rc2, so2, se2, _ = sh(cmd2, a.timeout_strata, env=env, cwd=d)
+        so3 = se3 = ''
+        if os.path.exists(ion):
+            # --emit-laurel writes text Ion; jverify itself pipes the same value to Strata as binary Ion.
+            ion_bin = ion[:-len('.ion')] + '.10n'
+            sh([a.python, '-I', '-c', 'import sys, amazon.ion.simpleion as s; open(sys.argv[2], "wb").write('
+                's.dumps(s.loads(open(sys.argv[1], "rb").read()), binary=True))', ion, ion_bin], 120)
+            strata = os.path.join(a.jverify_strata, 'StrataCLI', '.lake', 'build', 'bin', 'strata')
+            cmd3 = [strata, 'laurelAnalyzeBinary', '--solver', 'z3', '--solver-timeout', '10', '--keep-all-files', keep]
+            with open(ion_bin, 'rb') as f:
+                try:
+                    q = subprocess.run(cmd3, stdin=f, capture_output=True, timeout=a.timeout_strata, cwd=d)
+                    so3, se3 = q.stdout.decode('utf-8', 'replace'), q.stderr.decode('utf-8', 'replace')
+                except subprocess.TimeoutExpired:
+                    so3 = 'timeout'
+        log(work, p['id'], 'strata', ' '.join(cmd) + '\n' + so + se + '\n\n' + ' '.join(cmd2) + '\n' + so2 + se2
+            + '\n\nlaurelAnalyzeBinary --keep-all-files\n' + so3 + se3)
     else:
         cmd = [a.strata, 'laurelAnalyze', '--solver', 'z3', '--solver-timeout', '10', '--keep-all-files', keep,
                p['path']]
         rc, so, se, t = sh(cmd, a.timeout_strata, cwd=d)
         v, detail = laurel_verdict(rc, so, None)
-    log(work, p['id'], 'strata', ' '.join(cmd) + '\n' + so + se)
-    cores = sorted(glob.glob(os.path.join(keep, '**', '*.1.typeCheck.core.st'), recursive=True))
+        log(work, p['id'], 'strata', ' '.join(cmd) + '\n' + so + se)
+    # Strata f4cb7326 (Python, Laurel) writes into the directory `keep`, and its first Core phase is `typeCheck`.
+    # jverify's older Strata takes `keep` as a file prefix and writes the translated program as `<n>.Core.core.st`.
+    cores = (sorted(glob.glob(os.path.join(keep, '**', '*.1.typeCheck.core.st'), recursive=True))
+             or sorted(glob.glob(keep + '.*.Core.core.st')))
     core = ''
-    if cores:
+    if cores and p['lang'] == 'java':
+        # jverify's Strata predates Core's named operators: rewrite into the syntax our Strata reads (core_named_ops.py).
+        old = os.path.join(d, p['base'] + '.old.core.st'); shutil.copy(cores[0], old)
+        core = os.path.join(d, p['base'] + '.core.st')
+        rc4, so4, se4, _ = sh([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                   'core_named_ops.py'), old, core], 120)
+        if rc4 != 0: raise RuntimeError(f'core_named_ops.py failed on {old}: {so4}{se4}')
+    elif cores:
         core = os.path.join(d, p['base'] + '.core.st'); shutil.copy(cores[0], core)
     return dict(strata=v, strata_detail=detail, strata_time=f'{t:.1f}', core=core)
 
@@ -288,13 +375,18 @@ def pruned(a, work, p, core, prelude):
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--program', action='append', default=[], help='LANG:FILE, LANG python or laurel')
+    ap.add_argument('--program', action='append', default=[], help='LANG:FILE, LANG python, laurel, solidity or java')
     ap.add_argument('--list', help='file with one LANG:FILE per line')
     ap.add_argument('--empty', action='append', default=[], required=True,
                     help='LANG:FILE, an empty program of that language; its Core is the prelude for --pruned')
-    ap.add_argument('--python', required=True, help='Python with strata_python installed')
-    ap.add_argument('--py-dialect', required=True, help='Python.dialect.st.ion')
-    ap.add_argument('--py-analyze', required=True, help="Strata-Python's strata executable (with pyAnalyzeLaurel)")
+    ap.add_argument('--python', help='Python with strata_python (python programs) and amazon.ion (java) installed')
+    ap.add_argument('--py-dialect', help='Python.dialect.st.ion (python programs)')
+    ap.add_argument('--py-analyze', help="Strata-Python's pyAnalyzeLaurel executable (python programs)")
+    ap.add_argument('--solidity', help="Strata-Solidity's strataSolidity executable, solc on PATH (solidity programs)")
+    ap.add_argument('--jverify', help="jverify's verifier launcher, verifier/build/install/verifier/bin/verifier (java)")
+    ap.add_argument('--jverify-strata', help="jverify's Strata checkout with StrataCLI built (java programs)")
+    ap.add_argument('--jverify-java', help='a JDK for jverify (java programs)')
+    ap.add_argument('--jverify-classpath', help="classpath for jverify's examples (jqwik, Jackson, jverify's library)")
     ap.add_argument('--strata', required=True, help='Strata-CLI strata executable')
     ap.add_argument('--exporter', required=True)
     ap.add_argument('--automizer', required=True)
@@ -313,10 +405,18 @@ def main():
     def prog(spec, prefix=''):
         lang, path = spec.split(':', 1)
         name = os.path.basename(path)
-        base = re.sub(r'\.(py|lr\.st)$', '', name)
+        base = re.sub(r'\.(py|lr\.st|sol|java)$', '', name)
         return dict(id=prefix + lang + '/' + base, lang=lang, path=os.path.abspath(path), base=base)
     progs = [prog(s) for s in specs]
     empties = [prog(s, 'empty-') for s in a.empty]
+    needs = dict(python=['python', 'py_dialect', 'py_analyze'], laurel=[], solidity=['solidity'],
+                 java=['jverify', 'jverify_strata', 'jverify_java', 'python'])
+    for lang in sorted({p['lang'] for p in progs}):
+        if lang not in needs: sys.exit(f'unknown language {lang}')
+        missing = [o for o in needs[lang] if not getattr(a, o)]
+        if missing: sys.exit(f'{lang} programs need --' + ', --'.join(m.replace('_', '-') for m in missing))
+        if lang not in {e['lang'] for e in empties}: sys.exit(f'{lang} programs need --empty {lang}:FILE')
+    empties = [e for e in empties if e['lang'] in {p['lang'] for p in progs}]
 
     core_fields = ['id', 'strata', 'core', 'strata_detail', 'strata_time']
     cores = stage(work, 'core', progs + empties, core_fields, lambda p: to_core(a, work, p))
