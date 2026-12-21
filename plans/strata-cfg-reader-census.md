@@ -1,0 +1,112 @@
+# Census of the CFG route (step A0 of `strata-limitations.md`)
+
+What `StrataCfgReader` rejects on Strata's corpus, against what the Boogie route rejects (`StrataCoreParser`, step 15
+of `docs/strata-frontend/census.md` on branch `strata-lambdas`). It gives the CFG column of the rating table in
+`strata-limitations.md` and the order of its steps A3 and A4.
+
+## Method
+
+- **Programs:** the 2,631 corpus programs that pass `strata verify --type-check` (Strata `f4cb73261`), with
+  `--heap-api on` where needed. These are the programs of the comparison of 2026-12-20.
+- **Exports:** Strata-fork `cfg-export` at `d6138393` (`strataLaurel coreToCfg`), as rewritten by the writer
+  session on 2026-12-20 at 20:04, and snapshotted before this run. 2,599 export, and 32 are exit 1:
+  - 22 fail one of Strata's passes, as on the Boogie route;
+  - 8 use a label with a prefix that Strata reserves (`$__callElimPre_`, `$__callElimAssume_`), which the CFG
+    pipeline's call elimination refuses;
+  - 2 need polymorphic recursion.
+- **Reader:** branch `strata-limitations` at `9c2c58fc05`, which is `strata-cfg-reader` at that commit. Full build;
+  all 70 product jars are identical to the target jars. The toolchain only reads (reader and block encoding), with
+  `strata-Reach-Automizer_Default.epf`, 4 at a time.
+- **Rerun:** `strata-cfg-census/census.py run <UAutomizer-linux> <work> 4`, then
+  `census.py analyze <work> <strata-lambdas>/docs/strata-frontend/eval/plugin_census.csv`. `<work>` holds
+  `export.csv` (`id,set,cfg_exit`) and `json/<id>.cfg.json`. The per-program result is
+  `strata-cfg-census/census.csv`.
+- The comparison's `reader_census.py` counted a rejection only when a message line followed it. It missed 2
+  rejections at `Line: -1` (a declaration, which has no range). `census.py` reads the result kinds instead.
+
+## Results
+
+| | Programs |
+|---|---|
+| accepted by the reader | **2,318 of 2,599 (89 %)**; Boogie route: 1,777 of 2,609 (68 %) |
+| rejected | 281 |
+| exit 1 in the writer | 32 |
+
+The reader stops at the first construct it rejects:
+
+| First cause | Programs | of them in the full set |
+|---|---|---|
+| strings (`String` sort or literal) | 148 | 19 |
+| `cover` (format version 2) | 126 | 21 |
+| regular expressions (`RegLan`) | 7 | 2 |
+
+Every construct, from the text of the export:
+
+| Feature | Programs that use it | Blocked only by it |
+|---|---|---|
+| strings | 170 | 102 |
+| `cover` | 126 | 110 |
+| regular expressions | 54 | 1 |
+
+Combinations: `cover` 110, strings 102, strings and regular expressions 52, `cover` and strings 15, all three 1, regular
+expressions 1.
+
+- **Strings and regular expressions together unblock 155 programs** (A4); `cover` alone unblocks 110 (A3), 126 with
+  strings as well. **So A4 comes before A3.**
+- Of the accepted programs, 300 have an edge with `abstraction`, whose counterexamples are reported as unknown. 282
+  have no error location: Strata's passes left nothing to check.
+
+## Against the Boogie route
+
+| Boogie route | CFG route | Programs |
+|---|---|---|
+| accepted | accepted | 1,769 |
+| rejected | accepted | **549** |
+| rejected | rejected | 281 |
+| accepted | writer exit 1 | 8 (reserved labels, above) |
+| rejected | writer exit 1 | 2 (polymorphic recursion) |
+| Strata pass error | writer exit 1 | 22 |
+
+The CFG route accepts every program the Boogie route accepts, except for the 8 with reserved labels. The 549 that
+only it accepts use these features of the Boogie census:
+- parametric types 166;
+- sequences 103;
+- datatype quantifiers that need a witness 102;
+- symbolic `rec` applications 81;
+- polymorphic procedures 69;
+- strings 49;
+- axioms after the first procedure 43;
+- polymorphic functions 37;
+- quantifiers over a function type 34;
+- polymorphic lemmas 33;
+- quantifiers over a type variable 31;
+- sets 27;
+- regular expressions 26;
+- other map operations 18;
+- `rec` values not computed 17;
+- `cover` 2;
+- `rec` without parameters 2;
+- one other Strata operator.
+
+This confirms the CFG column of the rating:
+- **Sequences** pass: Strata's own encoding declares `Sequence` as a sort with uninterpreted functions and axioms,
+  for example `(declare-sort Sequence 1)` and `$__mono#Sequence.length#int`.
+- **Sets and map operations** pass, as arrays.
+- **Polymorphism** passes: declared sorts, copies of functions, `par` datatypes. No program has a parametric
+  `define-sort`.
+- **`rec` functions and datatypes** pass: no export has `define-fun-rec`, so `rec` functions are declared, with their
+  equations as axioms, and datatypes are native.
+- **Strings**: 49 programs pass, because Strata's passes remove their strings (for example
+  `stringsToSmt`, or strings only in unused declarations).
+
+## Findings for the writer (reported to the session `strata-core-cfg-export`)
+
+1. **Spurious-model markers are dropped (A1).** LambdaLift marks obligations that quantify over a function type with
+   `assume [$__spuriousModels]: true`, and lemmas with `spuriousModelsField`. `abstractionOf` does not treat them as
+   abstractions, so the export has a plain `assume true`. In the probes (`forall f : int -> int :: exists n ...`),
+   z3 answers `unknown` or proves the assumption false, so no false UNSAFE was observed. But a reader may report such
+   a counterexample as a violation, where `strata verify` says unknown.
+2. **A `cover` in dead code is dropped: wrong verdict.** `e_c20daefc60` and `e_14bdd9887f` have `cover` after
+   `exit b`. `strata verify` fails the cover; the export has no cover location (version 1), and Ultimate reports
+   *All specifications hold*. These are the only two programs of the corpus whose cover the export loses; the
+   Boogie route rejects them for `cover`.

@@ -1,0 +1,171 @@
+# Strata frontend: address the limitations, one at a time, with the CFG route first
+
+## Context
+
+`docs/strata-frontend/LIMITATIONS.md`, `census.md` and `PLAN.md` (branch `strata-lambdas`) list what the Strata
+frontend cannot do yet. Those documents describe the **Boogie route**: `strataToBoogie`, then `StrataCoreParser`.
+
+A second route exists, the **CFG route**. Strata-fork `coreToCfg` writes `cfg-smt` (Strata's own SMT encoding), and
+`StrataCfgReader` reads it. It lives on branch `strata-cfg-reader`, worktree `ultimate-strata-cfg`, and its last
+report is `plans/strata-cfg-reader-u6-report.md`.
+
+**Decisions (user, 2026-12-20):**
+- The CFG route is the focus.
+- CFG-reader fixes and Ultimate-core fixes go on branch `strata-limitations` (worktree `ultimate-strata-limits`),
+  made from `strata-cfg-reader` at `9c2c58fc05`, so as not to collide with the session `ultimate-cfg-reader-decls`,
+  which works in `ultimate-strata-cfg`. It is merged back into `strata-cfg-reader` later.
+- Boogie-only limitations get only the small sound fixes. The rest are documented as "use the CFG route".
+- `cover` and strings, regex and sequences are in scope, each as its own step with a design note first.
+
+**Rules for every step:**
+- Small and sound. Never a wrong verdict, false SAFE or false UNSAFE.
+- Over-approximate only where a counterexample is then reported as unknown.
+- Never swallow an exception.
+- One step, one commit. After each step: verify, report, wait for go-ahead.
+- Push only on the user's word.
+
+## Rating: which route profits
+
+"Corpus" is census step 15 (Boogie route): programs that use the construct, and in brackets those blocked by it
+alone. The CFG column is from A0 (`strata-cfg-reader-census.md`): the reader accepts 2,318 of 2,599 exports, and
+rejects only strings, regular expressions and `cover`.
+
+| Limitation (LIMITATIONS.md) | Boogie route | CFG route today | Profits | Action |
+|---|---|---|---|---|
+| Quantifier over a function type (36; 18) | rejected | **possible false UNSAFE**: LambdaLift's `$__spuriousModels` marker is not in `isAbstractionMarker`, so `coreToCfg` drops it (`CoreToCfg.lean:182`) | CFG (soundness) | **A1** |
+| Hoare-annotation simplify fails on `pop` after a killed z3: ERROR instead of SAFE | 2 programs | same core code | both | **A2** |
+| `cover` (128; 92) | rejected | reader rejects format v2: 126; 110 | CFG (Boogie later) | **A3**, after A4 |
+| `cover` in dead code | rejected | **wrong SAFE**: the writer drops the cover (2 programs, A0) | CFG (soundness) | reported to writer |
+| Strings (221; 117), regex (51; 1), sequences (133; 88) | rejected | strings 170; 102, regex 54; 1, both 52 more; sequences pass (Strata's axioms) | CFG | **A4**, before A3 |
+| CLI line says "no result" for a type error | yes | same `ResultSummarizer` | both | **A5** |
+| Alternating quantifiers (`Statements2TransFormula.skolemize:674`) | 3 programs ERROR | fixed in U6c (`TransFormulaBuilder`) | Boogie | **B1** |
+| Trace names `x$q0`; free-requires `assume` shown in traces | yes | own traces | Boogie | **B2** |
+| Symbolic `rec` (88; 57), `rec` value not computed (19; 3), datatype witness (106; 8), function-type quantifier | rejected | exact (equations and native datatypes as axioms), may time out | Boogie | **B3**: accept, counterexample becomes unknown |
+| Axiom after first procedure (48; 25) | rejected | n/a (axioms per graph) | Boogie | **B4**: bodyless procedures don't count |
+| Polymorphism (173; 49 / 71; 47 / 35; 15 / 37; 0) | rejected | writer: declared sorts, copies, `par` datatypes | (CFG done) | doc only |
+| Sets (29; 24), map ops (20; 1) | rejected | pass (A0) | (CFG done) | doc only |
+| SMT datatypes in Boogie2SMT, datatype values in traces | facts | native (U7) | (CFG done) | doc only |
+| Lambdas held in state time out (34 of 114) | yes | same definitions | — | doc only (user decision, LAMBDAS.md §7) |
+| Merged checks lose message; nonlinear and `LoopSimple` timeouts; CI without Lean; Strata pin; execution vs modular semantics | — | — | — | doc only |
+
+## Phase A: CFG route and Ultimate core (worktree `ultimate-strata-limits`, branch `strata-limitations`)
+
+### A0. Baseline census of the CFG route (no code change)
+- Build with the `ultimate-build-test` skill, then cmp product jars with target jars (stale `~/.m2`).
+- Run the reader's census over the 2,609 programs with the writer's current exports (Strata-fork `cfg-export`
+  `d6138393`). This is the census still pending after U7/U6c. Classify each `UnsupportedSyntaxResult` by cause.
+- Output: the CFG column above with numbers, in `plans/strata-cfg-reader-census.md`. Confirm these claims:
+  - sets and map operations pass the reader;
+  - polymorphism passes, except parametric `define-sort`;
+  - `rec` and datatypes are exact.
+- This also fixes the order of A3 and A4 by how many programs each would unblock.
+- Time on mains power only, `TIMEOUT=600`.
+
+### A1. Soundness: spurious-model markers in `coreToCfg`
+- **Probe first.** Run `unsupported_lambda_quant.core.st` (strata-lambdas regression folder) and a variant whose
+  only violation needs the quantifier through `coreToCfg`, then Ultimate. Expected today: the edge has no
+  `abstraction`, and a false UNSAFE is possible.
+- **Fix in the writer** (Strata-fork `cfg-export`, `Strata/Backends/CFG/CoreToCfg.lean`):
+  - `abstractionOf` also maps `Core.spuriousModelsLabel` to an abstraction;
+  - a lemma that carries `spuriousModelsField` gets an `abstraction` on its edge, as `strata verify` reports its
+    model as unknown.
+- The reader needs nothing: an `abstraction` edge already gets `Overapprox` (`CfgSmtReader.java:452`).
+- The Strata-fork is the writer session's area. Before editing there, ask whether to fix it here or to report it.
+
+### A2. Ultimate core: simplify after a killed solver
+- **Reproduce** with `e_e6fde1c4c1` or `e_1481977309` (LAMBDAS.md §8.2) on the CFG route, else on the Boogie route.
+- **Fix the bookkeeping**, not the symptom: `UndoableWrapperScript.restore()` / `SmtUtils.simplify`
+  (`Library-SmtLibUtils/.../SmtUtils.java:192-260`). After `Scriptor` killed and restarted z3 (`wasKilled`,
+  `restartAndReplay`), pop only the levels that still exist.
+- No `catch` that hides an error. If the annotation cannot be simplified, the existing `ToolchainCanceledException`
+  path stays.
+- Expected: SAFE instead of ERROR, no other verdict changes.
+
+### A3. `cover` (format v2) in the reader (design note first)
+- **Design note**: section in the step report, approved before code. Semantics (CfgExport.md "Meaning"):
+  - a cover location is covered if some run reaches it, and each cover has its own verdict;
+  - reached only through `abstraction` means unknown.
+- **Proposed encoding:**
+  - The reader accepts version 2, and each cover location becomes an error location whose `Check` has an
+    ASSERT spec with a "cover" message.
+  - `StrataCfgSource` registers a result transformer (`IResultService.registerTransformer`, as in
+    `PEAtoBoogieObserver`). A counterexample at a cover becomes "covered", a positive result. A proof that it is
+    unreachable becomes "not covered", a failure. An `Overapprox` trace stays unknown.
+  - The program's overall result follows from the transformed per-check results.
+- Needs `Stop after first violation = false` in `strata-Reach-Automizer_Default.epf`; check it is already set.
+- **Tests:** a reachable cover, an unreachable cover, and a cover reached only through a call contract (unknown),
+  each next to an `assert`.
+
+### A4. Strings, regular expressions, sequences in the reader (design note first)
+- **Design note**, checked on probes before code:
+  - Ultimate's script under `Logics.ALL` knows `String` and `str.*` (SMTInterpol `Theory.java:1236`). Does it
+    parse `RegLan`, `re.*` and string literals?
+  - `Seq` has no SMTInterpol theory: declare it, or keep it rejected?
+  - Which solvers decide it: z3, cvc5. SMTInterpol has no string interpolation, and the WOLF sort filter from U6a
+    must exclude it.
+- **Change:**
+  - `SUPPORTED_SORTS` gets the sorts the probes show to work;
+  - the string-literal rejection (`CfgSmtReader.java:575`) is lifted for them;
+  - whatever does not work stays rejected, named.
+- **Tests:** strings SAFE and UNSAFE, a regex membership, and a sequence if supported. Then census delta and
+  verdicts against `strata verify` on the newly accepted full-set programs: no opposite verdicts.
+
+### A5. CLI line for type errors (`ResultSummarizer`)
+- Name the type error instead of "no result", as commit `adf672e593` did for other errors. Tiny, both routes.
+
+## Phase B: small Boogie-route fixes (worktree `ultimate-strata`, branch `strata-lambdas`)
+
+### B1. Alternating quantifiers in `Statements2TransFormula.skolemize`
+- When the prefix starts with ∃ and alternates, keep the formula unskolemized, as for a ∀ prefix. This mirrors
+  U6c's `TransFormulaBuilder` fix.
+- Test: `EqualitySimplification.lean#21`, `#29`, `e_db16a34963` get a verdict, which matches Strata or is unknown.
+
+### B2. Trace names
+- `StrataNames.GENERATED_SUFFIX` also strips `$q[0-9]+`.
+- In the exporter, `emitCall` (`Export.lean:1348`) emits the free-requires `assume` with
+  `generated := some "freeRequires"`, so the backtranslator hides it.
+- `havoc x` for `var x;` stays: it is Strata's own declaration. Document that.
+- Tests: a `results_*` regression with `//#NotInResult: $q0`; golden `FreeRequires` updated.
+
+### B3. Over-approximate instead of reject: counterexample becomes unknown
+- One mechanism for symbolic `rec` applications, `rec` values not computed, datatype witness quantifiers and
+  quantifiers over function types. In each, the encoding has more models than Strata, so SAFE is sound and only a
+  counterexample is suspect (LIMITATIONS §4.4, §4.5; LAMBDAS §5.3). Strata does the same (`$__spuriousModels`).
+- In `StrataSupportChecker`, these rejections become a flag. If it is set, the plugin puts an `assume true;` with an
+  `Overapprox` annotation at the start of every procedure body. `CfgBuilder` keeps such an `assume true`, and a
+  counterexample through it is reported as UNKNOWN.
+- `rec` unverified, without parameters or without a body stays rejected (vacuity, 2 programs).
+- Tests: the `unsupported_*` files of these four become `//#Unknown` or `//#Safe` with their verdict; one UNSAFE
+  program per construct becomes UNKNOWN. Census rerun: accepted count, no opposite verdicts on the full set.
+
+### B4. Axiom scope: bodyless procedures don't count
+- `checkAxiom` uses the first procedure or lemma **with a body**. Sound: a bodyless procedure yields no obligation
+  in either tool, and every procedure that is checked is declared after it. This is the PLAN step 3 open issue.
+- Test: golden or regression `axiom_after_bodyless` (SAFE); `PluginAxiomAfterProc` still rejected.
+
+### B5. Documents
+- `LIMITATIONS.md`:
+  - §1.2 steps;
+  - §3.1 counts;
+  - §5;
+  - §7 with a "CFG route" column (from A0) and the doc-only items marked "use the CFG route" or "decided";
+  - §6 numbers.
+- Also update `census.md` step 16 and the status in `PLAN.md`.
+
+## Verification (per step)
+- Build with `ultimate-build-test`, `mvn -o -q compile` for single plugins, and a full build when metadata changes.
+  Then cmp the product jars.
+- CFG route: the step's probe files, kept as regression inputs, and the census delta against A0. Verdicts against
+  `strata verify` on changed full-set programs; no opposite verdicts.
+- Boogie route: `tests/run_tests.sh` (golden) and `StrataRegressionTestSuite`, where only `LoopSimple` with `-ea`
+  may fail. Then `eval/plugin_census.py` before and after the step.
+- z3 4.15.4 first on `PATH`; timings on mains power only.
+
+## Critical files
+- CFG reader: `ultimate-strata-cfg/trunk/source/StrataCfgReader/src/.../stratacfg/{CfgSmtReader,StrataCfgSource}.java`
+- Writer: `Strata-fork/Strata/Backends/CFG/CoreToCfg.lean`, `Strata/Languages/Core/PipelinePhase.lean` (marker)
+- Core: `Library-SmtLibUtils/.../SmtUtils.java`, `UndoableWrapperScript.java`;
+  `Library-ModelCheckerUtils/.../boogie/Statements2TransFormula.java`; `ResultSummarizer`
+- Boogie route: `StrataCoreParser/.../{StrataSupportChecker,StrataNames,StrataCoreSource}.java`,
+  `StrataToBoogie/StrataToBoogie/Export.lean`
+- Docs: `docs/strata-frontend/{LIMITATIONS,census,PLAN}.md`, `plans/strata-cfg-reader-*.md`
