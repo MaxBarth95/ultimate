@@ -110,3 +110,28 @@ This confirms the CFG column of the rating:
    `exit b`. `strata verify` fails the cover; the export has no cover location (version 1), and Ultimate reports
    *All specifications hold*. These are the only two programs of the corpus whose cover the export loses; the
    Boogie route rejects them for `cover`.
+
+## A1: after the writer's fix (Strata-fork `cfg-export` `6bb8c8c8`)
+
+The writer session fixed both findings:
+- an `assume [$__spuriousModels]` gets `abstraction`;
+- a lemma with `spuriousModelsField` gets a first edge `true` with `abstraction`;
+- an unreachable `cover` stays as a cover location without incoming edges.
+
+Checked with the same reader build (`b2134cc38c`):
+- **Probes** (`forall` and `exists` over `int -> int`, over a map of functions, and through a datatype field):
+  SAFE where the assumption is refuted, unknown where it is not. No counterexample.
+- **Reader census of the 50 changed exports:** only `e_c20daefc60` and `e_14bdd9887f` change: they are now rejected
+  for `cover`, instead of the wrong SAFE. The other 48 stay accepted.
+- **Verdicts of the 17 full-set programs among them** (old against new export, 60 s): unchanged except 3 that go from
+  UNSAFE to unknown. These are `e_6df8726d02`, `e_cf4ca9f583` and `e_e1c9230fda`, each with the well-formedness
+  lemma `*_body_calls_Int.SafeDiv_*` of a `rec` function.
+  - `strata verify` (Strata-CLI and Strata-fork `6bb8c8c8`) fails exactly these checks, so the UNSAFE verdicts were
+    right, and the export is now stricter than `strata verify`.
+  - The function-typed variable (`r_fn`, the abstracted recursive call) is bound by a `forall` in the proved
+    formula, so it has existential force on the error edge, and the counterexample is real.
+  - This was reported to the writer session. It is sound either way.
+- **4 programs give ERROR, before and after:** `e_297a493a36`, `e_9eb63d4fc9`, `e_dc5feee5ab`, `e_e26782b316`.
+  The trace check fails with `SMTLIBException: ambiguous function declaration reference ... Nil`: the nullary
+  constructor of a parametric datatype is parsed again without `(as Nil S)`. This is a gap in the reader's native
+  datatypes (U7). It loses verdicts, but none is wrong.

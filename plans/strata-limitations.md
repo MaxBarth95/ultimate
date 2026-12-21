@@ -34,6 +34,7 @@ rejects only strings, regular expressions and `cover`.
 |---|---|---|---|---|
 | Quantifier over a function type (36; 18) | rejected | **possible false UNSAFE**: LambdaLift's `$__spuriousModels` marker is not in `isAbstractionMarker`, so `coreToCfg` drops it (`CoreToCfg.lean:182`) | CFG (soundness) | **A1** |
 | Hoare-annotation simplify fails on `pop` after a killed z3: ERROR instead of SAFE | 2 programs | same core code | both | **A2** |
+| Nullary constructor of a parametric datatype (`Nil`) parsed again without `(as Nil S)`: ERROR | — | 4 full-set programs (A1) | CFG | **A2b** |
 | `cover` (128; 92) | rejected | reader rejects format v2: 126; 110 | CFG (Boogie later) | **A3**, after A4 |
 | `cover` in dead code | rejected | **wrong SAFE**: the writer drops the cover (2 programs, A0) | CFG (soundness) | reported to writer |
 | Strings (221; 117), regex (51; 1), sequences (133; 88) | rejected | strings 170; 102, regex 54; 1, both 52 more; sequences pass (Strata's axioms) | CFG | **A4**, before A3 |
@@ -61,7 +62,7 @@ rejects only strings, regular expressions and `cover`.
 - This also fixes the order of A3 and A4 by how many programs each would unblock.
 - Time on mains power only, `TIMEOUT=600`.
 
-### A1. Soundness: spurious-model markers in `coreToCfg`
+### A1. Soundness: spurious-model markers in `coreToCfg` (done by the writer session, Strata-fork `6bb8c8c8`)
 - **Probe first.** Run `unsupported_lambda_quant.core.st` (strata-lambdas regression folder) and a variant whose
   only violation needs the quantifier through `coreToCfg`, then Ultimate. Expected today: the edge has no
   `abstraction`, and a false UNSAFE is possible.
@@ -80,6 +81,14 @@ rejects only strings, regular expressions and `cover`.
 - No `catch` that hides an error. If the annotation cannot be simplified, the existing `ToolchainCanceledException`
   path stays.
 - Expected: SAFE instead of ERROR, no other verdict changes.
+
+### A2b. Parametric nullary constructors in the CFG route
+- **Reproduce** with `e_297a493a36`: the trace check throws `SMTLIBException: ambiguous function declaration
+  reference ... Nil`, when a term is printed and parsed again (script transfer to the trace-check solver).
+- **Fix** where the term is printed or parsed: a nullary constructor whose sort is not determined by its arguments is
+  written `(as Nil S)`. This is U7's change for the bridge's parser, extended to where this term is read.
+- Expected: the 4 programs (`e_297a493a36`, `e_9eb63d4fc9`, `e_dc5feee5ab`, `e_e26782b316`) get a verdict; compare
+  with `strata verify`.
 
 ### A3. `cover` (format v2) in the reader (design note first)
 - **Design note**: section in the step report, approved before code. Semantics (CfgExport.md "Meaning"):
