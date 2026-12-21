@@ -657,7 +657,8 @@ public class Statements2TransFormula {
 
 	/**
 	 * Try to replace existential quantification by auxiliary variables. Bring input in prenex normal form (PNF). If the
-	 * first quantifier is ∃ we remove it and add the corresponding variables to auxVars.
+	 * first quantifier is ∃ we remove it and add the corresponding variables to auxVars. Quantifier blocks after the
+	 * first one (e.g., the ∀ of ∃∀) are kept.
 	 *
 	 * @return input in NNF, possibly in a form where the first quantifier block is removed.
 	 */
@@ -670,9 +671,8 @@ public class Statements2TransFormula {
 		if (qvs.isEmpty() || qvs.get(0).getQuantifier() == QuantifiedFormula.FORALL) {
 			result = pnf;
 		} else {
-			if (qvs.size() > 1) {
-				throw new UnsupportedOperationException("support for alternating quantifiers not yet implemented");
-			}
+			// The auxiliary variables of a TransFormula are existentially quantified at its outermost level, hence
+			// they can take the variables of the outermost ∃ block, whatever quantifiers follow inside.
 			final Map<Term, Term> substitutionMapping = new HashMap<>();
 			for (final TermVariable tv : qvs.get(0).getVariables()) {
 				final TermVariable newTv =
@@ -680,7 +680,8 @@ public class Statements2TransFormula {
 				substitutionMapping.put(tv, newTv);
 				auxVars.add(newTv);
 			}
-			result = Substitution.apply(mMgdScript, substitutionMapping, qs.getInnerTerm());
+			final Term matrix = Substitution.apply(mMgdScript, substitutionMapping, qs.getInnerTerm());
+			result = QuantifierSequence.prependQuantifierSequence(mScript, qvs.subList(1, qvs.size()), matrix);
 		}
 		return result;
 	}
