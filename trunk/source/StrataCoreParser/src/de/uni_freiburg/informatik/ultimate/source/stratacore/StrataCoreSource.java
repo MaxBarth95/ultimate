@@ -272,10 +272,13 @@ public class StrataCoreSource implements ISource {
 				deleteOutDir = false;
 				return fail(e, fileLocation);
 			}
-			mGenerated.addAll(StrataLocationRelocator.relocate(supported, map));
+			// Axioms after a procedure or lemma get Strata's scope (StrataAxiomScope, AXIOM-SCOPE.md).
+			final StrataAxiomScope.Scoped scoped = StrataAxiomScope.encode(supported);
+			mGenerated.addAll(StrataLocationRelocator.relocate(scoped.unit(), map));
+			mGenerated.addAll(scoped.generated());
 			mProcedures.putAll(map.getProcedures());
 			mGlobals.putAll(map.getGlobals());
-			return supported;
+			return scoped.unit();
 		} finally {
 			if (deleteOutDir) {
 				deleteRecursively(outDir);
