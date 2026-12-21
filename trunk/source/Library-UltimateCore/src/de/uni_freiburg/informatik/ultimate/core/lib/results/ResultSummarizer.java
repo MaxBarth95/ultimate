@@ -95,6 +95,10 @@ public final class ResultSummarizer {
 					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.INCORRECT);
 				} else if (result instanceof DataRaceFoundResult<?, ?, ?>) {
 					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.INCORRECT);
+				} else if (result instanceof CoverResult) {
+					// a cover location holds if it is reached
+					toolchainResult = updateIfLess(toolchainResult,
+							((CoverResult<?>) result).isReached() ? ToolchainResult.CORRECT : ToolchainResult.INCORRECT);
 				} else if (result instanceof PositiveResult) {
 					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.CORRECT);
 				} else if (result instanceof ITimeoutResult) {

@@ -42,6 +42,8 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 
+import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Check;
+import de.uni_freiburg.informatik.ultimate.core.lib.results.CoverResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.ExceptionOrErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.PositiveResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.SyntaxErrorResult;
@@ -52,6 +54,7 @@ import de.uni_freiburg.informatik.ultimate.core.model.ISource;
 import de.uni_freiburg.informatik.ultimate.core.model.models.IElement;
 import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
 import de.uni_freiburg.informatik.ultimate.core.model.models.ModelType;
+import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
 import de.uni_freiburg.informatik.ultimate.core.model.preferences.IPreferenceInitializer;
 import de.uni_freiburg.informatik.ultimate.core.model.preferences.IPreferenceProvider;
 import de.uni_freiburg.informatik.ultimate.core.model.results.IResult;
@@ -187,6 +190,14 @@ public class StrataCfgSource implements ISource {
 		// results stay on the level of the ICFG; traces are printed with the source ranges of the edges
 		mServices.getBacktranslationService().addTranslator(new StrataCfgTranslator());
 		for (final IcfgLocation error : result.unreachableErrorLocations()) {
+			final Check check = Check.getAnnotation(error);
+			if (check != null && check.getSpec().contains(Spec.COVER)) {
+				// no run reaches it, so it is not covered
+				mLogger.info("Cover location %s of %s is not reachable in the graph", error, error.getProcedure());
+				mServices.getResultService().reportResult(Activator.PLUGIN_ID,
+						new CoverResult<>(Activator.PLUGIN_NAME, error, false));
+				continue;
+			}
 			mLogger.info("Error location %s of %s is not reachable in the graph", error, error.getProcedure());
 			mServices.getResultService().reportResult(Activator.PLUGIN_ID,
 					new PositiveResult<>(Activator.PLUGIN_NAME, error, mServices.getBacktranslationService()));

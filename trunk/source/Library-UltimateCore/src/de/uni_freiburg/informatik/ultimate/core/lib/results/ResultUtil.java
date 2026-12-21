@@ -245,6 +245,13 @@ public final class ResultUtil {
 		if (oldResult instanceof DataRaceFoundResult<?, ?, ?>) {
 			return oldResult;
 		}
+		// a cover location is reached if one of its copies is
+		if (newResult instanceof CoverResult<?> && ((CoverResult<?>) newResult).isReached()) {
+			return newResult;
+		}
+		if (oldResult instanceof CoverResult<?> && ((CoverResult<?>) oldResult).isReached()) {
+			return oldResult;
+		}
 		if (newResult instanceof CounterExampleResult<?, ?, ?> || newResult instanceof DataRaceFoundResult<?, ?, ?>) {
 			return newResult;
 		}
@@ -253,6 +260,9 @@ public final class ResultUtil {
 				|| oldResult instanceof CounterExampleResult<?, ?, ?> || oldResult instanceof UnprovableResult<?, ?, ?>
 				|| oldResult instanceof NotAnalyzedResult<?>) {
 			return oldResult;
+		}
+		if (oldResult instanceof CoverResult<?>) {
+			return newResult;
 		}
 		assert oldResult instanceof PositiveResult<?> : "Unsupported location-specific result: " + oldResult;
 		return newResult;

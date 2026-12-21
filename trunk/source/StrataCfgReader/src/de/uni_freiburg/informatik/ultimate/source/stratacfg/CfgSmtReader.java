@@ -91,7 +91,7 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.SerialProvider;
 import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRelation;
 
 /**
- * Reads a file in the {@code cfg-smt} format (version 1, written by Strata's {@code coreToCfg}) into a
+ * Reads a file in the {@code cfg-smt} format (version 1 or 2, written by Strata's {@code coreToCfg}) into a
  * {@link BasicIcfg}.
  *
  * Each graph becomes a procedure without parameters whose local variables are the graph's variables. Its initial
@@ -100,6 +100,10 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  * gets a {@link Check} and becomes an error location of its procedure. Locations that are not reachable from the
  * initial location (in the graph, ignoring formulas) are left out, as an ICFG must not contain them; unreachable error
  * locations are returned separately so that the caller can report them as safe.
+ *
+ * A cover location (version 2) becomes an error location too, with a {@link Check} of {@link Spec#COVER}: Ultimate
+ * reports a reached cover location as covered instead of as a violation. An unreachable cover location is returned with
+ * the unreachable error locations, and is not covered.
  *
  * Every location and edge gets an {@link ILocation}: the range of the edge or of the error, or else the file only. An
  * edge with {@code abstraction} gets an {@link Overapprox}, so that a counterexample through it is reported as
@@ -125,7 +129,8 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
 public final class CfgSmtReader {
 
 	public static final String FORMAT = "cfg-smt";
-	public static final int VERSION = 1;
+	/** The versions of the format that the reader reads; version 2 adds cover locations. */
+	public static final Set<Integer> VERSIONS = Set.of(1, 2);
 
 	/**
 	 * The sorts of theories whose values Ultimate handles; an array sort is supported if its arguments are.
@@ -141,7 +146,10 @@ public final class CfgSmtReader {
 			Set.of("name", "variables", "axioms", "initial", "locations", "edges");
 	private static final Set<String> VARIABLE_FIELDS = Set.of("name", "sort");
 	private static final Set<String> LOCATION_FIELDS = Set.of("id", "loopHead", "error");
+	/** The fields of a location in version 2, which adds cover locations. */
+	private static final Set<String> LOCATION_FIELDS_2 = Set.of("id", "loopHead", "error", "cover");
 	private static final Set<String> ERROR_FIELDS = Set.of("label", "kind", "range");
+	private static final Set<String> COVER_FIELDS = Set.of("label", "range");
 	private static final Set<String> EDGE_FIELDS =
 			Set.of("from", "to", "assume", "assign", "havoc", "range", "abstraction");
 	private static final Set<String> ASSIGN_FIELDS = Set.of("variable", "term");
@@ -154,8 +162,13 @@ public final class CfgSmtReader {
 	private final ManagedScript mMgdScript;
 	private final Script mScript;
 	private String mFileName;
+	/** The version of the file. */
+	private int mVersion;
 
-	/** The ICFG and the error locations that are left out of it because they are not reachable. */
+	/**
+	 * The ICFG and the error and cover locations that are left out of it because they are not reachable; their
+	 * {@link Check} tells them apart.
+	 */
 	public record Result(BasicIcfg<IcfgLocation> icfg, List<IcfgLocation> unreachableErrorLocations) {
 	}
 
@@ -200,15 +213,11 @@ public final class CfgSmtReader {
 		if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()) {
 			throw new CfgSmtException(Kind.SYNTAX, fileLoc, "The file has no version number");
 		}
-		if ("2".equals(version.getAsString())) {
-			throw new CfgSmtException(Kind.UNSUPPORTED, fileLoc,
-					"Cover locations (format version 2) are not supported, only version " + VERSION);
+		if (VERSIONS.stream().noneMatch(v -> String.valueOf(v).equals(version.getAsString()))) {
+			throw new CfgSmtException(Kind.UNSUPPORTED, fileLoc, "Version " + version.getAsString() + " of " + FORMAT
+					+ " is not supported, only versions " + VERSIONS.stream().sorted().toList());
 		}
-		if (!String.valueOf(VERSION).equals(version.getAsString())) {
-			throw new CfgSmtException(Kind.UNSUPPORTED, fileLoc,
-					"Version " + version.getAsString() + " of " + FORMAT + " is not supported, only version "
-							+ VERSION);
-		}
+		mVersion = version.getAsInt();
 		mFileName = string(root, "source", "the file");
 		knownFields(root, FILE_FIELDS, "the file");
 		final JsonArray declarations = array(root, "declarations", "the file");
@@ -330,9 +339,16 @@ public final class CfgSmtReader {
 			if (locations.put(id, loc) != null) {
 				throw new CfgSmtException(Kind.SYNTAX, fileLocation(), where + " has two locations " + id);
 			}
-			knownFields(loc, LOCATION_FIELDS, "location " + id + " of " + where);
+			knownFields(loc, mVersion >= 2 ? LOCATION_FIELDS_2 : LOCATION_FIELDS, "location " + id + " of " + where);
 			if (loc.has("error")) {
 				knownFields(object(loc, "error", id), ERROR_FIELDS, "the error of location " + id + " of " + where);
+			}
+			if (loc.has("cover")) {
+				knownFields(object(loc, "cover", id), COVER_FIELDS, "the cover of location " + id + " of " + where);
+				if (loc.has("error")) {
+					throw new CfgSmtException(Kind.SYNTAX, fileLocation(),
+							"location " + id + " of " + where + " is both an error and a cover location");
+				}
 			}
 			final JsonElement hint = loc.get("loopHead");
 			if (hint != null && !(hint.isJsonPrimitive() && hint.getAsJsonPrimitive().isBoolean())) {
@@ -363,6 +379,9 @@ public final class CfgSmtReader {
 			if (locations.get(from).has("error")) {
 				throw new CfgSmtException(Kind.SYNTAX, edgeLoc, where + ": edge leaves error location " + from);
 			}
+			if (locations.get(from).has("cover")) {
+				throw new CfgSmtException(Kind.SYNTAX, edgeLoc, where + ": edge leaves cover location " + from);
+			}
 			successors.computeIfAbsent(from, x -> new ArrayList<>()).add(to);
 		}
 		final Set<String> loopHeads = new HashSet<>();
@@ -377,13 +396,14 @@ public final class CfgSmtReader {
 		final Map<String, IcfgLocation> icfgLocations = new HashMap<>();
 		for (final Map.Entry<String, JsonObject> entry : locations.entrySet()) {
 			final String id = entry.getKey();
-			final JsonObject error = entry.getValue().has("error") ? object(entry.getValue(), "error", id) : null;
+			final JsonObject error = entry.getValue().has("error") ? object(entry.getValue(), "error", id)
+					: entry.getValue().has("cover") ? object(entry.getValue(), "cover", id) : null;
 			final IcfgLocation loc = new IcfgLocation(new StringDebugIdentifier(id), proc);
 			if (error == null) {
 				fileLocation().annotate(loc);
 			} else {
 				range(error).annotate(loc);
-				check(error, where).annotate(loc);
+				(entry.getValue().has("cover") ? coverCheck(error, where) : check(error, where)).annotate(loc);
 			}
 			if (!reachable.contains(id)) {
 				if (error != null) {
@@ -539,6 +559,18 @@ public final class CfgSmtReader {
 			}
 		}
 		return visited;
+	}
+
+	/**
+	 * The check of a cover location; its message names the label.
+	 */
+	private Check coverCheck(final JsonObject cover, final String where) throws CfgSmtException {
+		final String label = string(cover, "label", "a cover location of " + where);
+		final CheckMessageProvider messages = new CheckMessageProvider();
+		final String property = String.format(" (cover [%s])", label);
+		messages.registerPositiveMessageOverride(Spec.COVER, () -> Spec.COVER.getDefaultPositiveMessage() + property);
+		messages.registerNegativeMessageOverride(Spec.COVER, () -> Spec.COVER.getDefaultNegativeMessage() + property);
+		return new Check(Spec.COVER, messages);
 	}
 
 	/**

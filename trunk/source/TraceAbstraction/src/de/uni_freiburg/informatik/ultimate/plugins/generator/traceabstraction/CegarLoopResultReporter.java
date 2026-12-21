@@ -35,6 +35,7 @@ import java.util.function.BiConsumer;
 import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Check;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.AllSpecificationsHoldResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.CounterExampleResult;
+import de.uni_freiburg.informatik.ultimate.core.lib.results.CoverResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.DataRaceFoundResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.NotAnalyzedResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.PositiveResult;
@@ -117,7 +118,9 @@ public final class CegarLoopResultReporter<L extends IIcfgTransition<?>> {
 
 	public void reportAllSafeResultIfNecessary(final Collection<? extends CegarLoopResult<L>> clres,
 			final int numberOfErrorLocs) {
-		if (clres.stream().allMatch(a -> a.resultStream().allMatch(r -> r == Result.SAFE))) {
+		// an unreachable cover location is not covered, so its specification does not hold
+		if (clres.stream().allMatch(a -> a.getResults().entrySet().stream()
+				.allMatch(e -> e.getValue().getResult() == Result.SAFE && !isCover(e.getKey())))) {
 			final AllSpecificationsHoldResult result =
 					AllSpecificationsHoldResult.createAllSpecificationsHoldResult(mPluginName, numberOfErrorLocs);
 			reportResult(result);
@@ -129,6 +132,10 @@ public final class CegarLoopResultReporter<L extends IIcfgTransition<?>> {
 	}
 
 	private void reportPositiveResult(final IcfgLocation errorLoc) {
+		if (isCover(errorLoc)) {
+			mReportFunction.accept(errorLoc, new CoverResult<>(mPluginName, errorLoc, false));
+			return;
+		}
 		final PositiveResult<IIcfgElement> pResult =
 				new PositiveResult<>(mPluginName, errorLoc, mServices.getBacktranslationService());
 		mReportFunction.accept(errorLoc, pResult);
@@ -148,7 +155,9 @@ public final class CegarLoopResultReporter<L extends IIcfgTransition<?>> {
 		}
 		final Check check = Check.getAnnotation(errorLoc);
 		IResult cexResult;
-		if (check != null && check.getSpec().contains(Spec.DATA_RACE)) {
+		if (isCover(errorLoc)) {
+			cexResult = new CoverResult<>(mPluginName, errorLoc, true);
+		} else if (check != null && check.getSpec().contains(Spec.DATA_RACE)) {
 			cexResult = new DataRaceFoundResult<>(errorLoc, mPluginName, mServices.getBacktranslationService(), pe);
 		} else {
 			cexResult = new CounterExampleResult<>(errorLoc, mPluginName, mServices.getBacktranslationService(), pe);
@@ -202,6 +211,15 @@ public final class CegarLoopResultReporter<L extends IIcfgTransition<?>> {
 					mPluginName, services.getBacktranslationService(), result.getProgramExecution(), sb.toString());
 		}
 		return res;
+	}
+
+	/**
+	 * Whether the location is a cover location, which should be reachable: reaching it is no violation, and it holds if
+	 * it is reached.
+	 */
+	private static boolean isCover(final IcfgLocation loc) {
+		final Check check = Check.getAnnotation(loc);
+		return check != null && check.getSpec().contains(Spec.COVER);
 	}
 
 	private boolean isAngelicallySafe(final IProgramExecution<L, Term> pe) {

@@ -178,6 +178,13 @@ public enum Spec {
 	CHC_SATISFIABILITY(Group.PROGRAM,
 			"the set of constraint Horn clauses is satisfiable",
 			"the set of constraint Horn clauses is unsatisfiable"),
+	/**
+	 * A cover location, which should be reachable. Unlike for the other specifications, its location is the one that
+	 * some execution should reach: the specification holds if the location is reachable.
+	 */
+	COVER(Group.PROGRAM,
+			"the cover location is reachable",
+			"the cover location is not reachable"),
 
 	/*-------------------------------------------------------------------------------------------------------------
 	 * Requirement specification types.
