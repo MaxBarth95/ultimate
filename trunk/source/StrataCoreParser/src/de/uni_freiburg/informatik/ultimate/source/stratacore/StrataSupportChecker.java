@@ -106,6 +106,9 @@ import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.Pro
  * functions, so a counterexample could be spurious. The quantifier of a lambda's definition
  * ({@code {:strata_lambda_def}}) is exempt (docs/strata-frontend/LAMBDAS.md).</li>
  * </ul>
+ * Given a {@link StrataOverapproximator} that is switched on, strings, applications of {@code rec} functions to
+ * arguments that are not ground, and axioms with datatype quantifiers that need a witness are not rejected: that class
+ * over-approximates and flags them (docs/strata-frontend/OVERAPPROX.md).
  * Function types, lifted lambdas and their definitions pass; {@link StrataLambdaEncoder} turns them into Boogie that
  * Ultimate translates. The body of a lambda is checked like a function body.
  * The checker runs on the Boogie as parsed, before its locations are replaced by Strata locations.
@@ -536,6 +539,10 @@ public final class StrataSupportChecker {
 	 */
 	private static String theory(final String name) {
 		final String n = name == null ? "" : name;
+		if (n.contains("RegEx")) {
+			// a string operation that takes or gives a regular expression (Str.InRegEx, Str.ToRegEx)
+			return " (regular expressions are not supported)";
+		}
 		if (n.endsWith("string") || n.endsWith("String") || n.matches("(Str|CpStr|U8Str|U16Str|U32Str)\\..*")) {
 			return " (strings are not supported)";
 		}
