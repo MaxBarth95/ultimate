@@ -1,6 +1,7 @@
 # Other languages through Strata: Python and Laurel to Ultimate
 
-Status, 20 December 2026: measured, report only. No change to the exporter or the plugin.
+Status, 20 December 2026: measured, report only. No change to the exporter or the plugin. 21 December: section on
+`Any` added, expected results corrected (v1 versus v2).
 
 ## Question and answer
 
@@ -29,6 +30,9 @@ the rejections all come from the front ends' preludes.
   rejected for **`rec` functions applied to non-ground arguments** and for **axioms after a procedure**. Those 47
   include the 8 handwritten ones, down to `x = 5; y = 3; assert x + y == 8`. They need all four constructs before
   Ultimate can verify them. The other 2 need the first two.
+
+These constructs come from Strata-Python's encoding of every value as the datatype `Any`; why it does that, what it
+costs, and how its unfinished v2 pipeline would avoid it: [below](#why-every-python-value-is-any).
 
 So for Python, the next support work is these four constructs, in Ultimate's plugin and exporter. `census.md` ranks
 strings 2nd for Strata's own corpus, but the other three only 6th, 8th and 10th. Python moves them up. For Laurel, the
@@ -114,7 +118,7 @@ The joined table is `eval/frontends.csv`, one row per program. `--reparse` rebui
 | `frontends/python/*.py` | 8 handwritten Python programs: arithmetic, branch, loop and list, with safe and unsafe twins |
 | `frontends/laurel/*.lr.st` | 4 handwritten Laurel programs: loops with and without an invariant, and a call through a contract that is too weak |
 | Strata's `.lr.st` files | 15 files under `StrataLaurel/Tests/CBMC` and `StrataTest/Backends/CBMC` |
-| `frontends/python-sample.txt` | 50 of Strata-Python's `StrataPythonTest/tests/*.py`: the 8 whose `expected_laurel` result is a verdict, and every 10th of the other 453 by name |
+| `frontends/python-sample.txt` | 50 of Strata-Python's `StrataPythonTest/tests/*.py`: the 8 whose `expected_laurel` result is a verdict, and every 10th of the other 453 by name. `expected_laurel/` holds the results of Strata-Python's v2 pipeline; the pipeline used here is v1, whose results are in `expected_laurel_v1/` (below) |
 | `frontends/empty/` | one empty program per language, used only for the pruning experiment |
 
 ## Results
@@ -187,6 +191,80 @@ Without pruning, the Python and Laurel programs are rejected for the same prelud
 - sets, sequences and strings;
 - for Python also lambdas and function-typed values.
 
+## Why every Python value is `Any`
+
+Strata-Python's prelude says it directly: "The Python-through-Laurel pipeline is entirely Any-typed: all user variables
+and function inputs/outputs are wrapped in the Any datatype" (`StrataPython/PythonRuntimeLaurelPart.lean`). `Any` is a
+tagged union with 12 constructors:
+
+```
+datatype Any {
+  from_None (), from_bool (as_bool: bool), from_int (as_int: int), from_float (as_float: real),
+  from_str (as_string: string), from_datetime (as_datetime: int), from_bytes (as_bytes: string),
+  from_DictStrAny (as_Dict: DictStrAny), from_ListAny (as_ListAny: ListAny),
+  from_ClassInstance (classname: string, instance_attributes: DictStrAny),
+  from_Slice (start: int, stop: OptionInt), exception (get_error: Error)
+}
+```
+
+Lists (`ListAny`) and dictionaries (`DictStrAny`) are recursive datatypes over `Any`. Every operator is a function over
+`Any` that dispatches on the constructors. `PAdd` has 12 cases: bool+bool and bool+int (a bool counts as 0 or 1),
+int+int, the int/float mixes, str+str (`Str.Concat`), list+list (`List_extend`) and datetime+int. Any other pair gives
+`exception(UndefinedError("Operand Type is not defined"))`, and an `exception` operand is passed on unchanged.
+
+### Why Strata does it
+
+The encoding follows Python's semantics with no type inference, which makes the translation simple and sound:
+
+- **Operators depend on the run-time types.** Which case of `+` applies is known only at run time. A translation to
+  fixed types would have to infer it first.
+- **Type annotations are not enforced.** `x: int` can still hold a string. A verifier that trusts annotations is unsound
+  on exactly the programs whose types are wrong.
+- **Type errors are values.** A `TypeError` becomes an `exception(...)` that the next operations pass on, so a program
+  with a type error still has a meaning, and the check `!Any..isexception(PAdd(x, y))` before each operation reports it.
+- **One encoding covers everything.** Lists with mixed element types, dictionaries with any values, and object attributes
+  (`from_ClassInstance` holds a `DictStrAny`) need no encoding of their own.
+
+### What it costs
+
+For Strata's own check, little. Strata sends one z3 query per assertion, z3 handles constructors, testers and selectors
+natively, and `Any..isfrom_int(from_int(e))` simplifies away at once. The cost is larger formulas.
+
+For Ultimate, the encoding is the blocker measured above. `x + y` on two integers expands to `PAdd`, and `PAdd` brings
+strings, list `rec` functions and, through `Any`, the datatype quantifiers of the dictionary axioms into every program
+(the Python table under Results). Even once the plugin supports these constructs, Ultimate's proof search
+(interpolation over CEGAR traces) has to work with nested datatypes and 12-way case splits where the program only
+computes with integers. That is much harder for interpolation than for Strata's one-shot queries.
+
+### How it could be cheaper
+
+Keep a value as a plain `int`, `bool`, `real` or `string` wherever its type is known, and wrap it in `Any` only where it
+is not: at calls into untyped code, when storing into a list or dictionary, and when a variable can hold values of
+different types. The type can come from constant propagation, from a flow-sensitive type inference, or from annotations
+that are checked once, for example at function entry. Then `x = 5; y = 3; s = x + y` is integer arithmetic, and the
+dispatch in `PAdd` disappears where the operand types are known.
+
+Strata-Python is heading this way. Its **v2 pipeline** (`pyAnalyzeLaurel --v2`: resolution, translation, then an
+elaboration with bidirectional typing and graded effects, `StrataPython/FineGrainLaurel/Elaborate.lean`) declares
+annotated variables with their own types and inserts the `from_int`/`from_str`/... coercions only where a value meets
+`Any`. For `arith_safe.py` it gives:
+
+```
+var x: int; var y: int; var s: int; var arg$4: Any; var arg$5: Any; ...
+x := 5;
+y := 3;
+arg$4 := x;
+arg$5 := y;
+exccheck$6 := !Any..isexception(PAdd(arg$4, arg$5));
+```
+
+At `ff69b878` this is unfinished. The operators are still the `Any` functions, and the coercion from `x: int` to
+`arg$4: Any` is missing, so the run stops with `expected 'Any', got 'int'` (a user error). That is the same for all 8
+handwritten programs tested with `--v2`. Strata-Python's `expected_laurel/` (the v2 results) records it for most of its
+corpus: of 461 programs, 215 end in a user error and 5 are verified, against 184 verified with v1
+(`expected_laurel_v1/`). Once v2 works and has typed operators, it would remove most of what blocks Ultimate on Python:
+an integer program would no longer need strings, lists or dictionary axioms.
+
 ## An Ultimate bug found on the way: `FunctionInliner`
 
 `test_comparisons` asserts `y < x` for `x = 5`, `y = 3`. Strata proves it. Ultimate reports a counterexample at
@@ -215,6 +293,11 @@ made the postcondition check `ge(r$out, x)` of `call_unsafe` vacuous (`r$out >= 
 This breaks `LIMITATIONS.md`'s guarantee "never a wrong verdict" for Strata programs with functions that have a body.
 The Strata corpus results of `evaluation.md` were not rechecked for it.
 
+**Fixed** on branch `fix-function-inliner-args` (from upstream `dev`, on origin, not merged): the arguments are processed
+in the caller's scope, and two related capture bugs in the same scope code are fixed too (an inlined body inherited the
+caller's renamings, and a quantifier in a body did not hide a parameter of the same name). Regression tests:
+`trunk/examples/programs/regression/bpl/FunctionInlinerArgumentRenaming01`-`11` on that branch.
+
 ## Issues on Strata's side
 
 - **Strata-Python `main` does not build as published.** `ff69b878` imports `StrataDyn.*` (from
@@ -225,9 +308,9 @@ The Strata corpus results of `evaluation.md` were not rechecked for it.
   declares nor defines them, so neither Strata (`Unknown variable int_bxor`) nor Ultimate can read it:
   `test_bitxor`, `test_int_pow`, `test_power`, `test_regex_positive`.
 - **`strata laurelToCore` prints a debug dump**, not Core that parses (above).
-- **Strata-Python's `expected_laurel` files are stale.** 215 of the 461 files expect a user error ("expected 'Any',
-  got 'int'" in 154 of them). In the sample, 38 programs expect a user error. `pyAnalyzeLaurel` verifies 28 of them,
-  leaves 8 inconclusive and reports a known limitation for 2.
+- **Strata-Python's expected results agree with the run.** `StrataPythonTest` keeps two sets: `expected_laurel_v1/`
+  for the default (v1) pipeline used here, and `expected_laurel/` for the v2 pipeline (`--v2`). For all 50 sampled programs
+  `pyAnalyzeLaurel` gives exactly the result in `expected_laurel_v1/`.
 
 ## The pruning experiment
 
