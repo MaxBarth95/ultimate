@@ -210,6 +210,7 @@ Re-export at Strata-fork cfg-export 083a1549 (recursive functions with a body an
 on values, other edges that depend on them get `abstraction`): 49 files changed, all in the coverage set. All 49 are still
 accepted. Verdicts before -> after (both runs at 55ce6e3e4f): 7 UNSAFE -> SAFE, 1 TIMEOUT -> SAFE, 16 UNSAFE -> UNKNOWN,
 14 stay UNSAFE, 11 unchanged otherwise. Per goal against `strata verify`: no goal that Strata proves fails in Ultimate;
-one goal that Strata fails is proved by Ultimate, e_6f75168fc9's lemma `lc`: the export evaluates the axiom
-`sumTo(3) == 7` against the body of `sumTo` to `false`, while `strata verify` keeps `sumTo` uninterpreted (reported to
-the Strata side).
+one goal that Strata fails was proved by Ultimate, e_6f75168fc9's lemma `lc`: the export evaluated the axiom
+`sumTo(3) == 7` against the body of `sumTo` to `false`, while `strata verify` keeps `sumTo` uninterpreted. Strata-fork
+cfg-export f24a1ca6 no longer unfolds axioms; with it e_6f75168fc9 is UNSAFE again (`lc` violated, as in Strata), so
+the counts are 6 UNSAFE -> SAFE and 15 stay UNSAFE, with no opposite verdict.
