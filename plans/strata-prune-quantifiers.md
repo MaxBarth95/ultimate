@@ -192,3 +192,11 @@ The Ultimate stage on all Solidity, Laurel, Python and Java Core files as writte
 plugin) and after: rejected / SAFE / UNSAFE / UNKNOWN / TIMEOUT / ERROR, compared with the pruned measurement in
 `other-languages.md` and `python.md`, and every verdict with Strata's. Results go to a new doc
 `docs/strata-frontend/pruning.md` and a short note in `LIMITATIONS.md`.
+
+## Outcome (2026-12-21)
+
+Implemented as revised: `prune -> expand (exact only) -> inline -> check`. Measured in
+`docs/strata-frontend/pruning.md`: Solidity 0 -> 53 of 57 past the plugin (35 then stop at Ultimate's `$mapConst`
+error), Laurel 0 -> 13 of 18, Python 0 -> 0, Java unchanged; no verdict opposite to Strata's. Part 2 expands no
+quantifier of the corpus (the Solidity frame needs part 3). The gap with datatype terms of non-datatype bound
+variables is reported there, not fixed.
