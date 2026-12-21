@@ -1,10 +1,13 @@
-//#Unsupported
-// The exporter writes this program (PLAN.md, "Who supports what"); the plugin rejects it.
-//#Result: unsupported: application of `rec` function `sum` to arguments that are not ground values (literals and constructor terms
+//#Unknown
 program Core;
 
-// An application of a `rec` function to a variable is rejected: the uninterpreted `sum` could
-// return values the real one never returns (`sum(n) >= 0` would get a counterexample).
+// An application of a `rec` function to a variable is over-approximated (OVERAPPROX.md): `sum`
+// stays an uninterpreted function, which could return values the real one never returns, so
+// `sum(n) >= 0` gets a counterexample. It passes the flagged application and is reported as
+// unknown, not as a violation. Until step 15 this program was rejected.
+//#Result: overapproximation of rec function sum applied to non-ground arguments
+// strata verify: [nonneg] fails although it holds (it needs induction), the termination checks
+// pass.
 rec function sum (n : int) : int
   decreases n
 { if int.le(n, 0) then 0 else int.add(n, sum(int.sub(n, 1))) };
