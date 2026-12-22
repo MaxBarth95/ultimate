@@ -117,9 +117,9 @@ datatypes goes (the datatype facts and the witness rule, `LIMITATIONS.md` §4.3-
 `overapprox_*` (below), and measured: no opposite verdict on the programs below.
 
 **Precision lost on purpose.**
-- With `AutomizerBpl.epf` (stop at the first violation), an UNKNOWN counterexample found first also ends the
-  analysis, so a program with a real violation elsewhere can be reported as UNKNOWN.
-  `AutomizerBpl-Strata.epf` (all violations) reports every check.
+- With `AutomizerBpl.epf` (stop at the first violation), a counterexample through an over-approximation does not
+  end the analysis (fixed in TraceAbstraction by task H; before, a real violation elsewhere could be reported as
+  UNKNOWN). `AutomizerBpl-Strata.epf` (all violations) reports every check.
 - A string claim that needs the meaning of an operation (`str.len("abc") == 3`) is UNKNOWN, never SAFE.
 - `DROP` loses proofs that need the dropped axiom (`overapprox_datatype_forall_axiom`); `KEEP` keeps them but brings a
   quantifier over a datatype into every solver query.

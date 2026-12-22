@@ -83,10 +83,10 @@ after the havoc, as Ultimate does at every visit of the loop head.
   that passes no havoc is a trace of the original program: the code before each cut loop is unchanged, the
   `assert I` on entry is the check at the first visit of the loop head, and a loop whose guard fails on entry is left
   with the state unchanged, as in the original program.
-- **Stop after the first violation.** With `AutomizerBpl.epf`, Automizer stops at the first feasible counterexample,
-  also one through a cut, and leaves the other checks unanalysed: a real violation found later would be lost (UNKNOWN
-  instead of UNSAFE, which is not wrong but weak). `AutomizerBpl-CutLoops.epf` therefore sets
-  `Stop after first violation was found=false` (regression `cut_real_violation_first`).
+- **Stop after the first violation.** A counterexample through a cut is no violation: Automizer goes on after it,
+  also with `Stop after first violation was found` (the default), and stops at the first real violation
+  (regressions `cut_real_violation_first`, `cut_real_violation_later`). Until task H fixed this in TraceAbstraction,
+  it stopped at a counterexample through a cut, and `AutomizerBpl-CutLoops.epf` turned the option off.
 - **Rejected with an exception** (exporter error, never silently degraded): a `goto` from outside a cut loop into
   its body (it would bypass the havoc), a labelled `break` from the body to a statement outside it, a called
   procedure without declaration, a global in a callee's `modifies` clause that a local of the caller shadows, and

@@ -1,11 +1,11 @@
 //#Unsafe
 //#Result: assertion before_loop can be violated
-//#Result: overapproximation of the loop cut at its invariants
 program Core;
 
-// A real violation before the loop, and a counterexample through the cut after it. The settings of the loop cut
-// do not stop at the first counterexample, so the real violation is found (UNSAFE) whichever Automizer finds first;
-// the one through the cut is reported as unknown.
+// A real violation before the loop, and a counterexample through the cut after it. The real violation is found
+// (UNSAFE) whichever Automizer finds first: a counterexample through the cut is no violation, so the analysis goes
+// on after it (cut_real_violation_later), and it stops at the real one. The check after the loop is then not
+// analysed (with "Stop after first violation was found" off, it is reported as unknown).
 // strata verify: [before_loop] fails, [after] unknown.
 procedure P(n : int)
 {
