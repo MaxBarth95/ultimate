@@ -25,7 +25,6 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling;
 
-import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -43,20 +42,10 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttrans
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableSortSymbol;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.HistoryRecordingScript;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.ISmtDeclarable;
-import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.StringSorts;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.SolverBuilder.SolverMode;
-import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
-import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
-import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
-import de.uni_freiburg.informatik.ultimate.logic.DataType;
-import de.uni_freiburg.informatik.ultimate.logic.FunctionSymbol;
-import de.uni_freiburg.informatik.ultimate.logic.LambdaTerm;
-import de.uni_freiburg.informatik.ultimate.logic.LetTerm;
-import de.uni_freiburg.informatik.ultimate.logic.MatchTerm;
-import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
 import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
-import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer.RefinementStrategy;
 
 /**
@@ -67,7 +56,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pr
  * {@code SmtFunctionsAndAxioms#transferAllSymbols}), then asserts the axioms and the formulas of the trace. So a use is
  * a declared or defined symbol, a sort definition, or a term of the axioms or the trace whose sort, or the sort of a
  * function symbol or bound variable in it, contains {@code String} or {@code RegLan}, also as argument of a sort such
- * as an array, or in a field of a datatype.
+ * as an array, or in a field of a datatype (see {@link StringSorts}).
  * <p>
  * SMTInterpol, MathSAT and Bitwuzla have no strings. Of the refinement strategies, {@link RefinementStrategy#SPIDER}
  * uses only cvc5 and z3; {@link RefinementStrategy#FIXED_PREFERENCES} uses the solver of the settings, which is
@@ -194,11 +183,11 @@ public final class StringTheoryUsage {
 		if (declarable instanceof DeclarableFunctionSymbol) {
 			final DeclarableFunctionSymbol fun = (DeclarableFunctionSymbol) declarable;
 			for (final Sort sort : fun.getParamSorts()) {
-				if (usesStrings(sort)) {
+				if (StringSorts.containsStringSort(sort)) {
 					return Optional.of(String.format("symbol %s has a parameter of sort %s", fun.getName(), sort));
 				}
 			}
-			if (usesStrings(fun.getResultSort())) {
+			if (StringSorts.containsStringSort(fun.getResultSort())) {
 				return Optional.of(String.format("symbol %s has sort %s", fun.getName(), fun.getResultSort()));
 			}
 			if (fun.getDefinition() != null) {
@@ -208,7 +197,7 @@ public final class StringTheoryUsage {
 		}
 		if (declarable instanceof DeclarableSortSymbol) {
 			final DeclarableSortSymbol sortSymbol = (DeclarableSortSymbol) declarable;
-			if (sortSymbol.getDefinition() != null && usesStrings(sortSymbol.getDefinition())) {
+			if (sortSymbol.getDefinition() != null && StringSorts.containsStringSort(sortSymbol.getDefinition())) {
 				return Optional.of(String.format("sort %s is defined as %s", sortSymbol.getName(),
 						sortSymbol.getDefinition()));
 			}
@@ -229,67 +218,7 @@ public final class StringTheoryUsage {
 	}
 
 	private static Optional<String> findUseInTerm(final Term term, final String where) {
-		final ArrayDeque<Term> todo = new ArrayDeque<>();
-		final Set<Term> seen = new HashSet<>();
-		todo.push(term);
-		while (!todo.isEmpty()) {
-			final Term current = todo.pop();
-			if (!seen.add(current)) {
-				continue;
-			}
-			if (usesStrings(current.getSort())) {
-				return Optional.of(describe(where, current, current.getSort()));
-			}
-			if (current instanceof ApplicationTerm) {
-				final ApplicationTerm app = (ApplicationTerm) current;
-				final FunctionSymbol fun = app.getFunction();
-				for (final Sort sort : fun.getParameterSorts()) {
-					if (usesStrings(sort)) {
-						return Optional.of(describe(where, current, sort));
-					}
-				}
-				for (final Term param : app.getParameters()) {
-					todo.push(param);
-				}
-			} else if (current instanceof AnnotatedTerm) {
-				todo.push(((AnnotatedTerm) current).getSubterm());
-			} else if (current instanceof LetTerm) {
-				final LetTerm let = (LetTerm) current;
-				for (final TermVariable var : let.getVariables()) {
-					todo.push(var);
-				}
-				for (final Term value : let.getValues()) {
-					todo.push(value);
-				}
-				todo.push(let.getSubTerm());
-			} else if (current instanceof QuantifiedFormula) {
-				final QuantifiedFormula quantified = (QuantifiedFormula) current;
-				for (final TermVariable var : quantified.getVariables()) {
-					todo.push(var);
-				}
-				todo.push(quantified.getSubformula());
-			} else if (current instanceof LambdaTerm) {
-				final LambdaTerm lambda = (LambdaTerm) current;
-				for (final TermVariable var : lambda.getVariables()) {
-					todo.push(var);
-				}
-				todo.push(lambda.getSubterm());
-			} else if (current instanceof MatchTerm) {
-				final MatchTerm match = (MatchTerm) current;
-				todo.push(match.getDataTerm());
-				for (final TermVariable[] vars : match.getVariables()) {
-					for (final TermVariable var : vars) {
-						todo.push(var);
-					}
-				}
-				for (final Term matchCase : match.getCases()) {
-					todo.push(matchCase);
-				}
-			} else if (!(current instanceof ConstantTerm) && !(current instanceof TermVariable)) {
-				throw new UnsupportedOperationException("Unknown kind of term: " + current.getClass());
-			}
-		}
-		return Optional.empty();
+		return StringSorts.findUse(term).map(use -> describe(where, use.term(), use.sort()));
 	}
 
 	private static String describe(final String where, final Term term, final Sort sort) {
@@ -298,39 +227,5 @@ public final class StringTheoryUsage {
 			text = text.substring(0, MAX_TERM_LENGTH_IN_MESSAGE) + "...";
 		}
 		return String.format("%s contains %s, which uses sort %s", where, text, sort);
-	}
-
-	/**
-	 * @return whether the sort is {@code String} or {@code RegLan}, or contains one of them as argument, also in a
-	 *         field of a datatype
-	 */
-	public static boolean usesStrings(final Sort sort) {
-		final ArrayDeque<Sort> todo = new ArrayDeque<>();
-		final Set<Sort> seen = new HashSet<>();
-		todo.push(sort);
-		while (!todo.isEmpty()) {
-			final Sort current = todo.pop().getRealSort();
-			if (!seen.add(current)) {
-				continue;
-			}
-			if (SmtSortUtils.isStringSort(current) || SmtSortUtils.isRegLanSort(current)) {
-				return true;
-			}
-			for (final Sort argument : current.getArguments()) {
-				todo.push(argument);
-			}
-			if (current.getSortSymbol() instanceof DataType) {
-				final DataType.Constructor[] constructors = ((DataType) current.getSortSymbol()).getConstructors();
-				if (constructors == null) {
-					throw new IllegalStateException("Datatype without constructors: " + current);
-				}
-				for (final DataType.Constructor constructor : constructors) {
-					for (final Sort field : constructor.getArgumentSorts()) {
-						todo.push(field);
-					}
-				}
-			}
-		}
-		return false;
 	}
 }

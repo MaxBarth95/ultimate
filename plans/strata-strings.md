@@ -141,9 +141,15 @@ on `dev`.
      (`QuantifierEliminationTest`, `QuantifierEliminationRegressionTest`, `ArrayQuantifierEliminationTest`,
      `QuantifierEliminationDivMod`, `XnfTransformerTest`, `SimplificationTest`) give the same results as before.
 10. `solverbuilder/LoggingScriptForMainTrackBenchmarks.determineLogic`.
-    - **Today:** silent: string logics are skipped, so a dump with strings gets e.g. `QF_LIA`.
-    - **Change:** sorts `String`/`RegLan` → `ALL`.
-    - **Test:** JUnit.
+    - **Today:** silent: string logics are skipped, so a dump with strings gets e.g. `QF_LIA`, which z3 rejects
+      (`unknown sort 'String'`). `TermClassifier` records only the sort of each subterm, so strings nested in an
+      array sort (`(= a b)` over `(Array Int String)`) are not even seen.
+    - **Change:** new class `StringSorts` (SmtLibUtils) with the sort and term walks that `StringTheoryUsage` (item
+      13) had; `StringTheoryUsage` now uses it. Hook in `postprocessCommandStack`: if an asserted term uses strings,
+      the logic is `ALL`.
+    - **Test:** JUnit `StringBenchmarkLogicTest`: a string variable, arrays of strings without `select`, and a regular
+      expression get `ALL`, and a benchmark without strings keeps `QF_LIA`; z3 reads every written benchmark without
+      error.
 
 ### D. Library-ModelCheckerUtils (Boogie back-translation, the `dev` test vehicle)
 
@@ -258,7 +264,8 @@ On `strata-strings`:
    - `plans/strata-strings/examples/replay.py` replays the values of every counterexample with z3: the values and
      the steps before the failing assertion must be able to violate it.
 6. **QE fallback** (9): JUnit, and the QE suites old against new.
-7. **Benchmark-dump logic** (10): JUnit.
+7. **Benchmark-dump logic** (10): JUnit; the guard and SPIDER rechecked on Boogie examples after the move to
+   `StringSorts`.
 8. **Full build and regression**:
    - `makeFresh.sh`, then `cmp` the product jars against `target`;
    - the JUnit suites of the touched plugins;
