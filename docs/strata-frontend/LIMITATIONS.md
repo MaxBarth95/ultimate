@@ -142,6 +142,8 @@ regression files `unsupported_*` check the plugin's rejection.
 | sequences | no syntax (C4) | `PluginSequence` | 133 (88) |
 | `cover` | dropping it, or turning it into `assert`, gives wrong verdicts (S7) | `PluginCover` | 128 (92) |
 | datatype quantifier that needs a witness (§4.4) | false UNSAFE | `PluginDatatypeExists*`, `PluginDatatypeNotForall`, `PluginDatatypeForall*`, `PluginDatatypeAssumeVacuous`, `PluginDatatypeQuantInFunction`, `PluginDatatypeNotExistsFreeRequires` | 106 (8) |
+| quantifier over another type whose body keeps a datatype term of its variable, in the same positions (§4.4; `datatype-terms.md`) | false UNSAFE | `unsupported_dt_term_*` | 77 (0) |
+| datatype term in a lambda's body; function type with a datatype result in a program that applies function values (`datatype-terms.md`) | the exporter writes no facts there: false UNSAFE | `unsupported_lambda_datatype_*`, `unsupported_function_value_datatype` | 74 (0) |
 | polymorphic procedure (also a call of one, or a local of polymorphic type) | Ultimate throws on type parameters (C1) | `PluginPolyProc` (study s07) | 71 (47) |
 | `rec` function applied to non-ground arguments | the uninterpreted function could take values the real one never takes, which risks a false UNSAFE (§4.5) | `PluginRecSymbolic`, `PluginRecSymbolicFunction` | 88 (57) |
 | regular expressions | no syntax (C4) | `PluginStrings` | 51 (1) |
@@ -282,6 +284,12 @@ The table of proved and assumed positions is in exporter README "Quantifiers tha
 - **Cost of the step-8 half.** It loses 2 programs of the corpus (`RemoveIrrelevantDatatypes.lean#4`,
   `CounterexampleAxiomGateTest.lean#7`). Both are closed axioms. Step 8 chose this over the alternative, to accept
   closed axioms with a warning (eval, "Question 2").
+- **Datatype terms of bound variables of other types** (branch `strata-datatype-terms`, `datatype-terms.md`). The
+  facts of a term that mentions a bound variable guard the body whatever the variable's type, so
+  `assert exists v : int :: Point..x(MkPoint(v, 0)) == a` had the same gap and gave a false UNSAFE. The plugin now
+  evaluates testers, selectors, tags, size facts and equalities of constructor terms where that leaves no datatype term
+  of the variables (`StrataDatatypeTerms`), and applies this rule to the quantifiers that keep one. Lambda bodies and
+  results of applied function values get no facts at all; datatype terms there are rejected.
 
 ### 4.5 `rec` functions: history and the encoding chosen
 
