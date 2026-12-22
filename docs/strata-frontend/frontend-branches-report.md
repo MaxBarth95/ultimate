@@ -142,11 +142,11 @@ Merging needed only small conflict resolutions (the hook order in `StrataCoreSou
 | `{:const_array}` functions not registered as program functions | crash | fixed (D) |
 | alternating quantifier starting with `exists` | crash | fixed (D) |
 | datatype terms of bound variables of another type | wrong UNSAFE (Strata plugin) | fixed (F) |
-| toolchain timeout kills z3, then `Not enough levels on assertion stack` | timeout reported as ERROR | open |
-| `AssertionError: NNF required for sound overapproximation` in `QuantifierOverapproximator` | crash on some Python programs, depends on timing | open |
-| SMTInterpol's interpolant check throws on a quantified assignment | no verdict with SMTInterpol settings | open; excluded in `regression/bpl/.testignore` |
-| with "stop after first violation", a counterexample through an over-approximation stops the analysis | a real violation found later is reported as UNKNOWN | open; worked around in the loop-cut settings, use `AutomizerBpl-Strata.epf` |
-| `StrataBacktranslator` throws on a generated assert without attributes | crash for future generated code | open; avoided by E |
+| toolchain timeout kills z3, then `Not enough levels on assertion stack` | timeout reported as ERROR | fixed (H): `Scriptor` counts a pop only once z3 confirmed it; a timeout now ends as Ultimate's timeout result |
+| `AssertionError: NNF required for sound overapproximation` in `QuantifierOverapproximator` | crash on some Python programs, depends on timing | fixed (H): only `and`/`or` are descended, a literal with a quantifier is replaced as a whole; `test_bool_or` is SAFE |
+| SMTInterpol's interpolant check throws on a quantified assignment | no verdict with SMTInterpol settings | fixed (H): the checker did not know SMTInterpol's `@AUX` definitions, the interpolant was right; `.testignore` entries removed |
+| with "stop after first violation", a counterexample through an over-approximation stops the analysis | a real violation found later is reported as UNKNOWN | fixed (H): an over-approximated counterexample does not stop the analysis; loop-cut workaround removed |
+| `StrataBacktranslator` throws on a generated assert without attributes | crash for future generated code | fixed (H) |
 
 ## What remains
 

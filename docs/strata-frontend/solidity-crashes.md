@@ -165,7 +165,9 @@ SMTInterpol's own interpolant checker throws (`AssertionError` in `InterpolantCh
 verdict, not a wrong one. It is not caused by the new encoding: the same transition formula written by hand
 (`havoc r, sk; assume (forall x :: (r && g(x) == 0) || (!r && g(sk) != 0));`, only a `forall`, so the old code
 path) throws the same on the base tool, and z3 proves it. `regression/bpl/.testignore` lists the two
-configurations, as `toolDirectives/.testignore` does for `ConstArray.bpl` and SMTInterpol.
+configurations, as `toolDirectives/.testignore` does for `ConstArray.bpl` and SMTInterpol. Fixed in task H (branch
+`strata-ultimate-bugfixes`): the interpolant was right, the checker did not know the definitions of SMTInterpol's
+`@AUX` functions; the entries are removed.
 
 ## 5. Not fixed
 

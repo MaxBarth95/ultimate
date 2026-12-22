@@ -201,7 +201,8 @@ quantify over strings, and they are datatype axioms), so it can never be UNSAFE:
 programs time out twice, among them 5 of the handwritten ones (`arith_safe`, `arith_unsafe`, `branch_unsafe`,
 `loop_safe`, `loop_unsafe`), in the trace check's predicate computation on formulas of several hundred conjuncts; 2
 (`test_bool_or`, and on the second run `test_truthiness_float`) end in `AssertionError: NNF required for sound
-overapproximation` in `QuantifierOverapproximator` during quantifier elimination, an Ultimate bug.
+overapproximation` in `QuantifierOverapproximator` during quantifier elimination, an Ultimate bug (fixed in task H,
+branch `strata-ultimate-bugfixes`: `test_bool_or` is SAFE).
 
 ## Limits and what is left
 

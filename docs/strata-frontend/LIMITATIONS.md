@@ -412,7 +412,8 @@ would avoid the timeouts of §5.2 but are sound only under strong conditions (`L
   with constant maps in axioms (§1).
 - After a proof, the **Hoare annotation's simplification** can hang in z3 on a lambda definition. Ultimate kills z3,
   and the solver wrapper then fails on `pop` ("Not enough levels on assertion stack"): ERROR instead of SAFE, for 2
-  programs of step 15 (`LAMBDAS.md` §8.2).
+  programs of step 15 (`LAMBDAS.md` §8.2). Since task H (branch `strata-ultimate-bugfixes`) the wrapper counts a pop
+  only once z3 confirmed it, and such a run ends as a timeout, not as ERROR.
 - Ultimate's CI has no Lean. `StrataRegressionTestSuite` skips when the exporter is not on `PATH` (`PLAN.md` step 2,
   "Risks").
 

@@ -61,6 +61,9 @@ invariants: E's cut is off in these settings (`LOOP-INVARIANTS.md`). Also Solidi
 **ERROR.** Solidity `b3_token`, `b5_escrow`, `b6_erc20`, `sum_token`: `SMTLIBException: Not enough levels on assertion
 stack`, thrown when the toolchain timeout kills z3 (the log shows the timeout first); these are timeouts that Ultimate
 reports as errors. `b2_counter`: z3 runs out of its 1 GB (`-memory:1024`) after 16 s, both runs.
+Since task H (branch `strata-ultimate-bugfixes`) the four end as Ultimate's timeout result. `b2_counter` is not an
+encoding blow-up: a 2.7 KB query whose `forall` over the uninterpreted `Heap` sort (no SMT datatypes, LIMITATIONS
+§4.3) makes z3's instantiation grow to its limit (`plans/strata-ultimate-bugfixes.md`, bug 6).
 
 **Rejected.** Solidity `internal_calls`, `modifiers`, `virtual_functions`: a caller assumes a callee's frame condition,
 a `forall` over `Composite` in an assumption (witness rule, `pruning.md`). Laurel `test_generic_opaque`: a polymorphic
