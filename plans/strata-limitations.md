@@ -135,8 +135,9 @@ rejects only strings, regular expressions and `cover`.
   each next to an `assert`.
 
 ### A4. Strings, regular expressions, sequences in the reader (design note first)
-- **Owner open:** the session `strata-cfg-strings`, started at the user's request, plans strings in worktree
-  `ultimate-strata-cfg`. The user decides which session takes A4.
+- **Moved out (user, 2026-12-22):** the session `strata-strings` (worktree `ultimate-strata-strings`, branch
+  `strata-strings` from `strata-cfg-reader` `44633a36c3`) plans broad string and regular-expression support in
+  Ultimate, listing every point that must change. Not done on this branch.
 - **Design note**, checked on probes before code:
   - Ultimate's script under `Logics.ALL` knows `String` and `str.*` (SMTInterpol `Theory.java:1236`). Does it
     parse `RegLan`, `re.*` and string literals?
