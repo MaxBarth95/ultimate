@@ -156,6 +156,13 @@ regression files `unsupported_*` check the plugin's rejection.
 | `rec` function without parameters, marked unverified, or without a body | no ground application can be evaluated. An unverified one may have no model, and Strata's verdicts would then hold vacuously | golden `PluginRecNoParams`. `unverified` has no syntax in `.core.st` (Strata sets it only through its API, `FuncAttr.unverified`), so that case cannot be reached from a file | 2 (2) |
 | other operator or literal of Strata's without a Boogie counterpart | no counterpart | `checkOpaque` | 1 (0) |
 
+**Only what the program reaches** (branch `strata-prune-quantifiers`, `pruning.md`): the plugin first drops the
+declarations no procedure with a check reaches (axioms that mention nothing reached included), so a front end's
+prelude no longer blocks a program that does not use the unsupported part. The one assumption is that the dropped
+axioms have a model; the plugin reports it as an info result when it drops one. Quantifiers over non-recursive
+datatypes are expanded into their constructors where the result is exact, and functions whose body quantifies over a
+datatype are inlined, so the witness rule (§4.4) judges each such quantifier where it is used.
+
 **Stricter than needed, until step 14:** the plugin rejected every marked declaration, also one that only a dropped
 axiom uses: a lambda in the body of a `rec` function that is never applied (`e_dc85c8067c`). Since step 15 an unused
 lambda is dropped, and the program is accepted again.
@@ -278,6 +285,10 @@ The table of proved and assumed positions is in exporter README "Quantifiers tha
 
 - **`exists` in an assumption is accepted.** Going past `assume exists k :: F(k)` is exactly the claim
   `forall k :: !F(k)`, which is accepted when asserted (`dt_quant_allowed`).
+- **Non-recursive datatypes are expanded first** (`pruning.md`, part 2): `forall c : Color :: m[c] > 0` becomes a
+  conjunction over the constructors, `exists p : Point :: Point..x(p) == a` becomes `exists p$x, p$y : int :: p$x ==
+  a`, where no datatype term of a fresh variable is left. The rule judges the rest. A function body with such a
+  quantifier is inlined first (part 3), so the rule sees where it is used, not "either polarity".
 - **The rule is syntactic.** A witness that the program mentions does not help (`PluginDatatypeExistsMentioned`).
 - **Cost of the step-8 half.** It loses 2 programs of the corpus (`RemoveIrrelevantDatatypes.lean#4`,
   `CounterexampleAxiomGateTest.lean#7`). Both are closed axioms. Step 8 chose this over the alternative, to accept

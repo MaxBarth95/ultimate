@@ -7,4 +7,6 @@ program Core;
 rec function c () : int
   decreases 0
 { int.add(c(), 1) };
-procedure P() { assert [one]: 1 == 1; };
+// `P` applies `c`, so it is reached (pruning.md); otherwise only `c`'s termination lemma would be
+// checked, and fail, as in Strata.
+procedure P() { assert [one]: c() == c(); };

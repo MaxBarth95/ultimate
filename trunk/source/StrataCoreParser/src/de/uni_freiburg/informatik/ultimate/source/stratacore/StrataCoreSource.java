@@ -253,8 +253,16 @@ public class StrataCoreSource implements ISource {
 				return fail(new StrataExporterException("Ultimate's Boogie parser rejected the output of the Strata "
 						+ "to Boogie exporter, which is kept in " + bplFile), fileLocation);
 			}
+			// Only what the program reaches is checked; datatype quantifiers are expanded or inlined (pruning.md).
+			final Unit reached;
+			try {
+				reached = StrataReachability.pruneAndExpand(unit, map, mServices, mLogger);
+			} catch (final StrataExporterException e) {
+				deleteOutDir = false;
+				return fail(e, fileLocation);
+			}
 			// What Ultimate does not support is rejected here, not by the exporter (PLAN.md, "Who supports what").
-			final StrataSupportChecker.Result checked = StrataSupportChecker.check(unit, map);
+			final StrataSupportChecker.Result checked = StrataSupportChecker.check(reached, map);
 			if (!checked.rejections().isEmpty()) {
 				for (final StrataSupportChecker.Rejection rejection : checked.rejections()) {
 					mLogger.error(rejection.location() + ": " + rejection.message());
