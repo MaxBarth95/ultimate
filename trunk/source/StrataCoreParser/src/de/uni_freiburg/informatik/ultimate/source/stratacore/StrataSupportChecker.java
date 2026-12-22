@@ -173,6 +173,8 @@ public final class StrataSupportChecker {
 	private final Set<String> mRankFunctions = new HashSet<>();
 	private final Set<String> mConstants = new HashSet<>();
 	private final Map<String, FunctionDeclaration> mRecFunctions = new HashMap<>();
+	/** Datatype terms that the exporter's facts do not cover exactly (plans/strata-datatype-terms.md). */
+	private StrataDatatypeTerms mTerms;
 
 	private StrataSupportChecker(final StrataSourceMap map) {
 		mMap = map;
@@ -209,6 +211,10 @@ public final class StrataSupportChecker {
 		checkPolymorphism(unit);
 		checkOpaque(unit);
 		checkFunctionTypeQuantifiers(unit);
+		mTerms = StrataDatatypeTerms.analyze(unit, mMap);
+		for (final StrataDatatypeTerms.Finding f : mTerms.functionTypesWithDatatypeResult(unit, this::typeString)) {
+			reject(f.message(), f.node());
+		}
 
 		final List<Declaration> kept = new ArrayList<>();
 		for (final Declaration d : decls) {
@@ -225,6 +231,12 @@ public final class StrataSupportChecker {
 					checkRecApplications(body);
 					checkWitnesses(body, Pol.BOTH, Role.PROVED,
 							"in the body of a lambda, which is a value that claims can use either way");
+					final Expression term = mTerms.lambdaBodyTerm(ax);
+					if (term != null) {
+						reject("unsupported: lambda whose body has the datatype term `" + mTerms.text(term)
+								+ "`: the exporter writes no datatype facts for the terms of a lambda's body, so a "
+								+ "claim about its value could get a false counterexample (a false UNSAFE)", ax);
+					}
 					kept.add(ax);
 					continue;
 				}
@@ -679,7 +691,11 @@ public final class StrataSupportChecker {
 		if (e instanceof QuantifierExpression) {
 			final QuantifierExpression q = (QuantifierExpression) e;
 			final ASTType dt = datatypeType(q.getParameters());
-			if (dt != null) {
+			// A datatype term of the bound variables needs a witness as well (plans/strata-datatype-terms.md).
+			final Expression term = dt == null ? mTerms.dependentTerm(q) : null;
+			if (term != null) {
+				checkTermWitness(q, term, p, role, place);
+			} else if (dt != null) {
 				final boolean all = q.isUniversal();
 				final boolean exForce = p == Pol.BOTH || (all ? p == Pol.NEG : p == Pol.POS);
 				final boolean allForce = p == Pol.BOTH || (all ? p == Pol.POS : p == Pol.NEG);
@@ -730,6 +746,30 @@ public final class StrataSupportChecker {
 					checkWitnesses((Expression) child, Pol.BOTH, role, place);
 				}
 			}
+		}
+	}
+
+	/**
+	 * Rejects the quantifier {@code q} over types without datatypes, whose body has the datatype term {@code term} of
+	 * its variables, where it has existential force and is proved, or universal force and is assumed. The exporter's
+	 * facts about {@code term} only guard the body, as those of a datatype variable do.
+	 */
+	private void checkTermWitness(final QuantifierExpression q, final Expression term, final Pol p, final Role role,
+			final String place) {
+		final boolean all = q.isUniversal();
+		final boolean exForce = p == Pol.BOTH || (all ? p == Pol.NEG : p == Pol.POS);
+		final boolean allForce = p == Pol.BOTH || (all ? p == Pol.POS : p == Pol.NEG);
+		final String head = "unsupported: `" + (all ? "forall" : "exists") + "` over `"
+				+ typeString(q.getParameters()[0].getType()) + "` with the datatype term `" + mTerms.text(term)
+				+ "` of its variable " + (p == Pol.NEG ? "under a negation " : "") + place
+				+ " (the exporter's datatype facts about such a term only guard the quantifier's body, so ";
+		if (exForce && role != Role.ASSUMED) {
+			reject(head + "a witness for which the solver cannot derive them is missed, which could give a false "
+					+ "UNSAFE)", q);
+		}
+		if (allForce && role != Role.PROVED) {
+			reject(head + "the assumption can hold vacuously where they fail, and the code after it stays reachable, "
+					+ "which could give a false UNSAFE)", q);
 		}
 	}
 

@@ -254,15 +254,22 @@ public class StrataCoreSource implements ISource {
 						+ "to Boogie exporter, which is kept in " + bplFile), fileLocation);
 			}
 			// Only what the program reaches is checked; datatype quantifiers are expanded or inlined (pruning.md).
-			final Unit reached;
+			// Then datatype operations on constructor terms are evaluated where that makes a formula exact
+			// (plans/strata-datatype-terms.md).
+			final Unit exact;
 			try {
-				reached = StrataReachability.pruneAndExpand(unit, map, mServices, mLogger);
+				final Unit reached = StrataReachability.pruneAndExpand(unit, map, mServices, mLogger);
+				final StrataDatatypeTerms.Result simplified = StrataDatatypeTerms.simplify(reached, map);
+				if (simplified.exactFormulas() > 0) {
+					mLogger.info("Made " + simplified.exactFormulas() + " formulas with datatype terms exact");
+				}
+				exact = simplified.unit();
 			} catch (final StrataExporterException e) {
 				deleteOutDir = false;
 				return fail(e, fileLocation);
 			}
 			// What Ultimate does not support is rejected here, not by the exporter (PLAN.md, "Who supports what").
-			final StrataSupportChecker.Result checked = StrataSupportChecker.check(reached, map);
+			final StrataSupportChecker.Result checked = StrataSupportChecker.check(exact, map);
 			if (!checked.rejections().isEmpty()) {
 				for (final StrataSupportChecker.Rejection rejection : checked.rejections()) {
 					mLogger.error(rejection.location() + ": " + rejection.message());
