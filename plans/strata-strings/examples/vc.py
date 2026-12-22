@@ -12,12 +12,14 @@ usage: vc.py <dir with z3 and cvc5> [program names, default all]
 """
 import os, subprocess, sys
 
-solverdir = sys.argv[1]
-only = set(sys.argv[2:])
 # a query without answer in this time counts as inconclusive, never as a verdict
 QUERY_SECONDS = 60
-SOLVERS = {'z3': [os.path.join(solverdir, 'z3'), '-smt2', '-in'],
-           'cvc5': [os.path.join(solverdir, 'cvc5'), '--lang', 'smt2', '--strings-exp']}
+SOLVERS = {}
+
+
+def configure(solverdir):
+    SOLVERS['z3'] = [os.path.join(solverdir, 'z3'), '-smt2', '-in']
+    SOLVERS['cvc5'] = [os.path.join(solverdir, 'cvc5'), '--lang', 'smt2', '--strings-exp']
 
 CONCAT = ['(declare-fun s () String)', '(declare-fun t () String)', '(declare-fun i () Int)']
 CONCAT_STEPS = [('assume', '(and (<= 10 i) (< i 100))'), ('assume', '(= s (str.from_int i))'),
@@ -66,6 +68,11 @@ LOOP_SAFE = [  # each is (premises, claim) and must be valid
 LOOP_UNSAFE_PATH = ['(= n 3)', '(= (str.len (str.++ (str.from_code (- 1)) (str.from_code 97) (str.from_code 97) '
                     '(str.from_code 97))) 3)']
 
+VALUES = ['(declare-fun s () String)', '(declare-fun t () String)']
+VALUES_STEPS = [('assume', '(= s (str.++ (str.++ (str.from_code 34) (str.from_code 92)) '
+                           '(str.++ (str.from_code 233) (str.from_code 128512))))'),
+                ('assume', '(= (str.len t) 1)')]
+
 PROGRAMS = {
     'StringConcat-safe': (CONCAT, CONCAT_STEPS + [('assert', '(= (str.to_int t) (* 101 i))')]),
     'StringConcat-unsafe': (CONCAT, CONCAT_STEPS + [('assert', '(= (str.to_int t) (* 100 i))')]),
@@ -79,6 +86,8 @@ PROGRAMS = {
                                                ('assert', '(str.in_re s ((_ re.loop 1 3) digit))')]),
     'StringRegex-unsafe': (REGEX, REGEX_STEPS + [('assume', '(<= (str.len s) 4)'),
                                                  ('assert', '(str.in_re s ((_ re.loop 1 3) digit))')]),
+    'StringValues-safe': (VALUES, VALUES_STEPS + [('assert', '(= (str.len (str.++ s t)) 5)')]),
+    'StringValues-unsafe': (VALUES, VALUES_STEPS + [('assert', '(not (= (str.len (str.++ s t)) 5))')]),
     'StringAxiom-safe': (AXIOM, AXIOM_STEPS + [('assert', '(>= (weight (select a1 0)) 6)')]),
     'StringAxiom-unsafe': (AXIOM, AXIOM_STEPS + [('assert', '(>= (weight (select a1 0)) 7)')]),
 }
@@ -113,35 +122,42 @@ def verdict(answers_per_query):
     return 'inconclusive'
 
 
-bad = 0
-for name, (decls, steps) in PROGRAMS.items():
-    if only and name not in only:
-        continue
-    queries = []
-    premises = []
-    for kind, term in steps:
-        if kind == 'assert':
-            body = ''.join(d + '\n' for d in decls) + ''.join(f'(assert {p})\n' for p in premises)
-            queries.append(run(name, body + f'(assert (not {term}))\n'))
-        premises.append(term)
-    v = verdict(queries)
-    expected = 'Safe' if name.endswith('-safe') else 'Unsafe'
-    bad += v != expected
-    print(flush=True, *[f'{name:22} {v:10} expected {expected:7} ' + ' '.join(f'{q["z3"]}/{q["cvc5"]}' for q in queries)])
+def main():
+    configure(sys.argv[1])
+    only = set(sys.argv[2:])
+    bad = 0
+    for name, (decls, steps) in PROGRAMS.items():
+        if only and name not in only:
+            continue
+        queries = []
+        premises = []
+        for kind, term in steps:
+            if kind == 'assert':
+                body = ''.join(d + '\n' for d in decls) + ''.join(f'(assert {p})\n' for p in premises)
+                queries.append(run(name, body + f'(assert (not {term}))\n'))
+            premises.append(term)
+        v = verdict(queries)
+        expected = 'Safe' if name.endswith('-safe') else 'Unsafe'
+        bad += v != expected
+        print(flush=True, *[f'{name:22} {v:10} expected {expected:7} ' + ' '.join(f'{q["z3"]}/{q["cvc5"]}' for q in queries)])
 
-loop = []
-for premises, claim in (LOOP_SAFE if not only or 'StringLoop-safe' in only else []):
-    body = ''.join(d + '\n' for d in LOOP) + ''.join(f'(assert {p})\n' for p in premises)
-    loop.append(run('loop', body + f'(assert (not {claim}))\n'))
-v = verdict(loop) if loop else 'Safe'
-bad += v != 'Safe'
-if loop:
-    print(f'{"StringLoop-safe":22} {v:10} expected Safe    ' + ' '.join(f'{q["z3"]}/{q["cvc5"]}' for q in loop))
-if not only or 'StringLoop-unsafe' in only:
-    path = run('loop', ''.join(d + '\n' for d in LOOP) + ''.join(f'(assert {p})\n' for p in LOOP_UNSAFE_PATH))
-    v = verdict([path])
-    bad += v != 'Unsafe'
-    print(f'{"StringLoop-unsafe":22} {v:10} expected Unsafe  {path["z3"]}/{path["cvc5"]} (path with n = 3 reaches the '
-          'assertion with len(s) = 3)')
-print('all as expected' if not bad else f'{bad} NOT as expected')
-sys.exit(1 if bad else 0)
+    loop = []
+    for premises, claim in (LOOP_SAFE if not only or 'StringLoop-safe' in only else []):
+        body = ''.join(d + '\n' for d in LOOP) + ''.join(f'(assert {p})\n' for p in premises)
+        loop.append(run('loop', body + f'(assert (not {claim}))\n'))
+    v = verdict(loop) if loop else 'Safe'
+    bad += v != 'Safe'
+    if loop:
+        print(f'{"StringLoop-safe":22} {v:10} expected Safe    ' + ' '.join(f'{q["z3"]}/{q["cvc5"]}' for q in loop))
+    if not only or 'StringLoop-unsafe' in only:
+        path = run('loop', ''.join(d + '\n' for d in LOOP) + ''.join(f'(assert {p})\n' for p in LOOP_UNSAFE_PATH))
+        v = verdict([path])
+        bad += v != 'Unsafe'
+        print(f'{"StringLoop-unsafe":22} {v:10} expected Unsafe  {path["z3"]}/{path["cvc5"]} (path with n = 3 reaches the '
+              'assertion with len(s) = 3)')
+    print('all as expected' if not bad else f'{bad} NOT as expected')
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()

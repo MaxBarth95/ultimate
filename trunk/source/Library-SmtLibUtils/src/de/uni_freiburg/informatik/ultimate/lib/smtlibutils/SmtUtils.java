@@ -2335,11 +2335,12 @@ public final class SmtUtils {
 	/**
 	 * Returns true for {@link Sorts} for which we can obtain values. E.g. for arrays we cannot get values that our
 	 * analysis can process, since arrays are infinite in general. However, if the range Sort of an array is bitvector
-	 * sort we can get values for array cells (resp. the corresponding select term).
+	 * sort we can get values for array cells (resp. the corresponding select term). For strings we get values, but not
+	 * for regular expressions ({@code RegLan}), which cvc5 cannot give.
 	 */
 	public static boolean isSortForWhichWeCanGetValues(final Sort sort) {
 		return SmtSortUtils.isNumericSort(sort) || SmtSortUtils.isBoolSort(sort) || SmtSortUtils.isBitvecSort(sort)
-				|| SmtSortUtils.isFloatingpointSort(sort);
+				|| SmtSortUtils.isFloatingpointSort(sort) || SmtSortUtils.isStringSort(sort);
 	}
 
 	/**

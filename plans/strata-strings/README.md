@@ -28,5 +28,8 @@ deployment in the session's tmp dir, the cfg-smt exports, the corpus list); adap
 - `ex1.sh <tool dir> <settings name> <file.bpl> [java args]`: one example with the settings `base0/<name>.epf`
   (the svcomp Reach settings with the strategy replaced; `FIXED_SMTINTERPOL` also sets the solver to SMTInterpol);
   `T` is the time limit (default 300).
+- `replay.py <solver dir> <log dir> <examples dir>`: replays the values of the counterexample of each unsafe example
+  with z3 (uses `vc.py`'s encodings); the values must be able to violate the failing assertion, and the script also
+  says whether they force it.
 - `summ4.sh <settings name>`: the verdict of each example against its `//#` marker, the trace-check modules used, and
   the first exception.

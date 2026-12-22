@@ -128,7 +128,8 @@ on `dev`.
    - **Today:** silent: string variables are missing from counterexamples. Callers: `TraceCheck`,
      `IcfgProgramExecutionBuilder`, `IncrementalHoareTripleChecker`, `DebuggingHoareTripleChecker`.
    - **Change:** include `String`. `RegLan` stays out, but `TraceCheck` logs at info level which variables it leaves
-     out and why.
+     out and why. The callers `FixpointCheck` (LassoRanker) and the Hoare triple checkers now also get string values,
+     from the solver that already holds the strings.
    - **Test:** step 5.
 9. `quantifier/XnfUpd.tryToEliminate`.
    - **Today:** `AssertionError("expecting sat or unsat")` when `checkSat` of a junct without eliminatees is UNKNOWN,
@@ -146,7 +147,8 @@ on `dev`.
     - **Today:** `UnsupportedOperationException("unknown kind of Term")` for a `QuotedObject`. It is reached once item 8
       requests string values on the Boogie route, and by any string literal in a back-translated predicate.
     - **Change:** a `QuotedObject` becomes a `StringLiteral` of the program's builtin string type.
-      `TypeSortTranslator.getType` already maps the declared builtin sort.
+      `TypeSortTranslator.getType` already maps the declared builtin sort. Its text is the canonical SMT-LIB 2.6
+      literal with a quote written twice, so the printed value is the SMT-LIB literal (`s="""\u{5c}\u{e9}"`).
     - **Test:** Boogie counterexamples show string values.
 
 ### E. TraceAbstraction: refinement strategy SPIDER (user's decision)
@@ -244,8 +246,13 @@ On `strata-strings`:
      declared symbol of a string sort, to test the guard's walk over the trace.
    - Expected verdicts are checked with z3 and cvc5 directly (`plans/strata-strings/examples/vc.py`).
    - Each step from here: compile the plugin and `jar uf` into a scratch copy of a `dev` deployment.
-5. **String values** (5, 8, 11): send tests; Boogie counterexamples show string values; a script replays every
-   reported value in the trace formula with z3.
+5. **String values** (5, 8, 11):
+   - JUnit `StringValueTest` (SMTSolverBridgeTest): string values from live z3 and cvc5, through `Scriptor` and
+     `NonIncrementalScriptor`, are the canonical literals the constraints force (quote, backslash, `\u{0}`, `\u{e9}`,
+     `\u{1f600}`); a `RegLan` value is refused.
+   - Boogie counterexamples show string values; `StringValues` forces a quote, a backslash, `é` and U+1F600.
+   - `plans/strata-strings/examples/replay.py` replays the values of every counterexample with z3: the values and
+     the steps before the failing assertion must be able to violate it.
 6. **QE fallback** (9): JUnit.
 7. **Benchmark-dump logic** (10): JUnit.
 8. **Full build and regression**:
