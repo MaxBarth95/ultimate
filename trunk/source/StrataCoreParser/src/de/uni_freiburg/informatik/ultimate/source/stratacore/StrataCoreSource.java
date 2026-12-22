@@ -301,6 +301,15 @@ public class StrataCoreSource implements ISource {
 			mGenerated.addAll(overapprox.getMarkers());
 			mProcedures.putAll(map.getProcedures());
 			mGlobals.putAll(map.getGlobals());
+			if (prefs.getBoolean(StrataCorePreferenceInitializer.LABEL_CUT_LOOPS)) {
+				// After the relocation, so that the copied invariants carry Strata locations and messages.
+				try {
+					return StrataLoopCutter.cut(scoped.unit());
+				} catch (final StrataExporterException e) {
+					deleteOutDir = false;
+					return fail(e, fileLocation);
+				}
+			}
 			return scoped.unit();
 		} finally {
 			if (deleteOutDir) {

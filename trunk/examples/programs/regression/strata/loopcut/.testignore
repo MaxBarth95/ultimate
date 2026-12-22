@@ -1,0 +1,69 @@
+# The verdicts of these programs without the loop cut (the parent folder's settings execute the loops).
+# Their first line states the verdict with loopcut/AutomizerBpl-CutLoops.epf (docs/strata-frontend/LOOP-INVARIANTS.md).
+# cut_real_violation_first is UNSAFE in both, but without the cut there is no unknown result to check.
+TIMEOUT:
+- task: cut_gauss.core.st
+  settings: AutomizerBpl.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_gauss.core.st
+  settings: AutomizerBpl-FPandBP.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_gauss.core.st
+  settings: AutomizerBpl-Strata.epf
+  toolchain: AutomizerBpl.xml
+SAFE:
+- task: cut_weak_invariant.core.st
+  settings: AutomizerBpl.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_weak_invariant.core.st
+  settings: AutomizerBpl-FPandBP.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_weak_invariant.core.st
+  settings: AutomizerBpl-Strata.epf
+  toolchain: AutomizerBpl.xml
+UNSAFE:
+- task: cut_not_inductive.core.st
+  settings: AutomizerBpl.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_not_inductive.core.st
+  settings: AutomizerBpl-FPandBP.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_not_inductive.core.st
+  settings: AutomizerBpl-Strata.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_call_modifies.core.st
+  settings: AutomizerBpl.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_call_modifies.core.st
+  settings: AutomizerBpl-FPandBP.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_call_modifies.core.st
+  settings: AutomizerBpl-Strata.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_exit_modifies.core.st
+  settings: AutomizerBpl.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_exit_modifies.core.st
+  settings: AutomizerBpl-FPandBP.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_exit_modifies.core.st
+  settings: AutomizerBpl-Strata.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_nested_wrong.core.st
+  settings: AutomizerBpl.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_nested_wrong.core.st
+  settings: AutomizerBpl-FPandBP.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_nested_wrong.core.st
+  settings: AutomizerBpl-Strata.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_real_violation_first.core.st
+  settings: AutomizerBpl.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_real_violation_first.core.st
+  settings: AutomizerBpl-FPandBP.epf
+  toolchain: AutomizerBpl.xml
+- task: cut_real_violation_first.core.st
+  settings: AutomizerBpl-Strata.epf
+  toolchain: AutomizerBpl.xml

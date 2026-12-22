@@ -128,6 +128,14 @@ construction does not exclude them where Strata fails a claim that holds in ever
 non-inductive invariant, and the true claims that Strata fails without `--cel-mode gating` (study §6). This was not
 verified with a test.
 
+**Option: loops cut at their invariants.** With the Strata parser's preference "Cut loops at their invariants"
+(`loopcut/AutomizerBpl-CutLoops.epf`), a loop with a checked invariant is verified as Strata does: the invariant is
+checked on entry and after one iteration from an arbitrary state that satisfies it. A counterexample through the cut
+is reported as unknown (an `Overapprox` mark): SAFE needs inductive invariants, and UNSAFE needs a trace that passes
+no cut, i.e., a trace of the program. The option turns UNSAFE into unknown where the violation needs the loop to be
+executed (Strata says unknown or fail there too), and proves loops whose invariant Automizer does not find itself
+(`LOOP-INVARIANTS.md`).
+
 ---
 
 ## 3. Unsupported constructs

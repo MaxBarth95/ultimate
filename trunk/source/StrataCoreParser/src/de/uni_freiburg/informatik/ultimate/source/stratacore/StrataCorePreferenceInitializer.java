@@ -59,6 +59,13 @@ public class StrataCorePreferenceInitializer extends UltimatePreferenceInitializ
 			+ "datatype quantifier needs a witness that the datatype facts do not give. Either way no counterexample "
 			+ "is reported as a violation.";
 
+	public static final String LABEL_CUT_LOOPS = "Cut loops at their invariants";
+	private static final boolean DEF_CUT_LOOPS = false;
+	private static final String DESC_CUT_LOOPS = "Verify each loop that has an invariant as Strata does: check the "
+			+ "invariant on entry and after one iteration from an arbitrary state that satisfies it, instead of "
+			+ "executing the loop. A counterexample through such a cut is reported as unknown "
+			+ "(docs/strata-frontend/LOOP-INVARIANTS.md).";
+
 	public StrataCorePreferenceInitializer() {
 		super(Activator.PLUGIN_ID, Activator.PLUGIN_NAME);
 	}
@@ -73,6 +80,7 @@ public class StrataCorePreferenceInitializer extends UltimatePreferenceInitializ
 				new UltimatePreferenceItem<>(LABEL_OVERAPPROXIMATE, DEF_OVERAPPROXIMATE, DESC_OVERAPPROXIMATE,
 						PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_DATATYPE_AXIOMS, DEF_DATATYPE_AXIOMS, DESC_DATATYPE_AXIOMS,
-						PreferenceType.Combo, StrataOverapproximator.DatatypeAxioms.values()), };
+						PreferenceType.Combo, StrataOverapproximator.DatatypeAxioms.values()),
+				new UltimatePreferenceItem<>(LABEL_CUT_LOOPS, DEF_CUT_LOOPS, DESC_CUT_LOOPS, PreferenceType.Boolean), };
 	}
 }
