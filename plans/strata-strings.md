@@ -132,10 +132,14 @@ on `dev`.
      from the solver that already holds the strings.
    - **Test:** step 5.
 9. `quantifier/XnfUpd.tryToEliminate`.
-   - **Today:** `AssertionError("expecting sat or unsat")` when `checkSat` of a junct without eliminatees is UNKNOWN,
-     which is likely with strings.
-   - **Change:** keep the junct (equivalent, since it has no eliminatee) and log it.
-   - **Test:** JUnit with a wrapper script that answers UNKNOWN.
+   - **Today:** `AssertionError("expecting sat or unsat")` when `checkSat` of a junct without non-theory symbols (a
+     ground theory term) is UNKNOWN, which is likely with strings.
+   - **Change:** keep the junct in the result (equivalent: it has no variable) and log it at info level. The checks
+     of connected juncts already treat UNKNOWN as "not superfluous".
+   - **Test:** JUnit `XnfUpdUnknownTest` (Library-ModelCheckerUtilsTest) with a wrapper around z3 that answers
+     UNKNOWN for `str.in_re`: exists and forall, with and without other removable or unremovable juncts. The QE suites
+     (`QuantifierEliminationTest`, `QuantifierEliminationRegressionTest`, `ArrayQuantifierEliminationTest`,
+     `QuantifierEliminationDivMod`, `XnfTransformerTest`, `SimplificationTest`) give the same results as before.
 10. `solverbuilder/LoggingScriptForMainTrackBenchmarks.determineLogic`.
     - **Today:** silent: string logics are skipped, so a dump with strings gets e.g. `QF_LIA`.
     - **Change:** sorts `String`/`RegLan` → `ALL`.
@@ -253,7 +257,7 @@ On `strata-strings`:
    - Boogie counterexamples show string values; `StringValues` forces a quote, a backslash, `é` and U+1F600.
    - `plans/strata-strings/examples/replay.py` replays the values of every counterexample with z3: the values and
      the steps before the failing assertion must be able to violate it.
-6. **QE fallback** (9): JUnit.
+6. **QE fallback** (9): JUnit, and the QE suites old against new.
 7. **Benchmark-dump logic** (10): JUnit.
 8. **Full build and regression**:
    - `makeFresh.sh`, then `cmp` the product jars against `target`;
