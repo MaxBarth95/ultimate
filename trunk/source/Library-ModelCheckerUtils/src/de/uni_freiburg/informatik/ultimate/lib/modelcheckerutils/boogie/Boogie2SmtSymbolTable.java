@@ -404,6 +404,9 @@ public class Boogie2SmtSymbolTable
 			final DeclarableFunctionSymbol smtFunctionDefinition =
 					DeclarableFunctionSymbol.createFromScriptDefineFun(smtID, paramTVs, resultSort, smtBody);
 			smtFunctionDefinition.defineOrDeclare(mScript.getScript());
+			// Register the defined function like any other program function: a term that applies it (e.g., an
+			// axiom) must find its IProgramFunction.
+			mIcfgSymbolTable.addFun(new ProgramFunction(mScript.getScript().getFunctionSymbol(smtID)));
 		} else if (attributeDefinedIdentifier == null) {
 			// no builtin function, we have to declare it
 			smtID = Boogie2SMT.quoteId(id);

@@ -2,3 +2,12 @@ TIMEOUT:
 - task: nestedWhileSimple-Safe.bpl
   settings: PdrAutomizerBpl.epf
   toolchain: PdrAutomizerBpl.xml
+# Issue in SMTInterpol: its interpolant checker throws on the quantified transition formula of
+# `$result := (forall ...)` (also on the same formula written by hand, before the alternating-quantifier fix).
+AssertionError:
+- task: QuantifiedAssignment01.bpl
+  settings: AutomizerBpl-nestedInterpolants.epf
+  toolchain: AutomizerBpl.xml
+- task: QuantifiedAssignment01.bpl
+  settings: PdrAutomizerBpl.epf
+  toolchain: PdrAutomizerBpl.xml

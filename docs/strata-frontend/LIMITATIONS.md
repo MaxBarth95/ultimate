@@ -375,7 +375,8 @@ would avoid the timeouts of §5.2 but are sound only under strong conditions (`L
 
 - Assumptions with **alternating quantifiers** (`assume forall y :: g(y); assume exists y :: !g(y)`) throw
   `UnsupportedOperationException` in Ultimate. This affects `EqualitySimplification.lean#21` and `#29`, which give
-  ERROR (eval finding 3).
+  ERROR (eval finding 3). Fixed in Ultimate on branch `strata-solidity-crashes` (`solidity-crashes.md` §2), together
+  with constant maps in axioms (§1).
 - After a proof, the **Hoare annotation's simplification** can hang in z3 on a lambda definition. Ultimate kills z3,
   and the solver wrapper then fails on `pop` ("Not enough levels on assertion stack"): ERROR instead of SAFE, for 2
   programs of step 15 (`LAMBDAS.md` §8.2).
@@ -467,6 +468,7 @@ step 15), in the census's greedy order where it applies.
    or closed datatype axioms with a warning (eval, "Question 2"; 2 programs).
 8. **Trace gaps** of §5.1. In particular, datatype values in counterexamples.
 9. **Ultimate's alternating-quantifier exception** (eval finding 3), which belongs to Ultimate, not to the frontend.
+   Fixed on branch `strata-solidity-crashes` (`solidity-crashes.md`).
 10. **Accepting marked declarations that only dropped axioms use** (1 program; §3.1).
 11. **Operational:**
     - A missing exporter is an `ExceptionOrErrorResult`, which Ultimate counts as "no result" (`PLAN.md` step 2).
