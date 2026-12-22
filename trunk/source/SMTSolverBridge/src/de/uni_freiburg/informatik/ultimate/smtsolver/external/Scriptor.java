@@ -133,18 +133,34 @@ public class Scriptor extends NoopScript {
 		mExecutor.parseSuccess();
 	}
 
+	/**
+	 * Pushes in the solver first and counts the levels only once the solver confirmed them, as {@link #pop(int)} does.
+	 */
 	@Override
 	public void push(final int levels) throws SMTLIBException {
-		super.push(levels);
+		if (getTheory() == null) {
+			throw new SMTLIBException("No logic set!");
+		}
 		mExecutor.input("(push " + levels + ")");
 		mExecutor.parseSuccess();
+		super.push(levels);
 	}
 
+	/**
+	 * Pops in the solver first and removes the levels from this script only once the solver confirmed the pop. If the
+	 * solver fails (e.g., it was killed when the toolchain timed out), this script keeps its levels, as the scripts
+	 * that wrap it do, which count a pop only if it returns. Otherwise a wrapper that later pops its own levels again
+	 * (UndoableWrapperScript.restore) fails with "Not enough levels on assertion stack", and that error replaces the
+	 * ToolchainCanceledException of the timeout.
+	 */
 	@Override
 	public void pop(final int levels) throws SMTLIBException {
-		super.pop(levels);
+		if (levels > mStackLevel) {
+			throw new SMTLIBException("Not enough levels on assertion stack");
+		}
 		mExecutor.input("(pop " + levels + ")");
 		mExecutor.parseSuccess();
+		super.pop(levels);
 		mStatus = LBool.UNKNOWN;
 	}
 
