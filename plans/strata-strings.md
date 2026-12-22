@@ -300,6 +300,29 @@ Boogie probe `s1.bpl` (builtin `String`, `str.from_int`, `str.++`, `str.len`; li
 | FOX | Bitwuzla | `SMTLIBException: … bitwuzla … Received EOF on stdin` |
 | FIXED_PREFERENCES (external z3) | z3 | counterexample at line 12 (right; svcomp settings stop there) |
 
+## Results of step 8 (full build of `d3cb9ba2ac`, 2026-12-22)
+
+- `makeFresh.sh -o linux -p Automizer`: all 69 Ultimate product jars identical to their `target` jars; the new
+  classes `StringLiterals`, `StringSorts`, `StringTheoryUsage` and `SpiderRefinementStrategy` are in the product.
+- Regression under WOLF (svcomp Reach settings, 120 s, without `-ea`), baseline against this build: 70 Boogie
+  programs (toy, regression/bpl, quantifier, recursive) and 50 C programs (regression/c), all 120 with the same result
+  (88 correct, 25 incorrect, 5 too complex, 2 unknown).
+- Boogie string examples (18) with `-ea`:
+  - SPIDER: all 18 as expected (`StringRegex-safe` in about 400 s); `replay.py`: all 8 counterexamples replay.
+  - WOLF, CAMEL, FOX, FIXED_PREFERENCES with SMTInterpol: the named rejection.
+  - FIXED_PREFERENCES with external z3: 15 as expected, no wrong verdict; `StringCode-safe` unknown (z3 answers
+    unknown where cvc5 proves), the regex pair times out.
+- JUnit:
+  - Library-SMTLIBTest and SMTSolverBridgeTest: 74 tests pass.
+  - Library-ModelCheckerUtilsTest, 42 classes each in its own JVM, old jars against new: same results except the
+    three new string classes (pass only on new) and one test of `QuantifierEliminationDivModTodos` that failed on
+    new with "Insufficient ressources" while three JVMs ran; alone it passes twice on old and new.
+  - SMTInterpol suites: not rerun, `Library-SMTLIB` is unchanged since step 1 (results there).
+- Follow-up, not changed: on regular expressions the svcomp settings' simplification solver (z3 with `-t:4000`)
+  answers no query, so every simplification, quantifier elimination and predicate comparison waits 4–8 s
+  (`StringRegex-safe`: most of its 400 s). A faster unknown (e.g. cvc5 as the simplification solver for programs
+  with strings) would be a separate setting.
+
 ## Probe results (all 171 programs, scratch tool with items 6 and WOLF-without-MathSAT patched, 120 s)
 
 Compared check by check with `strata verify`:
