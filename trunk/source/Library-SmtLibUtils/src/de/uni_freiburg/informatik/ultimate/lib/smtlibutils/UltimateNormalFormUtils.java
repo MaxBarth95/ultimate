@@ -33,7 +33,9 @@ import java.util.function.Predicate;
 
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
 import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
+import de.uni_freiburg.informatik.ultimate.logic.QuotedObject;
 import de.uni_freiburg.informatik.ultimate.logic.Rational;
+import de.uni_freiburg.informatik.ultimate.logic.StringLiterals;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 
@@ -64,7 +66,15 @@ public final class UltimateNormalFormUtils {
 			assert false : "ConstantTerms have to use Rationals";
 			return false;
 		}
-		assert false : "We support only ConstantTerms whose Sort is a numeric sort or a bitvector sort";
+		if (SmtSortUtils.isStringSort(term.getSort())) {
+			if (term.getValue() instanceof QuotedObject
+					&& StringLiterals.canonical((QuotedObject) term.getValue()) == term.getValue()) {
+				return true;
+			}
+			assert false : "String literals have to be canonical QuotedObjects, see StringLiterals";
+			return false;
+		}
+		assert false : "We support only ConstantTerms whose Sort is a numeric sort, a bitvector sort or the string sort";
 		return false;
 	}
 

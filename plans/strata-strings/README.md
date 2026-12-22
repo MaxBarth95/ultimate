@@ -15,3 +15,7 @@ deployment in the session's tmp dir, the cfg-smt exports, the corpus list); adap
   `StringLiterals.decode` with z3 and cvc5 on a table of corner cases and on all literals of the exports: length, the
   code of every character, and that each literal equals its canonical form (`literals/DecodeLiterals.java` is the
   Java side).
+- `junit/run_mcu1.sh <old|new> <test class>`: runs one JUnit class outside Tycho, with the baseline jars (`old`) or
+  the plugins' `target/classes` (`new`), 600 s per class. `junit/RunMethods.java` runs single test methods. Tycho
+  resolves sibling plugins from `~/.m2`, so plugins that depend on changed ones are compiled together in one reactor
+  (`mvn -o -q compile -pl ../Library-SMTLIB,../Library-SmtLibUtils` in `BA_MavenParentUltimate`), never installed.
