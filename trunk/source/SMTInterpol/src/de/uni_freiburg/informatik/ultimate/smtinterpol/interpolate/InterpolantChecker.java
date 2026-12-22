@@ -29,6 +29,7 @@ import java.util.Set;
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
 import de.uni_freiburg.informatik.ultimate.logic.Annotation;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
+import de.uni_freiburg.informatik.ultimate.logic.FormulaUnLet;
 import de.uni_freiburg.informatik.ultimate.logic.FunctionSymbol;
 import de.uni_freiburg.informatik.ultimate.logic.Rational;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
@@ -137,6 +138,52 @@ public class InterpolantChecker {
 		return literal;
 	}
 
+	/**
+	 * Assert a term in the checking solver, with the applications of the auxiliary functions {@code @AUX} expanded.
+	 *
+	 * The clausifier of the interpolating solver introduces {@code @AUX} functions for subformulas (e.g., in the body
+	 * of a quantified formula) and adds the clauses that define them. The literals of a leaf of the proof can contain
+	 * them. The checking solver does not have these clauses, and its term compiler does not expand {@code @AUX}
+	 * functions; for it they are uninterpreted. An input clause of a partition containing such a literal then does not
+	 * follow from the partition, and the check of a correct partial interpolant fails. Expanding the applications by
+	 * the definitions of the functions gives the checking solver their meaning.
+	 *
+	 * @param term
+	 *            The term to assert.
+	 */
+	private void assertExpanded(final Term term) {
+		mCheckingSolver.assertTerm(expandAuxFunctions(term));
+	}
+
+	private static Term expandAuxFunctions(final Term term) {
+		return new TermTransformer() {
+			@Override
+			protected void convert(final Term t) {
+				if (t instanceof ApplicationTerm) {
+					final ApplicationTerm appTerm = (ApplicationTerm) t;
+					final FunctionSymbol fsym = appTerm.getFunction();
+					if (fsym.isIntern() && fsym.getName().startsWith("@AUX")) {
+						if (fsym.getDefinition() == null) {
+							throw new UnsupportedOperationException("Auxiliary function without definition: " + fsym);
+						}
+						final Term[] params = appTerm.getParameters();
+						final TermVariable[] vars = fsym.getDefinitionVars();
+						final HashMap<TermVariable, Term> substs = new HashMap<>();
+						for (int i = 0; i < params.length; i++) {
+							substs.put(vars[i], params[i]);
+						}
+						final FormulaUnLet unletter = new FormulaUnLet();
+						unletter.addSubstitutions(substs);
+						// the definition may contain applications of other @AUX functions
+						pushTerm(unletter.unlet(fsym.getDefinition()));
+						return;
+					}
+				}
+				super.convert(t);
+			}
+		}.transform(term);
+	}
+
 	public void checkInductivity(final Term[] literals, final Term[] ipls) {
 		final LogProxy logger = mInterpolator.getLogger();
 		final Theory theory = mInterpolator.mTheory;
@@ -219,7 +266,7 @@ public class InterpolantChecker {
 			mCheckingSolver.push(1);
 			for (final Entry<String, Integer> entry : mInterpolator.mPartitions.entrySet()) {
 				if (entry.getValue() == part) {
-					mCheckingSolver.assertTerm(theory.term(entry.getKey()));
+					assertExpanded(theory.term(entry.getKey()));
 				}
 			}
 			for (final Term lit : literals) {
@@ -231,7 +278,7 @@ public class InterpolantChecker {
 				if (occInfo.contains(part)) {
 					// Purify literal and replace purification variable by fresh term.
 					final Term purLit = purifyAndFix(lit, purVarToTerm, purVarToFreshTerm);
-					mCheckingSolver.assertTerm(theory.not(purLit));
+					assertExpanded(theory.not(purLit));
 				} else if (occInfo.isBLocal(part)) {
 					// nothing to do, literal cannot be mixed in sub-tree.
 				} else if (occInfo.isALocalInSomeChild(part)) {
@@ -261,16 +308,16 @@ public class InterpolantChecker {
 						final String op = isNegated ? Interpolator.EQ : "=";
 						final int side = occInfo.getLhsOccur().isALocal(part) ? 0 : 1;
 						final Term auxvar = auxMaps[part].get(occInfo.mMixedVar);
-						mCheckingSolver.assertTerm(theory.term(op, auxvar, cceq.getParameters()[side]));
+						assertExpanded(theory.term(op, auxvar, cceq.getParameters()[side]));
 					} else if (!occInfo.isMixed(part)) {
 						final Term auxvar = auxMaps[firstMixedChild].get(occInfo.mMixedVar);
 						if (secondMixedChild < 0) {
 							final int side = occInfo.getLhsOccur().isALocal(firstMixedChild) ? 1 : 0;
 							if (isNegated) {
-								mCheckingSolver.assertTerm(
+								assertExpanded(
 										theory.not(theory.term(Interpolator.EQ, auxvar, cceq.getParameters()[side])));
 							} else {
-								mCheckingSolver.assertTerm(theory.term("=", auxvar, cceq.getParameters()[side]));
+								assertExpanded(theory.term("=", auxvar, cceq.getParameters()[side]));
 							}
 						} else {
 							if (fixedEQs[secondMixedChild] == null) {
@@ -316,7 +363,7 @@ public class InterpolantChecker {
 						if (firstMixedChild < 0) {
 							final Term auxvar = auxMaps[part].get(occInfo.mMixedVar);
 							final Term aPart = at.toSMTLib(theory, atomTermInfo.isInt());
-							mCheckingSolver.assertTerm(theory.term(Interpolator.EQ, auxvar, aPart));
+							assertExpanded(theory.term(Interpolator.EQ, auxvar, aPart));
 						} else {
 							// replace EQ(xparent, s) with EQ(xchild, s - aparent).
 							final Term auxvar = auxMaps[firstMixedChild].get(occInfo.mMixedVar);
@@ -335,7 +382,7 @@ public class InterpolantChecker {
 						at.add(Rational.ONE, atomTermInfo.getAffineTerm());
 						at.negate();
 						final Term bPart = at.toSMTLib(theory, atomTermInfo.isInt());
-						mCheckingSolver.assertTerm(theory.not(theory.term(Interpolator.EQ, auxvar, bPart)));
+						assertExpanded(theory.not(theory.term(Interpolator.EQ, auxvar, bPart)));
 					}
 				} else {
 					// handle mixed LA inequalities and equalities.
@@ -367,7 +414,7 @@ public class InterpolantChecker {
 						if (isNegated) {
 							at.negate();
 						}
-						mCheckingSolver.assertTerm(at.toLeq0(theory));
+						assertExpanded(at.toLeq0(theory));
 					} else {
 						final boolean isInt = at.isInt();
 						final Sort sort = theory.getSort(isInt ? "Int" : "Real");
@@ -377,7 +424,7 @@ public class InterpolantChecker {
 						if (!occInfo.isMixed(part) && isNegated) {
 							eqTerm = theory.term("not", eqTerm);
 						}
-						mCheckingSolver.assertTerm(eqTerm);
+						assertExpanded(eqTerm);
 					}
 				}
 			}
@@ -386,14 +433,14 @@ public class InterpolantChecker {
 				Term interpolant = fixupAndLet(ipls[child], fixedEQs[child], auxMaps[child]);
 				// Replace purification variable in interpolant by fresh term.
 				interpolant = fixVars(interpolant, purVarToFreshTerm);
-				mCheckingSolver.assertTerm(interpolant);
+				assertExpanded(interpolant);
 			}
 
 			if (part < ipls.length) {
 				Term interpolant = fixupAndLet(ipls[part], fixedEQs[part], auxMaps[part]);
 				// Replace purification variable in interpolant by fresh term.
 				interpolant = fixVars(interpolant, purVarToFreshTerm);
-				mCheckingSolver.assertTerm(theory.not(interpolant));
+				assertExpanded(theory.not(interpolant));
 			}
 			// Assert auxeq in all partitions were outermost symbol is contained and/or
 			// interpolant contains auxvar.
@@ -402,7 +449,7 @@ public class InterpolantChecker {
 				final Occurrence occ = mInterpolator.mFunctionSymbolOccurrenceInfos.get(t.getFunction());
 				if (occ.contains(part) || activeVars.contains(e.getKey()) || true) {
 					final Term tNew = fixVars(t, purVarToFreshTerm);
-					mCheckingSolver.assertTerm(theory.term("=", tNew, purVarToFreshTerm.get(e.getKey())));
+					assertExpanded(theory.term("=", tNew, purVarToFreshTerm.get(e.getKey())));
 				}
 			}
 			if (mCheckingSolver.checkSat() == LBool.SAT) {
