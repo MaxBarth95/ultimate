@@ -94,8 +94,9 @@ import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.Pro
  * </ul>
  * It rejects:
  * <ul>
- * <li>a Strata axiom or {@code distinct} ({@code {:strata_axiom}}, {@code {:strata_distinct}}) after the first
- * procedure or lemma: Strata applies it only to later declarations, Boogie to all of them;</li>
+ * <li>a call from a procedure to one with a body declared after a Strata axiom or {@code distinct} that follows the
+ * caller: {@link StrataAxiomScope} gives such an axiom Strata's scope, which a call into the later body would break;
+ * </li>
  * <li>{@code rec} functions marked unverified, without parameters or without a body, applications of {@code rec}
  * functions to arguments that are not ground, and ground applications whose value the exporter did not compute
  * ({@code {:strata_rec_no_value}});</li>
@@ -210,7 +211,6 @@ public final class StrataSupportChecker {
 		checkFunctionTypeQuantifiers(unit);
 
 		final List<Declaration> kept = new ArrayList<>();
-		Procedure firstProcedure = null;
 		for (final Declaration d : decls) {
 			if (d instanceof Axiom) {
 				final Axiom ax = (Axiom) d;
@@ -231,13 +231,10 @@ public final class StrataSupportChecker {
 				if (hasAttribute(attrs, ATTR_REC_NO_VALUE)) {
 					reject("unsupported: " + attributeString(attrs, ATTR_REC_NO_VALUE), ax);
 				} else if (!hasAttribute(attrs, ATTR_REC_VALUE)) {
-					checkAxiom(ax, attrs, firstProcedure);
+					checkAxiom(ax, attrs);
 				}
 			} else if (d instanceof Procedure) {
 				Procedure proc = (Procedure) d;
-				if (firstProcedure == null) {
-					firstProcedure = proc;
-				}
 				if (proc.getBody() != null && hasAttribute(proc.getAttributes(), ATTR_TERMINATION)) {
 					proc = dropRankHypotheses(proc);
 				}
@@ -254,6 +251,8 @@ public final class StrataSupportChecker {
 			}
 			kept.add(d);
 		}
+		// An axiom after a procedure or lemma gets Strata's scope (StrataAxiomScope), except across a call.
+		StrataAxiomScope.rejectCallsAcross(kept, this::reject, this::describe);
 		final Unit result = new Unit(unit.getLocation(), kept.toArray(new Declaration[kept.size()]));
 		ModelUtils.copyAnnotations(unit, result);
 		return new Result(result, new ArrayList<>(mRejections));
@@ -538,15 +537,9 @@ public final class StrataSupportChecker {
 
 	// ---------------------------------------------------------------- axioms
 
-	private void checkAxiom(final Axiom ax, final Attribute[] attrs, final Procedure firstProcedure) {
+	private void checkAxiom(final Axiom ax, final Attribute[] attrs) {
 		final boolean isAxiom = hasAttribute(attrs, ATTR_AXIOM);
 		final boolean isDistinct = hasAttribute(attrs, ATTR_DISTINCT);
-		if ((isAxiom || isDistinct) && firstProcedure != null) {
-			final String what = isDistinct ? "`distinct`" : "axiom";
-			reject("unsupported: " + what + " after the first procedure or lemma (" + describe(firstProcedure)
-					+ "): Strata applies it only to later declarations, Boogie to all of them; declare it before "
-					+ "every procedure and lemma", ax);
-		}
 		checkRecApplications(ax.getFormula());
 		if (isDistinct) {
 			checkWitnesses(ax.getFormula(), Pol.BOTH, Role.BOTH, "in a `distinct`");

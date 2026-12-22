@@ -113,7 +113,7 @@ Nothing here is a machine-checked proof. Each claim is tested, argued in writing
 | Body contradicts its own `free ensures` | the path ends inside the body, so code after the call is unreachable | uses the contract | SAFE where Strata says unknown | eval (a) `FreeRequireEnsure.lean#1`, `CounterexampleWorkBudgetTest.lean#29` |
 | Assertions | assumed after they are checked (Boogie's `assert`). `AutomizerBpl.epf` stops at the first violation; `AutomizerBpl-Strata.epf` (`Stop after first violation was found = false`) reports every violation | each obligation separately, without assuming the earlier ones | with `AutomizerBpl.epf` only the first violation is reported. With `AutomizerBpl-Strata.epf`, a check that fails only after an earlier violated check holds in Automizer and fails in Strata (9 checks in 3 of 61 UNSAFE programs) | study §5.5; eval "All violations" |
 | Lemmas | proved as `procedure lemma$L`, never assumed | proved, not assumed later | same verdict | `s_lemma`, `s_lemma_valid` (study S6) |
-| Axiom scope | global in Boogie | only declarations after the axiom | handled by rejection (§3) | `PluginAxiomAfterProc` (study S1) |
+| Axiom scope | global in Boogie; since task C an axiom after a procedure or lemma is guarded and assumed only in later procedures (`AXIOM-SCOPE.md`) | only declarations after the axiom | same verdict; a call from an earlier procedure to a later body across such an axiom is rejected (§3) | `late_axiom_*`, `late_distinct_*` (study S1) |
 | Maps | extensional | extensional only with `--use-array-theory` | SAFE where Strata says unknown | `s37a_map_ext`; eval (a) `Map.lean#2` |
 | CFG bodies | accepted | the default `--vcgen wp` refuses them; `symexec` accepts them | none | eval "Method" |
 
@@ -145,7 +145,7 @@ regression files `unsupported_*` check the plugin's rejection.
 | polymorphic procedure (also a call of one, or a local of polymorphic type) | Ultimate throws on type parameters (C1) | `PluginPolyProc` (study s07) | 71 (47) |
 | `rec` function applied to non-ground arguments | the uninterpreted function could take values the real one never takes, which risks a false UNSAFE (§4.5) | `PluginRecSymbolic`, `PluginRecSymbolicFunction` | 88 (57) |
 | regular expressions | no syntax (C4) | `PluginStrings` | 51 (1) |
-| axiom or `distinct` after the first procedure or lemma, including lemmas that Strata generates | Strata scopes axioms to later declarations, Boogie makes them global, which risks a false SAFE (S1) | `PluginAxiomAfterProc`, `PluginDistinctAfterProc`, `PluginAxiomAfterLemma`, `PluginAxiomAfterCheck` | 48 (25) |
+| call from a procedure to a later procedure with a body across an axiom or `distinct` that follows the caller (until task C: every axiom or `distinct` after the first procedure or lemma, 48 (25); now scoped, `AXIOM-SCOPE.md`) | Ultimate runs the callee's body, whose `assume` of the axiom would hold in the caller's executions; Strata uses the callee's contract (S1) | `unsupported_axiom_call_across` | 0 (0); of the 48 programs the scope rule rejected before, 24 now get a verdict and 1 an Ultimate error (`AXIOM-SCOPE.md`) |
 | polymorphic function | Ultimate throws on type parameters (C1) | `StrataSupportChecker` `checkPolymorphism` | 37 (0) |
 | quantifier over a type that contains a function type (directly, in a map or type argument, or through a datatype field), except in a lambda's own definition | a solver's model may contain only some of the functions, which risks a false UNSAFE; Strata reports such models as unknown (`LAMBDAS.md` §5.3) | `unsupported_lambda_quant` | 36 (18) |
 | polymorphic lemma | as for polymorphic procedures | `PluginPolyLemma` | 35 (15) |
@@ -217,7 +217,7 @@ and in step 15 neither (`census.md`, step 15).
 | The callee's `free requires F` becomes `assume F` before each call | Strata assumes free preconditions before it checks the others; Ultimate does not (U1) | `FreeRequires`, `s34a_free_requires_order` |
 | `opaque P` becomes a contract-only `P` plus `P$body` | Ultimate would enter the opaque body (S3) | `Opaque`, `s06a_opaque_callee` |
 | `lemma L` becomes `procedure lemma$L` that asserts L | a lemma turned into an axiom would become an assumption (S6) | `s_lemma` |
-| Axioms are accepted only before every procedure and lemma | axiom scope (S1). This also rejects an axiom that follows only bodyless procedures, which would be safe (`PLAN.md` step 3, open issue) | `s30a_axiom_first`, `PluginAxiomAfter*` |
+| An axiom after a procedure or lemma with a body becomes `axiom g ==> F`, and later procedures start with `assume g` (task C) | axiom scope (S1): Strata applies it only to later declarations; an axiom after only bodyless procedures stays as it is | `AXIOM-SCOPE.md`; `s30a_axiom_first`, `late_axiom_*` |
 | Strata's passes run: `eraseAscriptions`, `termCheck`, `precondElim`, `monomorphizeFunctions` | Checks without Boogie syntax would vanish (S4): `precondElim` writes the checks of safe operators and function `requires`, keeping their short-circuit guards (U3), and `termCheck` writes the termination checks. Monomorphization avoids type parameters (C1) | `Functions`, `s08g_*`, `s_inline_function`, `s07_poly_function` |
 | `int.divT`/`int.modT` become `$divT`/`$modT` functions with Strata's SMT definition | `/` and `%` are Euclidean (E5) | `Arith`, `s08b_*` |
 | Bit-vectors use `{:builtin}`, never `{:bvbuiltin}`; `sMod` becomes `bvsrem`; `extract` becomes `[hi+1:lo]` | Ultimate ignores `{:bvbuiltin}` (U2); Strata means `bvsrem` (E4); Boogie's upper bound is exclusive (s44) | `Bitvectors`, `s04c_*`, `s44_*` |
@@ -464,8 +464,8 @@ step 15), in the census's greedy order where it applies.
    model-finding problem. The defining axiom "should not come back" (eval, "Question 1").
 6. **SMT-LIB datatypes in `Boogie2SMT`**, which its SMT library supports (exporter README). This could replace the
    ground facts and the witness rule (106; 8).
-7. **Relaxing the axiom scope rule** (48; 25): accept axioms that follow only bodyless procedures (`PLAN.md` step 3),
-   or closed datatype axioms with a warning (eval, "Question 2"; 2 programs).
+7. **Relaxing the axiom scope rule** (48; 25): done in task C by scoping the axiom (`AXIOM-SCOPE.md`); only a call
+   across such an axiom is still rejected.
 8. **Trace gaps** of §5.1. In particular, datatype values in counterexamples.
 9. **Ultimate's alternating-quantifier exception** (eval finding 3), which belongs to Ultimate, not to the frontend.
    Fixed on branch `strata-solidity-crashes` (`solidity-crashes.md`).

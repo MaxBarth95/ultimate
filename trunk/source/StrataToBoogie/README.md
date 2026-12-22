@@ -160,8 +160,9 @@ mode checks every procedure with a body, with its `requires` assumed.
 
   **Axiom scope.** Strata applies an axiom or `distinct` only to the procedures and lemmas declared after it, Ultimate
   to the whole program. Since step 10 the exporter writes every axiom and `distinct` in Strata's order, marked
-  `{:strata_axiom}` or `{:strata_distinct}`, and the plugin rejects one after the first procedure or lemma (up to
-  step 9 the exporter did, with exit 4, at the axiom).
+  `{:strata_axiom}` or `{:strata_distinct}`. The plugin rejected one after the first procedure or lemma (up to
+  step 9 the exporter did, with exit 4, at the axiom); since task C it gives it Strata's scope instead
+  (`docs/strata-frontend/AXIOM-SCOPE.md`).
 - **Expressions.** `int`, `bool`, `real` and bit-vector literals and variables, constants, and applications of
   declared functions. `==`, `!=`, `!`, `&&`, `||`, `==>` and `<==>` are kept. `if c then a else b` is kept. The
   operators of each type are described in [Step 4](#step-4-functions-arithmetic-maps-quantifiers). Anything else is
@@ -235,7 +236,8 @@ rest of the program:
   and the program is exported with its type parameters (step 11). It is skipped too when it fails.
 - A `cfg` block's `@[loopInvariant]` is turned into an `assert` before `precondElim`, which refuses them.
 
-Strata's lemmas count for the axiom scope rule: an axiom after a function with a generated lemma is rejected.
+Strata's lemmas count for the axiom scope rule: an axiom after a function with a generated lemma is not applied to
+that lemma (`docs/strata-frontend/AXIOM-SCOPE.md`).
 
 **Functions.**
 - A function with a body becomes a Boogie function with that body; `requires` is checked at the call sites (above),
