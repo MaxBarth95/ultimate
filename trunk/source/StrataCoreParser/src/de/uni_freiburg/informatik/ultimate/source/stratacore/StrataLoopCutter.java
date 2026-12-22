@@ -56,7 +56,6 @@ import de.uni_freiburg.informatik.ultimate.boogie.ast.Label;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.LeftHandSide;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.LoopInvariantSpecification;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.ModifiesSpecification;
-import de.uni_freiburg.informatik.ultimate.boogie.ast.NamedAttribute;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Procedure;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.ReturnStatement;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Specification;
@@ -119,9 +118,6 @@ public final class StrataLoopCutter {
 
 	/** The reason of the overapproximation, shown when a counterexample passes the havoc of a cut. */
 	public static final String OVERAPPROXIMATION = "the loop cut at its invariants";
-
-	/** As the Boogie parser writes them: an empty array, not null (the backtranslation relies on it). */
-	private static final NamedAttribute[] NO_ATTRIBUTES = new NamedAttribute[0];
 
 	private static final String ON_ENTRY = " on entry to the loop";
 	private static final String AFTER_ITERATION = " after an iteration of the loop that starts in an arbitrary "
@@ -290,14 +286,14 @@ public final class StrataLoopCutter {
 		final LoopInvariantSpecification[] invariants = loop.getInvariants();
 		// The first visit of the loop head, as Ultimate executes it: checked invariants asserted, free ones assumed.
 		for (final LoopInvariantSpecification inv : invariants) {
-			result.add(inv.isFree() ? new AssumeStatement(inv.getLocation(), NO_ATTRIBUTES, copy(inv.getFormula()))
+			result.add(inv.isFree() ? new AssumeStatement(inv.getLocation(), copy(inv.getFormula()))
 					: check(inv, ON_ENTRY));
 		}
 		final List<Statement> entered = new ArrayList<>();
 		final Statement havoc;
 		if (modified.isEmpty()) {
 			// Nothing to havoc; the marker keeps a counterexample through the cut unknown all the same.
-			havoc = new AssumeStatement(loc, NO_ATTRIBUTES, new BooleanLiteral(loc, BoogieType.TYPE_BOOL, true));
+			havoc = new AssumeStatement(loc, new BooleanLiteral(loc, BoogieType.TYPE_BOOL, true));
 		} else {
 			havoc = new HavocStatement(loc,
 					modified.stream().map(v -> new VariableLHS(loc, v)).toArray(VariableLHS[]::new));
@@ -305,7 +301,7 @@ public final class StrataLoopCutter {
 		new Overapprox(OVERAPPROXIMATION, loc).annotate(havoc);
 		entered.add(havoc);
 		for (final LoopInvariantSpecification inv : invariants) {
-			entered.add(new AssumeStatement(inv.getLocation(), NO_ATTRIBUTES, copy(inv.getFormula())));
+			entered.add(new AssumeStatement(inv.getLocation(), copy(inv.getFormula())));
 		}
 
 		final List<Statement> newBody = new ArrayList<>(Arrays.asList(body));
@@ -314,7 +310,7 @@ public final class StrataLoopCutter {
 				newBody.add(check(inv, AFTER_ITERATION));
 			}
 		}
-		newBody.add(new AssumeStatement(loc, NO_ATTRIBUTES, new BooleanLiteral(loc, BoogieType.TYPE_BOOL, false)));
+		newBody.add(new AssumeStatement(loc, new BooleanLiteral(loc, BoogieType.TYPE_BOOL, false)));
 		final WhileStatement newLoop = new WhileStatement(loc, loop.getCondition(), new LoopInvariantSpecification[0],
 				newBody.toArray(new Statement[newBody.size()]));
 		ModelUtils.copyAnnotations(loop, newLoop);
@@ -330,7 +326,7 @@ public final class StrataLoopCutter {
 	 * the messages of the invariant's check, extended by {@code where}.
 	 */
 	private static AssertStatement check(final LoopInvariantSpecification inv, final String where) {
-		final AssertStatement result = new AssertStatement(inv.getLocation(), NO_ATTRIBUTES, copy(inv.getFormula()));
+		final AssertStatement result = new AssertStatement(inv.getLocation(), copy(inv.getFormula()));
 		final Check old = Check.getAnnotation(inv);
 		final Set<Spec> specs = old == null ? EnumSet.of(Spec.INVARIANT) : EnumSet.copyOf(old.getSpec());
 		final String positive = old == null ? "loop invariant always holds" : old.getPositiveMessage();

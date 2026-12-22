@@ -354,7 +354,10 @@ public class StrataBacktranslator
 		@Override
 		protected Statement processStatement(final Statement statement) {
 			final Statement rtr = super.processStatement(statement);
-			if (rtr instanceof final AssertStatement assertStmt && assertStmt.getAttributes().length > 0) {
+			// An assertion that Ultimate generates (e.g., for a loop cut or an ensures clause) may have no attributes
+			// at all (null); the Boogie AST allows that.
+			if (rtr instanceof final AssertStatement assertStmt && assertStmt.getAttributes() != null
+					&& assertStmt.getAttributes().length > 0) {
 				// The label is the name of the obligation, which the result message names already.
 				final NamedAttribute[] attributes = Arrays.stream(assertStmt.getAttributes())
 						.filter(a -> !LABEL_ATTRIBUTE.equals(a.getName())).toArray(NamedAttribute[]::new);
