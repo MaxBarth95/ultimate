@@ -253,8 +253,21 @@ public class StrataCoreSource implements ISource {
 				return fail(new StrataExporterException("Ultimate's Boogie parser rejected the output of the Strata "
 						+ "to Boogie exporter, which is kept in " + bplFile), fileLocation);
 			}
+			// Datatype operations on constructor terms evaluated where that makes a formula exact
+			// (plans/strata-datatype-terms.md).
+			final Unit exact;
+			try {
+				final StrataDatatypeTerms.Result simplified = StrataDatatypeTerms.simplify(unit, map);
+				if (simplified.exactFormulas() > 0) {
+					mLogger.info("Made " + simplified.exactFormulas() + " formulas with datatype terms exact");
+				}
+				exact = simplified.unit();
+			} catch (final StrataExporterException e) {
+				deleteOutDir = false;
+				return fail(e, fileLocation);
+			}
 			// What Ultimate does not support is rejected here, not by the exporter (PLAN.md, "Who supports what").
-			final StrataSupportChecker.Result checked = StrataSupportChecker.check(unit, map);
+			final StrataSupportChecker.Result checked = StrataSupportChecker.check(exact, map);
 			if (!checked.rejections().isEmpty()) {
 				for (final StrataSupportChecker.Rejection rejection : checked.rejections()) {
 					mLogger.error(rejection.location() + ": " + rejection.message());
