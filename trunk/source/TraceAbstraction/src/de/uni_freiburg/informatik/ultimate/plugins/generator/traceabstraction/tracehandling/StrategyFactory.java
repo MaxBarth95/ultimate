@@ -88,6 +88,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tr
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.RubberTaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.SifaTaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.SmtInterpolRefinementStrategy;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.SpiderRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.TaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.ToothlessSifaTaipanRefinementStrategy;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.strategy.ToothlessTaipanRefinementStrategy;
@@ -109,6 +110,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 	private final PredicateFactory mPredicateFactory;
 	private final PredicateFactoryForInterpolantAutomata mPredicateFactoryInterpolAut;
 	private final PathProgramCache<L> mPathProgramCache;
+	private final StringTheoryUsage mStringTheoryUsage;
 	private final CfgSmtToolkit mCfgSmtToolkit;
 	private final Class<L> mTransitionClazz;
 
@@ -133,6 +135,7 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 		mPredicateFactoryInterpolAut = predicateFactoryInterpolAut;
 		mPathProgramCache = programCache;
 		mTransitionClazz = transitionClazz;
+		mStringTheoryUsage = new StringTheoryUsage(cfgSmtTollkit);
 	}
 
 	public PathProgramCache<L> getPathProgramCache() {
@@ -201,6 +204,8 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 			final IPredicateUnifier predicateUnifier, final IPredicate precondition, final IPredicate postcondition,
 			final RefinementStrategy strategyType) {
 
+		mStringTheoryUsage.checkRefinementStrategy(strategyType, mPrefs.getUseSeparateSolverForTracechecks(),
+				mPrefs.getSolverMode(), counterexample.getWord());
 		mPathProgramCache.addRun(counterexample.getWord());
 
 		final StrategyModuleFactory strategyModuleFactory = new StrategyModuleFactory(taskIdentifier, services,
@@ -230,6 +235,8 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 			return new WolfRefinementStrategy<>(strategyModuleFactory, exceptionBlacklist);
 		case FOX:
 			return new FoxRefinementStrategy<>(strategyModuleFactory, exceptionBlacklist);
+		case SPIDER:
+			return new SpiderRefinementStrategy<>(strategyModuleFactory, exceptionBlacklist);
 		case BEAR:
 			return new BearRefinementStrategy<>(strategyModuleFactory, exceptionBlacklist);
 		case WARTHOG_NO_AM:

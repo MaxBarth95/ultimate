@@ -169,13 +169,18 @@ on `dev`.
         subterms and quantified variables of the trace's transformulas, the axioms and the definitions. It also checks
         the sorts of all symbols in the ICFG script's `HistoryRecordingScript.getSymbolTable()`, since a trace check
         declares all of them.
-      - Hook in `StrategyFactory.createStrategy`: if a strategy other than SPIDER meets strings, it throws
-        `UnsupportedOperationException("… uses the SMT theory of strings; only refinement strategy SPIDER supports
-        it")`.
+      - Hook at the start of `StrategyFactory.constructStrategy`: if a strategy other than SPIDER meets strings, it
+        throws `UnsupportedOperationException("Refinement strategy X does not support the SMT theory of strings,
+        which this trace check needs: <first use>. Use refinement strategy SPIDER.")`. The first use names a declared
+        symbol and its sort, or a term of the axioms or of the trace.
       - Exception: FIXED_PREFERENCES with an external solver uses the solver command from the settings. With z3 it
-        works on `dev` today (baseline below), so it is not blocked. With SMTInterpol it is blocked like the others.
-        An external solver without strings (e.g. a MathSAT command) fails loudly with its own error, naming the
-        sort.
+        works on `dev` today (baseline below), so it is not blocked. It is blocked like the others in the solver
+        modes `Internal_SMTInterpol`, `External_SMTInterpolInterpolationMode` and
+        `External_MathsatInterpolationMode`, when trace checks use a separate solver. Without a separate solver the
+        trace check uses the ICFG's solver, which has already accepted the strings. Any other external solver without
+        strings (e.g. a MathSAT command) fails loudly with its own error, naming the sort.
+      - Caches: declarations are walked once per strategy factory (until a use is found); a formula without strings
+        is not walked again.
     - **Test:** the same Boogie programs under WOLF, CAMEL, FOX and FIXED_PREFERENCES with SMTInterpol give that
       message. FIXED_PREFERENCES with external z3 gives the baseline verdicts. A program without strings under WOLF is
       unchanged.
@@ -235,8 +240,9 @@ On `strata-strings`:
      `str.len`, `str.at`, `str.substr`, `str.contains`, `str.prefixof`, `str.indexof`, `str.replace_all`,
      `str.is_digit`, `str.<`, `str.to_int`/`str.from_int`, `str.to_code`/`str.from_code`, and `str.in_re` with
      `re.*`, `re.range`, `re.union`, `re.opt`, `re.comp`, `(_ re.loop i j)` (literals via `str.from_code`). There is
-     a loop and a quantified axiom.
-   - Expected verdicts are checked with z3 and cvc5 directly.
+     a loop and a quantified axiom. `StringInTermsOnly` uses strings only inside terms, without a variable or
+     declared symbol of a string sort, to test the guard's walk over the trace.
+   - Expected verdicts are checked with z3 and cvc5 directly (`plans/strata-strings/examples/vc.py`).
    - Each step from here: compile the plugin and `jar uf` into a scratch copy of a `dev` deployment.
 5. **String values** (5, 8, 11): send tests; Boogie counterexamples show string values; a script replays every
    reported value in the trace formula with z3.
