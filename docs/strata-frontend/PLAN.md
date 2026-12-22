@@ -2,7 +2,7 @@
 
 Status: **steps 0-15 done; step 15 supports function-typed values and lambdas in the plugin, see `LAMBDAS.md`.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
-Other languages through Strata (Python via Strata-Python, and Laurel) into Ultimate, measured on 20 December 2026: `python.md`. Solidity (Strata-Solidity) and Java (jverify), 21 December 2026: `other-languages.md`.
+Other languages through Strata (Python via Strata-Python, and Laurel) into Ultimate, measured on 20 December 2026: `python.md`. Solidity (Strata-Solidity) and Java (jverify), 21 December 2026: `other-languages.md`. The six branches that followed from it, combined and measured on 22 December 2026: `combined.md`.
 
 ## Context
 

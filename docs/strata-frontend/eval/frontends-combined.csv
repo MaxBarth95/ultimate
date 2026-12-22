@@ -1,0 +1,143 @@
+id,ultimate,seconds,rerun,detail
+java/AbsProperty,SAFE,8,,
+java/DataConsistency,SYNTAX/TYPE ERROR,6,,"unexpected token 'const'; expected Core.BinaryArithBasicBv, Core.BinaryArithBasicInt, Core.BinaryArithBasicReal, Core.BinaryArithDivModBv, Core.BinaryArithDivModInt, Core.BinaryArithDivModReal, Core.B"
+java/GaussianSum,TIMEOUT,66,yes,
+java/LoopSafe,TIMEOUT,65,yes,
+java/LoopUnsafe,UNSAFE,8,,postcondition postcondition_0 can be violated
+java/MaxSafe,SAFE,8,,
+java/MaxUnsafe,UNSAFE,7,,postcondition postcondition_0 can be violated
+java/ObjectRules,SAFE,14,,
+java/OverflowSafe,SAFE,11,,
+java/OverflowUnsafe,UNSAFE,7,,postcondition postcondition_1 can be violated
+java/SimpleNullCheck,SAFE,7,,
+java/TypePurity,SYNTAX/TYPE ERROR,6,,"unexpected token 'const'; expected Core.BinaryArithBasicBv, Core.BinaryArithBasicInt, Core.BinaryArithBasicReal, Core.BinaryArithDivModBv, Core.BinaryArithDivModInt, Core.BinaryArithDivModReal, Core.B"
+java/ValidRangesJackson,SAFE,9,,
+java/ValidRangesJacksonFineGrained,SAFE,8,,
+laurel/call_unsafe,UNSAFE,8,,assertion assert(231) can be violated
+laurel/frame_unused_writer,SAFE,9,,
+laurel/frame_used_writer,SAFE,10,,
+laurel/loop_invariant_safe,SAFE,10,,
+laurel/loop_safe,SAFE,11,,
+laurel/loop_unsafe,UNSAFE,9,,assertion assert(153) can be violated
+laurel/non_ascii_unused_local,SAFE,7,,
+laurel/test_arithmetic,SAFE,8,,
+laurel/test_bitvector_types,TIMEOUT,70,yes,
+laurel/test_comparisons,SAFE,6,,
+laurel/test_control_flow,SAFE,11,,
+laurel/test_failing_assert,UNSAFE,6,,assertion assert(53) can be violated
+laurel/test_generic_opaque,UNSUPPORTED,8,,polymorphic procedure `ident`
+laurel/test_opaque_callee,UNSAFE,7,,assertion assert(230) can be violated
+laurel/test_operators,SAFE,7,,
+laurel/test_strings,UNKNOWN,8,,overapproximation of string operation Str.Concat at line 1169. 
+laurel/test_strings_loop,UNKNOWN,7,,overapproximation of string operation Str.Concat at line 1187. 
+laurel/test_strings_mixed,UNSAFE,6,,assertion assert(53) can be violated
+python/arith_safe,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/arith_unsafe,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/branch_safe,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/branch_unsafe,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/list_safe,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/loop_safe,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/loop_unsafe,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/param_safe,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_any_arithmetic,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_any_int,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_any_none,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_any_to_str,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_augadd_list,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_augmul,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_bitxor,SYNTAX/TYPE ERROR,6,,Unknown variable int_bxor
+python/test_bool_or,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_chained_compare,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_class_decl,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_class_inheritance_no_dispatch,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_class_no_init,UNSUPPORTED,11,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_cmp_eq,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_cmp_neq,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_coerce_int_in_any_list,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_control_flow,UNSUPPORTED,15,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_datetime,UNSUPPORTED,15,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_datetime_now_tz,UNSUPPORTED,6,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_dict_add_key,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_dict_operations,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_empty_function,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_exc_reject_typed_handler,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_function_def_calls,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_if_simple,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_int_chain_arith,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_int_mul_zero,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_int_pow,SYNTAX/TYPE ERROR,7,,Unknown variable int_pow
+python/test_int_zero_add,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_list_assign,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_list_in,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_loops,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_method_param_reassign,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_multi_assign_triple,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_none_assign,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_none_conditional,UNSUPPORTED,11,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_param_reassign,UNSUPPORTED,6,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_power,SYNTAX/TYPE ERROR,6,,Unknown variable int_pow
+python/test_regex_positive,SYNTAX/TYPE ERROR,6,,Unknown variable re_pattern_is_error
+python/test_str_concat,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_ternary_false,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_timedelta_expr,UNSUPPORTED,8,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_truthiness_float,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_try_except_nested,UNSUPPORTED,9,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_tuple_unpack,UNSUPPORTED,10,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+python/test_type_optional_none,UNSUPPORTED,7,,"`forall` over `(Any -> Any)`, a type that contains a function type: a solver's model may contain only some of the functi; `forall` over `(Any -> bool)`, a type that contains a function type: a solver's model may contain only some of the funct; function type `(Any -> Any)`, whose result type has a datatype: the exporter writes no datatype facts for the result of "
+solidity/argument_effects,UNSAFE,7,,assertion assert(559) can be violated
+solidity/assembly_havoc,UNSAFE,10,,assertion assert(1151) can be violated
+solidity/assembly_soundness,SAFE,9,,
+solidity/axiom_isolation,UNSAFE,9,,assertion assert(729) can be violated
+solidity/b1_trivial,SAFE,10,,
+solidity/b2_counter,ERROR,16,yes,de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction: SMTLIBException: External (MP $WORK/UA/z3 SMTLIB2_COMPLIANT=true -memory:1024 -smt2 -in -t:12000 (2) with exit command (exit)) Connection to SMT solver broken: de.uni_freiburg.informat
+solidity/b3_token,ERROR,71,yes,de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction: SMTLIBException: Not enough levels on assertion stack: de.uni_freiburg.informatik.ultimate.logic.NoopScript.pop(NoopScript.java:272)
+solidity/b4_vault,SAFE,10,,
+solidity/b5_escrow,ERROR,66,yes,de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction: SMTLIBException: Not enough levels on assertion stack: de.uni_freiburg.informatik.ultimate.logic.NoopScript.pop(NoopScript.java:272)
+solidity/b6_erc20,ERROR,70,yes,de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction: SMTLIBException: Not enough levels on assertion stack: de.uni_freiburg.informatik.ultimate.logic.NoopScript.pop(NoopScript.java:272)
+solidity/calls_creation,SAFE,12,,
+solidity/constant_bits,UNSAFE,7,,assertion assert(712) can be violated
+solidity/control_flow,TIMEOUT,64,yes,
+solidity/counter_safe,SAFE,7,,
+solidity/counter_unsafe,UNSAFE,8,,assertion assert(273) can be violated
+solidity/counterexample_models,UNSAFE,7,,assertion assert(1187) can be violated
+solidity/do_while_break,SAFE,8,,
+solidity/dollar_identifiers,SAFE,19,,
+solidity/environment,UNSAFE,15,,assertion assert(1819) can be violated
+solidity/events_errors,SAFE,24,,
+solidity/external_calls,SYNTAX/TYPE ERROR,6,,unexpected token '||'; expected Core.Bind or identifier
+solidity/external_calls_trusted,UNSAFE,8,,assertion assert(1066) can be violated
+solidity/field_gaps,SAFE,8,,
+solidity/fixed_arrays,UNSAFE,8,,assertion assert(317) can be violated
+solidity/forall_frame,SAFE,8,,
+solidity/ignored_annotations,TIMEOUT,65,yes,
+solidity/import_directive,SAFE,12,,
+solidity/in_contract_invariant,TIMEOUT,65,yes,
+solidity/incr_decr,UNSAFE,7,,assertion assert(866) can be violated
+solidity/integer_semantics,UNSAFE,9,,assertion assert(579) can be violated
+solidity/internal_calls,UNSUPPORTED,8,,`forall` over `Composite` in an assumption (`assume`) (the exporter's datatype facts cover only the terms the program me; `forall` over `Field` in an assumption (`assume`) (the exporter's datatype facts cover only the terms the program mentio
+solidity/invariant_contract_level,UNSAFE,23,,assertion assert(1378) can be violated
+solidity/invariant_entry_points,SAFE,9,,
+solidity/invariant_initializers,UNSAFE,7,,assertion assert(783) can be violated
+solidity/invariant_no_constructor,UNSAFE,11,,assertion assert(619) can be violated
+solidity/invariant_scoping,UNSAFE,11,,assertion assert(1026) can be violated
+solidity/loop_conditions,UNSAFE,9,,assertion assert(1147) can be violated
+solidity/loop_invariant,TIMEOUT,66,yes,
+solidity/loop_safe,TIMEOUT,67,yes,
+solidity/loop_unsafe,UNSAFE,7,,assertion assert(227) can be violated
+solidity/max_safe,SAFE,8,,
+solidity/max_unsafe,UNSAFE,8,,assertion assert(178) can be violated
+solidity/memory_arrays,UNSAFE,12,,assertion assert(899) can be violated
+solidity/modern_types,SAFE,11,,
+solidity/modifiers,UNSUPPORTED,8,,`forall` over `Composite` in an assumption (`assume`) (the exporter's datatype facts cover only the terms the program me; `forall` over `Field` in an assumption (`assume`) (the exporter's datatype facts cover only the terms the program mentio
+solidity/nonlinear,SAFE,15,,
+solidity/short_circuit,UNSAFE,9,,assertion assert(709) can be violated
+solidity/spec_constants,SAFE,10,,
+solidity/subdenomination,SAFE,8,,
+solidity/sum_token,ERROR,66,yes,de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction: SMTLIBException: Not enough levels on assertion stack: de.uni_freiburg.informatik.ultimate.logic.NoopScript.pop(NoopScript.java:272)
+solidity/tuple_declarations,UNSAFE,9,,assertion assert(1293) can be violated
+solidity/type_ranges,UNSAFE,54,,assertion assert(801) can be violated
+solidity/unary_ops,SAFE,9,,
+solidity/unknown_values,UNSAFE,9,,assertion assert(627) can be violated
+solidity/virtual_functions,UNSUPPORTED,8,,`forall` over `Composite` in an assumption (`assume`) (the exporter's datatype facts cover only the terms the program me; `forall` over `Field` in an assumption (`assume`) (the exporter's datatype facts cover only the terms the program mentio
+solidity/zero_defaults,UNSAFE,9,,assertion assert(1038) can be violated
+solidity/zz_import_order,UNSAFE,9,,assertion assert(486) can be violated
