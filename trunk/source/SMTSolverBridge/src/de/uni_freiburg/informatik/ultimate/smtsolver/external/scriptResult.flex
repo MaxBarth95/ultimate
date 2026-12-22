@@ -68,7 +68,7 @@ Symbol = {SMTLetter} {SMTLetterDigit}*
 Binary = "#b" [01]+
 Keyword = ":" {SMTLetterDigit}+
 
-%state STRING
+%state STRING ERRORMESSAGE ERRORSTRING
 
 %%
 
@@ -90,6 +90,8 @@ Keyword = ":" {SMTLetterDigit}+
   "declare-fun"          { return symbol(LexerSymbols.DECLAREFUN, yytext()); }
   "define-sort"          { return symbol(LexerSymbols.DEFINESORT, yytext()); }
   "define-fun"           { return symbol(LexerSymbols.DEFINEFUN, yytext()); }
+  /* the message of an error response is read in its own states, see ERRORSTRING */
+  "error" / {WhiteSpace}* \"  { yybegin(ERRORMESSAGE); return symbol(LexerSymbols.ERRORSYM, yytext()); }
   "error"                { return symbol(LexerSymbols.ERRORSYM, yytext()); }
   "exists"               { return symbol(LexerSymbols.EXISTS, yytext()); }
   "exit"                 { return symbol(LexerSymbols.EXIT, yytext()); }
@@ -194,13 +196,40 @@ Keyword = ":" {SMTLetterDigit}+
   {WhiteSpace}           { /* ignore */ }
 }
 
+/*
+ * A string literal of SMT-LIB 2.6: a quote is written as two quotes, and a backslash is an ordinary character, so z3's
+ * "\" is a string of one backslash. Escape sequences like \u{41} are kept as they are; the theory of strings reads
+ * them (see StringLiterals).
+ */
 <STRING> {
   \"                             { yybegin(YYINITIAL); 
                                    return symbol(LexerSymbols.STRING, 
                                    string.toString()); }
+  [^\"]+                         { string.append( yytext() ); }
+  \"\"                           { string.append('\"'); }
+}
+
+<ERRORMESSAGE> {
+  {WhiteSpace}+                  { /* ignore */ }
+  \"                             { string.setLength(0); yybegin(ERRORSTRING); }
+}
+
+/*
+ * The message of an error response. Solvers quote it in different ways: z3 4.15 writes a quote as \" and a
+ * backslash as is, cvc5 1.4 and MathSAT 5.6 write both as they are. So a quote ends the message only where the closing
+ * parenthesis and the end of the line follow; elsewhere it is part of the message, and so is a backslash.
+ */
+<ERRORSTRING> {
+  \" / [ \t]* ")" [ \t]* {LineTerminator}
+                                 { yybegin(YYINITIAL);
+                                   return symbol(LexerSymbols.STRING, string.toString()); }
+  \\\" / [ \t]* ")" [ \t]* {LineTerminator}
+                                 { string.append('\\');
+                                   yybegin(YYINITIAL);
+                                   return symbol(LexerSymbols.STRING, string.toString()); }
   [^\"\\]+                       { string.append( yytext() ); }
   \\\"                           { string.append('\"'); }
-  \\\\                           { string.append('\\'); }
+  \"                             { string.append('\"'); }
   \\                             { string.append('\\'); }
 }
 

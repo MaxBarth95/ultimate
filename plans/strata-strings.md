@@ -92,6 +92,12 @@ on `dev`.
      loses a character.
    - **Change:** 2.6 rules: `[^"]+`, `""` → `"`, and `"` ends the string. `\u` is decoded by item 2. Raw `\` and DEL,
      which z3 prints, are accepted.
+   - **Error messages** (found in step 2): the same lexer reads `(error "…")`, and the solvers quote the message
+     differently. z3 4.15 writes `"` as `\"` and `\` raw; cvc5 1.4 and MathSAT 5.6 write both raw; cvc5's messages
+     can span lines. The message gets its own lexer states: a `"` ends it only where `)` and the end of the line
+     follow; `\"` is a quote, other backslashes stay. A single-line message of any of the three solvers is read
+     exactly, and z3 goes on after an error. A raw `")` at the end of an inner line of a multi-line cvc5 message
+     still cuts it short, as before; cvc5 exits after such parse errors.
    - **Test:** JUnit:
      - `TermParseUtils` on item 2's table;
      - `Executor` get-value parsing of verbatim z3 4.15.4 and cvc5 1.4.2 answers (`"q""\u{0}\\u{c3}\u{a9}"`,
