@@ -11,3 +11,7 @@ deployment in the session's tmp dir, the cfg-smt exports, the corpus list); adap
 - `scan.py`, `list.py`: count string and regex symbols and literals in the exports.
 - `summ.sh`: one-line summary per log.
 - `all171.txt`: the ids of the 171 exports that use strings or regular expressions.
+- `literals/crosscheck.py <Library-SMTLIB classpath> <dir with z3 and cvc5> [export dir]`: compares
+  `StringLiterals.decode` with z3 and cvc5 on a table of corner cases and on all literals of the exports: length, the
+  code of every character, and that each literal equals its canonical form (`literals/DecodeLiterals.java` is the
+  Java side).

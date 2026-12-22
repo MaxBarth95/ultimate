@@ -70,9 +70,12 @@ on `dev`.
      - decode by the SMT-LIB 2.6 strings theory: `\ud₃d₂d₁d₀` and `\u{d…}` with 1–5 hex digits up to `2FFFF`;
        anything else is literal text;
      - encode canonically: printable ASCII except `\` is kept, everything else is `\u{h}` in lowercase;
-     - reject a raw character outside 0x20–0x7E, with a named reason.
-   - **Hook (user's decision):** `Theory.string` builds the canonical `QuotedObject(…, true)`. Printing
-     (`quoteString25`, doubling `"`) is then right for z3 and cvc5.
+     - reject a raw character outside ASCII (above 0x7F), with a named reason. A raw ASCII control character
+       (e.g. a tab, or the DEL that z3 prints) stands for itself: that reading is unambiguous, and the canonical form
+       never sends it raw.
+   - **Hook (user's decision):** SMTInterpol's `Theory` builds the canonical `QuotedObject(…, true)`. The hook sits in
+     `Theory.constant` for a `QuotedObject` of the string sort, which `Theory.string` calls, so that every way of
+     building a string constant gets it. Printing (`quoteString25`, doubling `"`) is then right for z3 and cvc5.
    - **Test for 1 and 2:** JUnit `StringLiteralsTest` (Library-SMTLIBTest):
      - `\u{d83d}\u{de00}` (length 2) is not `\u{1f600}` (length 1);
      - `\u{5c}u{d800}` has length 8; `\u{10FFFF}` is 10 literal characters; `\u{2ffff}` is an escape and
