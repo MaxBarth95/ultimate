@@ -429,10 +429,15 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 					final Pair<LBool, IProgramExecution<L, Term>> isCexResult = isCounterexampleFeasible();
 					final AutomatonType automatonType = processFeasibilityCheckResult(isCexResult.getFirst(),
 							isCexResult.getSecond(), currentErrorLoc);
-					if (mPref.stopAfterFirstViolation() && automatonType != AutomatonType.INTERPOLANT) {
+					// A counterexample through an overapproximation is no violation of the program: the analysis
+					// goes on with an error automaton that excludes it, also with "stop after first violation".
+					final boolean overapproximated =
+							isCexResult.getFirst() == Script.LBool.SAT && isOverapproximated(isCexResult.getSecond());
+					if (mPref.stopAfterFirstViolation() && automatonType != AutomatonType.INTERPOLANT
+							&& !overapproximated) {
 						return;
 					}
-					constructRefinementAutomaton(automatonType);
+					constructRefinementAutomaton(automatonType, overapproximated);
 					refineAbstractionInternal(automatonType);
 
 				} catch (AutomataOperationCanceledException | ToolchainCanceledException e) {
@@ -457,7 +462,7 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 					mLogger.warn("Still %s and %s left, trying to recover",
 							CoreUtil.humanReadableTime(remainingTime, TimeUnit.MILLISECONDS, 2),
 							mResultBuilder.remainingErrorLocs());
-					constructRefinementAutomaton(AutomatonType.UNKNOWN);
+					constructRefinementAutomaton(AutomatonType.UNKNOWN, false);
 					refineAbstractionInternal(AutomatonType.UNKNOWN);
 
 				}
@@ -522,8 +527,9 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 	private AutomatonType processFeasibilityCheckResult(final LBool isCounterexampleFeasible,
 			final IProgramExecution<L, Term> programExecution, final IcfgLocation currentErrorLoc) {
 		if (isCounterexampleFeasible == Script.LBool.SAT) {
+			// With an overapproximation the result reporter turns UNSAFE into an unprovable result.
 			mResultBuilder.addResultForProgramExecution(Result.UNSAFE, programExecution, null, null);
-			if (mPref.stopAfterFirstViolation()) {
+			if (mPref.stopAfterFirstViolation() && !isOverapproximated(programExecution)) {
 				mResultBuilder.addResultForAllRemaining(Result.UNKNOWN);
 			}
 			return AutomatonType.ERROR;
@@ -549,12 +555,25 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 		return AutomatonType.UNKNOWN;
 	}
 
-	private void constructRefinementAutomaton(final AutomatonType automatonType)
-			throws AutomataOperationCanceledException {
+	/**
+	 * @return true iff the program execution passes an overapproximation, i.e., it may not be an execution of the
+	 *         program. Such a counterexample is not a violation; the result reporter reports it as unprovable.
+	 */
+	private boolean isOverapproximated(final IProgramExecution<L, Term> programExecution) {
+		return programExecution != null && !UnprovabilityReason.getUnprovabilityReasons(programExecution).isEmpty();
+	}
+
+	/**
+	 * @param excludeOverapproximatedCounterexample
+	 *            true if the counterexample passes an overapproximation; it is excluded also with "stop after first
+	 *            violation", since the analysis goes on
+	 */
+	private void constructRefinementAutomaton(final AutomatonType automatonType,
+			final boolean excludeOverapproximatedCounterexample) throws AutomataOperationCanceledException {
 		switch (automatonType) {
 		case ERROR:
 		case UNKNOWN:
-			if (mPref.stopAfterFirstViolation()) {
+			if (mPref.stopAfterFirstViolation() && !excludeOverapproximatedCounterexample) {
 				return;
 			}
 			mLogger.info("Excluding counterexample to continue analysis with %s automaton", automatonType);

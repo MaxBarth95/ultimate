@@ -46,6 +46,7 @@ import de.uni_freiburg.informatik.ultimate.core.lib.results.AllSpecificationsHol
 import de.uni_freiburg.informatik.ultimate.core.lib.results.PositiveResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.ResultUtil;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.StatisticsResult;
+import de.uni_freiburg.informatik.ultimate.core.lib.results.UnprovabilityReason;
 import de.uni_freiburg.informatik.ultimate.core.model.models.IElement;
 import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
 import de.uni_freiburg.informatik.ultimate.core.model.results.IResult;
@@ -331,7 +332,7 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 			mResultReporter.reportCegarLoopResult(clres);
 			mArtifact = clres.getArtifact();
 
-			if (mPrefs.stopAfterFirstViolation() && clres.resultStream().anyMatch(a -> a == Result.UNSAFE)) {
+			if (mPrefs.stopAfterFirstViolation() && hasViolation(clres)) {
 				// TODO: Report for all remaining errorLocs an unknown result
 				break;
 			}
@@ -584,6 +585,16 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 	 */
 	public IElement getRootOfNewModel() {
 		return mRootOfNewModel;
+	}
+
+	/**
+	 * @return true iff the result has a violation: a counterexample that passes no overapproximation (one that does is
+	 *         reported as unprovable)
+	 */
+	private static <L extends IIcfgTransition<?>> boolean hasViolation(final CegarLoopResult<L> clres) {
+		return clres.getResults().values().stream().anyMatch(a -> a.getResult() == Result.UNSAFE
+				&& (a.getProgramExecution() == null
+						|| UnprovabilityReason.getUnprovabilityReasons(a.getProgramExecution()).isEmpty()));
 	}
 
 	private static <L extends IIcfgTransition<?>> boolean hasSufficientThreadInstances(final CegarLoopResult<L> clres) {
