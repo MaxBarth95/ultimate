@@ -254,11 +254,13 @@ public class StrataCoreSource implements ISource {
 						+ "to Boogie exporter, which is kept in " + bplFile), fileLocation);
 			}
 			// Only what the program reaches is checked; datatype quantifiers are expanded or inlined (pruning.md).
+			// Function-typed variables that are only applied are eliminated (rec-function-params.md).
 			// Then datatype operations on constructor terms are evaluated where that makes a formula exact
 			// (plans/strata-datatype-terms.md).
 			final Unit exact;
 			try {
-				final Unit reached = StrataReachability.pruneAndExpand(unit, map, mServices, mLogger);
+				final Unit reached = StrataFunctionQuantifiers.eliminate(
+						StrataReachability.pruneAndExpand(unit, map, mServices, mLogger), mLogger);
 				final StrataDatatypeTerms.Result simplified = StrataDatatypeTerms.simplify(reached, map);
 				if (simplified.exactFormulas() > 0) {
 					mLogger.info("Made " + simplified.exactFormulas() + " formulas with datatype terms exact");
