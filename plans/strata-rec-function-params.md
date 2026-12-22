@@ -104,3 +104,11 @@ compare with the merged run.
 
 `docs/strata-frontend/rec-function-params.md` (design, soundness, measurement), a note in `LIMITATIONS.md`, a pointer
 in `combined.md`'s Python section (and correct its claim that the definitions are what is rejected).
+
+## Outcome (after implementation)
+
+- (c) implemented as planned (`StrataFunctionQuantifiers`).
+- (a') **not done**: with the hook, a program that applies such a `rec` function to a lambda got a wrong UNSAFE,
+  because the exporter writes no value for that application while the plugin's `isGround` treats it as ground. The
+  rejection stays; `unsupported_fnparam_rec_used` documents it (`rec-function-params.md` §6). The test
+  `fnparam_rec_used[_wrong]` planned for (a') was replaced by it.

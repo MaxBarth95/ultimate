@@ -1,0 +1,54 @@
+id,ultimate,seconds,rerun,strata,strata_detail,detail
+python/arith_safe,TIMEOUT,84,first run: TIMEOUT,Analysis success,"9 passed, 0 failed, 0 inconclusive",
+python/arith_unsafe,TIMEOUT,78,first run: TIMEOUT,Inconclusive,"5 passed, 0 failed, 1 inconclusive",
+python/branch_safe,UNKNOWN,38,,Inconclusive,"10 passed, 0 failed, 2 inconclusive","overapproximation of a quantifier over strings at line 104, overapproximation of an axiom with a datatype quantifier (dropped) at line 116. "
+python/branch_unsafe,TIMEOUT,77,first run: TIMEOUT,Inconclusive,"7 passed, 0 failed, 1 inconclusive",
+python/list_safe,UNKNOWN,27,,Inconclusive,"3 passed, 0 failed, 1 inconclusive","overapproximation of a quantifier over strings at line 209, overapproximation of an axiom with a datatype quantifier (dropped) at line 287. "
+python/loop_safe,TIMEOUT,72,first run: TIMEOUT,Inconclusive,"4 passed, 0 failed, 3 inconclusive",
+python/loop_unsafe,TIMEOUT,74,first run: TIMEOUT,Inconclusive,"4 passed, 0 failed, 3 inconclusive",
+python/param_safe,TIMEOUT,74,first run: TIMEOUT,Inconclusive,"6 passed, 0 failed, 2 inconclusive",
+python/test_any_arithmetic,TIMEOUT,75,first run: TIMEOUT,Analysis success,"2 passed, 0 failed, 0 inconclusive",
+python/test_any_int,SAFE,28,,Analysis success,"1 passed, 0 failed, 0 inconclusive",
+python/test_any_none,SAFE,17,,Analysis success,"1 passed, 0 failed, 0 inconclusive",
+python/test_any_to_str,SAFE,30,,Analysis success,"2 passed, 0 failed, 0 inconclusive",
+python/test_augadd_list,UNKNOWN,49,,Analysis success,"5 passed, 0 failed, 0 inconclusive","overapproximation of a quantifier over strings at line 203, overapproximation of rec function DictStrAny_contains applied to non-ground arguments at line 1764, overapproximation of string operation Str.Concat at line 1760, overapproximation of string operation Str.Concat at line 1761, overapproximation of rec function List_len applied to non-ground arguments at line 1764, overapproximation of rec "
+python/test_augmul,TIMEOUT,72,first run: TIMEOUT,Analysis success,"3 passed, 0 failed, 0 inconclusive",
+python/test_bitxor,SYNTAX/TYPE ERROR,13,,Analysis success,"5 passed, 0 failed, 0 inconclusive",Unknown variable int_bxor
+python/test_bool_or,ERROR,25,first run: ERROR,Analysis success,"6 passed, 0 failed, 0 inconclusive",de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction: AssertionError: NNF required for sound overapproximation.: de.uni_freiburg.informatik.ultimate.lib.smtlibutils.quantifier.QuantifierOverapproximator.convert(QuantifierOverapproximator.java:76)
+python/test_chained_compare,TIMEOUT,93,first run: TIMEOUT,Inconclusive,"5 passed, 0 failed, 2 inconclusive",
+python/test_class_decl,SAFE,23,,Analysis success,"1 passed, 0 failed, 0 inconclusive",
+python/test_class_inheritance_no_dispatch,UNKNOWN,23,,Inconclusive,"0 passed, 0 failed, 1 inconclusive","overapproximation of a quantifier over strings at line 120, overapproximation of an axiom with a datatype quantifier (dropped) at line 132. "
+python/test_class_no_init,UNKNOWN,27,,Inconclusive,"1 passed, 0 failed, 1 inconclusive","overapproximation of a quantifier over strings at line 115, overapproximation of an axiom with a datatype quantifier (dropped) at line 127. "
+python/test_cmp_eq,TIMEOUT,68,first run: TIMEOUT,Analysis success,"5 passed, 0 failed, 0 inconclusive",
+python/test_cmp_neq,TIMEOUT,80,first run: TIMEOUT,Analysis success,"5 passed, 0 failed, 0 inconclusive",
+python/test_coerce_int_in_any_list,UNKNOWN,43,,Analysis success,"4 passed, 0 failed, 0 inconclusive","overapproximation of a quantifier over strings at line 203, overapproximation of rec function DictStrAny_contains applied to non-ground arguments at line 1742, overapproximation of rec function List_len applied to non-ground arguments at line 1742, overapproximation of an axiom with a datatype quantifier (dropped) at line 281. "
+python/test_control_flow,TIMEOUT,69,first run: TIMEOUT,Analysis success,"23 passed, 0 failed, 0 inconclusive",
+python/test_datetime,TIMEOUT,73,first run: TIMEOUT,Analysis success,"25 passed, 0 failed, 0 inconclusive",
+python/test_datetime_now_tz,TIMEOUT,77,first run: TIMEOUT,Analysis success,"11 passed, 0 failed, 0 inconclusive",
+python/test_dict_add_key,UNKNOWN,30,,Analysis success,"3 passed, 0 failed, 0 inconclusive","overapproximation of a quantifier over strings at line 203, overapproximation of rec function Any_sets! applied to non-ground arguments at line 1966, overapproximation of an axiom with a datatype quantifier (dropped) at line 281. "
+python/test_dict_operations,UNKNOWN,66,,Analysis success,"34 passed, 0 failed, 0 inconclusive","overapproximation of a quantifier over strings at line 203, overapproximation of rec function DictStrAny_contains applied to non-ground arguments at line 2019, overapproximation of rec function List_len applied to non-ground arguments at line 2019, overapproximation of an axiom with a datatype quantifier (dropped) at line 281. "
+python/test_empty_function,SAFE,20,,Analysis success,"1 passed, 0 failed, 0 inconclusive",
+python/test_exc_reject_typed_handler,SAFE,18,,Analysis success,"2 passed, 0 failed, 0 inconclusive",
+python/test_function_def_calls,UNKNOWN,22,,Inconclusive,"3 passed, 0 failed, 1 inconclusive","overapproximation of a quantifier over strings at line 107, overapproximation of an axiom with a datatype quantifier (dropped) at line 119. "
+python/test_if_simple,TIMEOUT,75,first run: TIMEOUT,Analysis success,"4 passed, 0 failed, 0 inconclusive",
+python/test_int_chain_arith,TIMEOUT,83,first run: TIMEOUT,Analysis success,"6 passed, 0 failed, 0 inconclusive",
+python/test_int_mul_zero,SAFE,48,,Analysis success,"4 passed, 0 failed, 0 inconclusive",
+python/test_int_pow,SYNTAX/TYPE ERROR,10,,Analysis success,"5 passed, 0 failed, 0 inconclusive",Unknown variable int_pow
+python/test_int_zero_add,TIMEOUT,73,first run: TIMEOUT,Analysis success,"4 passed, 0 failed, 0 inconclusive",
+python/test_list_assign,UNKNOWN,22,,Analysis success,"3 passed, 0 failed, 0 inconclusive","overapproximation of a quantifier over strings at line 203, overapproximation of rec function Any_sets! applied to non-ground arguments at line 1966, overapproximation of an axiom with a datatype quantifier (dropped) at line 281. "
+python/test_list_in,UNKNOWN,14,,Analysis success,"4 passed, 0 failed, 0 inconclusive","overapproximation of a quantifier over strings at line 104, overapproximation of rec function DictStrAny_contains applied to non-ground arguments at line 1504, overapproximation of an axiom with a datatype quantifier (dropped) at line 182, overapproximation of rec function List_contains applied to non-ground arguments at line 1504. "
+python/test_loops,UNKNOWN,48,,Inconclusive,"6 passed, 0 failed, 15 inconclusive","overapproximation of a quantifier over strings at line 209, overapproximation of rec function DictStrAny_contains applied to non-ground arguments at line 272, overapproximation of rec function DictStrAny_contains applied to non-ground arguments at line 254, overapproximation of an axiom with a datatype quantifier (dropped) at line 287. "
+python/test_method_param_reassign,SAFE,11,,Analysis success,"0 passed, 0 failed, 0 inconclusive",
+python/test_multi_assign_triple,TIMEOUT,105,first run: TIMEOUT,Analysis success,"2 passed, 0 failed, 0 inconclusive",
+python/test_none_assign,SAFE,12,,Analysis success,"1 passed, 0 failed, 0 inconclusive",
+python/test_none_conditional,SAFE,14,,Analysis success,"2 passed, 0 failed, 0 inconclusive",
+python/test_param_reassign,TIMEOUT,74,first run: TIMEOUT,Inconclusive,"26 passed, 0 failed, 5 inconclusive",
+python/test_power,SYNTAX/TYPE ERROR,12,,Inconclusive,"15 passed, 0 failed, 1 inconclusive",Unknown variable int_pow
+python/test_regex_positive,SYNTAX/TYPE ERROR,13,,Analysis success,"282 passed, 0 failed, 0 inconclusive",Unknown variable re_pattern_is_error
+python/test_str_concat,TIMEOUT,83,first run: TIMEOUT,Analysis success,"5 passed, 0 failed, 0 inconclusive",
+python/test_ternary_false,TIMEOUT,81,first run: TIMEOUT,Analysis success,"4 passed, 0 failed, 0 inconclusive",
+python/test_timedelta_expr,TIMEOUT,74,first run: TIMEOUT,Analysis success,"11 passed, 0 failed, 0 inconclusive",
+python/test_truthiness_float,ERROR,73,first run: ERROR,Analysis success,"12 passed, 0 failed, 0 inconclusive",de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction: AssertionError: NNF required for sound overapproximation.: de.uni_freiburg.informatik.ultimate.lib.smtlibutils.quantifier.QuantifierOverapproximator.convert(QuantifierOverapproximator.java:76)
+python/test_try_except_nested,UNKNOWN,18,,Inconclusive,"4 passed, 0 failed, 1 inconclusive","overapproximation of a quantifier over strings at line 104, overapproximation of an axiom with a datatype quantifier (dropped) at line 116. "
+python/test_tuple_unpack,UNKNOWN,21,,Analysis success,"3 passed, 0 failed, 0 inconclusive","overapproximation of a quantifier over strings at line 203, overapproximation of rec function DictStrAny_contains applied to non-ground arguments at line 1754, overapproximation of rec function List_len applied to non-ground arguments at line 1754, overapproximation of an axiom with a datatype quantifier (dropped) at line 281. "
+python/test_type_optional_none,SAFE,15,,Analysis success,"1 passed, 0 failed, 0 inconclusive",

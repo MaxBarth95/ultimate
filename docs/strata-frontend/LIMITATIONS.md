@@ -78,6 +78,12 @@ says the exporter rejects, read "the exporter or, since the step named, the plug
   over-approximated, and every place where that could matter is flagged, so that a counterexample through it is
   UNKNOWN, not UNSAFE. The principle above holds: the over-approximation keeps every real execution. The rows of
   these constructs in §3.1 apply with the preference `Over-approximate unsupported constructs` off.
+- **Function-typed variables that are only applied** (branch `strata-rec-function-params`,
+  `rec-function-params.md`): a quantified `f : A -> B` that occurs only as `f(t_i)`, with arguments that do not depend
+  on variables bound inside its quantifier, is replaced by one variable per distinct argument (Ackermann's reduction;
+  removed if unused). This is an equivalence where a function type denotes all functions, so no verdict changes
+  meaning; it applies only where the new variables have built-in types. It lets the termination lemmas of
+  Strata-Python's `List_map` and `List_filter` through, which had rejected all 49 Python programs.
 
 ### 1.3 How firm each part is
 
@@ -163,7 +169,7 @@ regression files `unsupported_*` check the plugin's rejection.
 | regular expressions | no syntax (C4) | `PluginStrings` | 51 (1) |
 | call from a procedure to a later procedure with a body across an axiom or `distinct` that follows the caller (until task C: every axiom or `distinct` after the first procedure or lemma, 48 (25); now scoped, `AXIOM-SCOPE.md`) | Ultimate runs the callee's body, whose `assume` of the axiom would hold in the caller's executions; Strata uses the callee's contract (S1) | `unsupported_axiom_call_across` | 0 (0); of the 48 programs the scope rule rejected before, 24 now get a verdict and 1 an Ultimate error (`AXIOM-SCOPE.md`) |
 | polymorphic function | Ultimate throws on type parameters (C1) | `StrataSupportChecker` `checkPolymorphism` | 37 (0) |
-| quantifier over a type that contains a function type (directly, in a map or type argument, or through a datatype field), except in a lambda's own definition | a solver's model may contain only some of the functions, which risks a false UNSAFE; Strata reports such models as unknown (`LAMBDAS.md` §5.3) | `unsupported_lambda_quant` | 36 (18) |
+| quantifier over a type that contains a function type (directly, in a map or type argument, or through a datatype field), except in a lambda's own definition, and except a variable `f : A -> B` that is only applied, to arguments that do not depend on inner bound variables, with `B` (and, for two or more arguments, `A`) a built-in type, which is eliminated exactly (`rec-function-params.md`) | a solver's model may contain only some of the functions, which risks a false UNSAFE; Strata reports such models as unknown (`LAMBDAS.md` §5.3) | `unsupported_lambda_quant` | 36 (18) |
 | polymorphic lemma | as for polymorphic procedures | `PluginPolyLemma` | 35 (15) |
 | quantifier over a type variable | as for polymorphic functions | `checkPolymorphism` | 33 (0) |
 | sets | no syntax (C4) | `PluginSet` | 29 (24) |
@@ -357,7 +363,10 @@ Strata's SMT arrays; each lambda is Strata's lifted function with its quantified
 `StrataLambdaEncoder` beta-reduces applications of lambda terms, after inlining functions whose signature has a
 function type, and drops definitions that nothing uses. The one new rejection is a quantifier over a type that
 contains a function type, since a solver's model may contain only some of the functions (Strata reports such
-`sat` answers as unknown). Not chosen: ground instances of the definitions instead of the quantified ones, which
+`sat` answers as unknown). A quantified function variable that is only applied is eliminated first, exactly
+(Ackermann's reduction, `rec-function-params.md`); a `rec` function with a function-typed parameter that the
+program applies stays rejected for the quantifier in its definition, which guards a gap between the exporter's and
+the plugin's notion of a ground application (a lambda argument; `rec-function-params.md` §6). Not chosen: ground instances of the definitions instead of the quantified ones, which
 would avoid the timeouts of §5.2 but are sound only under strong conditions (`LAMBDAS.md` §7 item 1).
 
 ### 4.7 Results, backtranslation and errors
