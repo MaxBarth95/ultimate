@@ -45,6 +45,20 @@ public class StrataCorePreferenceInitializer extends UltimatePreferenceInitializ
 			+ "the input file (<input>.bpl, <input>.bpl.map.json) instead of a temporary directory that is deleted "
 			+ "after parsing.";
 
+	public static final String LABEL_OVERAPPROXIMATE = "Over-approximate unsupported constructs";
+	private static final boolean DEF_OVERAPPROXIMATE = true;
+	private static final String DESC_OVERAPPROXIMATE = "Instead of rejecting them, over-approximate strings, `rec` "
+			+ "functions applied to non-ground arguments, and axioms with datatype quantifiers. A proof stays sound; a "
+			+ "counterexample that could depend on an over-approximation is reported as unknown "
+			+ "(docs/strata-frontend/OVERAPPROX.md).";
+
+	public static final String LABEL_DATATYPE_AXIOMS = "Datatype quantifiers in axioms";
+	private static final StrataOverapproximator.DatatypeAxioms DEF_DATATYPE_AXIOMS =
+			StrataOverapproximator.DatatypeAxioms.DROP;
+	private static final String DESC_DATATYPE_AXIOMS = "With over-approximation on: drop or keep an axiom whose "
+			+ "datatype quantifier needs a witness that the datatype facts do not give. Either way no counterexample "
+			+ "is reported as a violation.";
+
 	public StrataCorePreferenceInitializer() {
 		super(Activator.PLUGIN_ID, Activator.PLUGIN_NAME);
 	}
@@ -55,6 +69,10 @@ public class StrataCorePreferenceInitializer extends UltimatePreferenceInitializ
 				new UltimatePreferenceItem<>(LABEL_EXPORTER_PATH, DEF_EXPORTER_PATH, DESC_EXPORTER_PATH,
 						PreferenceType.String),
 				new UltimatePreferenceItem<>(LABEL_KEEP_BOOGIE, DEF_KEEP_BOOGIE, DESC_KEEP_BOOGIE,
-						PreferenceType.Boolean), };
+						PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_OVERAPPROXIMATE, DEF_OVERAPPROXIMATE, DESC_OVERAPPROXIMATE,
+						PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_DATATYPE_AXIOMS, DEF_DATATYPE_AXIOMS, DESC_DATATYPE_AXIOMS,
+						PreferenceType.Combo, StrataOverapproximator.DatatypeAxioms.values()), };
 	}
 }

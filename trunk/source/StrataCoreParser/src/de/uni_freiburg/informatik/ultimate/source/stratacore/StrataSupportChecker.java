@@ -107,6 +107,9 @@ import de.uni_freiburg.informatik.ultimate.source.stratacore.StrataSourceMap.Pro
  * functions, so a counterexample could be spurious. The quantifier of a lambda's definition
  * ({@code {:strata_lambda_def}}) is exempt (docs/strata-frontend/LAMBDAS.md).</li>
  * </ul>
+ * Given a {@link StrataOverapproximator} that is switched on, strings, applications of {@code rec} functions to
+ * arguments that are not ground, and axioms with datatype quantifiers that need a witness are not rejected: that class
+ * over-approximates and flags them (docs/strata-frontend/OVERAPPROX.md).
  * Function types, lifted lambdas and their definitions pass; {@link StrataLambdaEncoder} turns them into Boogie that
  * Ultimate translates. The body of a lambda is checked like a function body.
  * The checker runs on the Boogie as parsed, before its locations are replaced by Strata locations.
@@ -175,13 +178,26 @@ public final class StrataSupportChecker {
 	private final Map<String, FunctionDeclaration> mRecFunctions = new HashMap<>();
 	/** Datatype terms that the exporter's facts do not cover exactly (plans/strata-datatype-terms.md). */
 	private StrataDatatypeTerms mTerms;
+	/** What is over-approximated instead of rejected (StrataOverapproximator). */
+	private final StrataOverapproximator mOverapprox;
+	/** While not null, rejections go here instead of into {@link #mRejections}. */
+	private List<Rejection> mDiverted;
 
-	private StrataSupportChecker(final StrataSourceMap map) {
+	private StrataSupportChecker(final StrataSourceMap map, final StrataOverapproximator overapprox) {
 		mMap = map;
+		mOverapprox = overapprox;
 	}
 
 	public static Result check(final Unit unit, final StrataSourceMap map) {
-		return new StrataSupportChecker(map).run(unit);
+		return check(unit, map, StrataOverapproximator.disabled());
+	}
+
+	/**
+	 * As {@link #check(Unit, StrataSourceMap)}, but accepts what {@code overapprox} over-approximates, and records
+	 * there the axioms whose datatype quantifiers would be rejected.
+	 */
+	public static Result check(final Unit unit, final StrataSourceMap map, final StrataOverapproximator overapprox) {
+		return new StrataSupportChecker(map, overapprox).run(unit);
 	}
 
 	private Result run(final Unit unit) {
@@ -300,7 +316,8 @@ public final class StrataSupportChecker {
 		node.accept(new GeneratedBoogieAstVisitor() {
 			@Override
 			public boolean visit(final FunctionApplication app) {
-				if (mRecFunctions.containsKey(app.getIdentifier()) && !isGround(app.getArguments())) {
+				if (mRecFunctions.containsKey(app.getIdentifier()) && !isGround(app.getArguments())
+						&& !mOverapprox.acceptsSymbolicRecApplications()) {
 					reject("unsupported: application of `rec` function `" + strataName(app.getIdentifier())
 							+ "` to arguments that are not ground values (literals and constructor terms): Ultimate "
 							+ "gets the function without its definition, and its value only for ground arguments, "
@@ -506,6 +523,10 @@ public final class StrataSupportChecker {
 	private void checkOpaque(final Unit unit) {
 		for (final Declaration d : unit.getDeclarations()) {
 			final Attribute[] attrs = d.getAttributes();
+			if (mOverapprox.accepts(unit, d)) {
+				// strings: over-approximated (StrataOverapproximator)
+				continue;
+			}
 			if (d instanceof TypeDeclaration && hasAttribute(attrs, ATTR_TYPE)) {
 				final String name = attributeString(attrs, ATTR_TYPE);
 				if (ARROW.equals(name)) {
@@ -529,6 +550,10 @@ public final class StrataSupportChecker {
 	 */
 	private static String theory(final String name) {
 		final String n = name == null ? "" : name;
+		if (n.contains("RegEx")) {
+			// a string operation that takes or gives a regular expression (Str.InRegEx, Str.ToRegEx)
+			return " (regular expressions are not supported)";
+		}
 		if (n.endsWith("string") || n.endsWith("String") || n.matches("(Str|CpStr|U8Str|U16Str|U32Str)\\..*")) {
 			return " (strings are not supported)";
 		}
@@ -553,14 +578,26 @@ public final class StrataSupportChecker {
 		final boolean isAxiom = hasAttribute(attrs, ATTR_AXIOM);
 		final boolean isDistinct = hasAttribute(attrs, ATTR_DISTINCT);
 		checkRecApplications(ax.getFormula());
-		if (isDistinct) {
-			checkWitnesses(ax.getFormula(), Pol.BOTH, Role.BOTH, "in a `distinct`");
-		} else if (isAxiom) {
-			checkWitnesses(ax.getFormula(), Pol.POS, Role.ASSUMED, "in an axiom");
-		} else {
-			// The exporter's own axioms: the values of constants and datatype facts.
-			checkWitnesses(ax.getFormula(), Pol.BOTH, Role.PROVED,
-					"in the value of a constant, which claims can use either way");
+		if (mOverapprox.acceptsDatatypeQuantifiersInAxioms()) {
+			mDiverted = new ArrayList<>();
+		}
+		try {
+			if (isDistinct) {
+				checkWitnesses(ax.getFormula(), Pol.BOTH, Role.BOTH, "in a `distinct`");
+			} else if (isAxiom) {
+				checkWitnesses(ax.getFormula(), Pol.POS, Role.ASSUMED, "in an axiom");
+			} else {
+				// The exporter's own axioms: the values of constants and datatype facts.
+				checkWitnesses(ax.getFormula(), Pol.BOTH, Role.PROVED,
+						"in the value of a constant, which claims can use either way");
+			}
+		} finally {
+			final List<Rejection> diverted = mDiverted;
+			mDiverted = null;
+			if (diverted != null && !diverted.isEmpty()) {
+				// over-approximated instead: the axiom is dropped or kept, with a program-wide flag
+				mOverapprox.recordDatatypeAxiom(ax, diverted.stream().map(Rejection::message).toList());
+			}
 		}
 	}
 
@@ -903,7 +940,12 @@ public final class StrataSupportChecker {
 	// ---------------------------------------------------------------- helpers
 
 	private void reject(final String message, final BoogieASTNode node) {
-		mRejections.add(new Rejection(message, mMap.getLocation(node.getLocation().getStartLine())));
+		final Rejection rejection = new Rejection(message, mMap.getLocation(node.getLocation().getStartLine()));
+		if (mDiverted != null) {
+			mDiverted.add(rejection);
+		} else {
+			mRejections.add(rejection);
+		}
 	}
 
 	private String strataName(final String boogieName) {
