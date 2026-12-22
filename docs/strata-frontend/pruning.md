@@ -207,7 +207,7 @@ In `trunk/examples/programs/regression/strata`, each with Strata's verdict in th
 | Test | Expected | What it shows |
 |---|---|---|
 | `prune_unused_prelude`, `_wrong` | Safe, Unsafe | an unused string function, polymorphic datatype, axiom and check-free polymorphic procedure are dropped |
-| `prune_reached_by_axiom` | Unsupported (strings) | an axiom about a reached function is kept and reaches its string function |
+| `prune_reached_by_axiom` | Unknown (strings over-approximated; Unsupported with over-approximation off) | an axiom about a reached function is kept and reaches its string function |
 | `dt_expand_enum`, `_wrong` | Safe, Unsafe | `forall` over an enumeration in a function body used in `requires` and `ensures` |
 | `dt_expand_record`, `_wrong` | Safe, Unsafe | `forall` assumed and `exists` proved over a record; `p == q` |
 | `dt_expand_not_exact` | Unsupported (witness rule) | `f(p)` in the body: not expanded |
