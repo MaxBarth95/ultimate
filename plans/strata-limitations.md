@@ -242,3 +242,47 @@ rejects only strings, regular expressions and `cover`.
 - Boogie route: `StrataCoreParser/.../{StrataSupportChecker,StrataNames,StrataCoreSource}.java`,
   `StrataToBoogie/StrataToBoogie/Export.lean`
 - Docs: `docs/strata-frontend/{LIMITATIONS,census,PLAN}.md`, `plans/strata-cfg-reader-*.md`
+
+## Two branches (user, 2026-12-23)
+
+The CFG route is the one to use; the Boogie route keeps its own branch. Each branch has the new fixes and features
+that matter for it. Nothing is pushed.
+
+**CFG: `strata-cfg-reader`** (worktree `ultimate-strata-cfg`). No Boogie frontend (`StrataCoreParser`,
+`StrataToBoogie`, `docs/strata-frontend`).
+- `strata-limitations`: A0 census, A1 writer checks, A5 named CLI line. A2 uses the `Scriptor` fix below instead of
+  the `SmtUtils` change (`623164fd02`, user's choice).
+- `strata-cfg-reader-strings` up to `1eecb3da75`: string and regex support (session `strata-strings`), with its
+  guard for native datatypes. Without that guard every program with a datatype ended in an
+  `UnsupportedOperationException` (33 of the 85 below); reported to and fixed by that session.
+- Ultimate core fixes from the Boogie side, cherry-picked without their Boogie-route files:
+  - `adf672e593` (`MonitoredProcess` only; its `ResultSummarizer` hunk is already in A5);
+  - `f4e0329b4c` (`TraceAbstractionStarter` only);
+  - `d6d57902cb` (`Scriptor`);
+  - `eb676f9efc` (`QuantifierOverapproximator`);
+  - `81e6bcb1ee` (overapproximation does not stop the analysis);
+  - `58d376dce9` (SMTInterpol interpolant checker).
+- Left out as Boogie-only: `FunctionInliner` (`cba7c12208`, `151b580a26`), `{:const_array}` (`6b03a88304`),
+  `Statements2TransFormula.skolemize` (`9d96b7f456`; the CFG route has its own fix in `TransFormulaBuilder`).
+
+**Boogie: `strata-frontends-combined`** (worktree `ultimate-strata-combined`).
+- `strata-limitations-boogie` (B2a, B2b, B5);
+- `smt-bv-int-solver-dialects` (the exporter emits `bv2nat`; the CFG branch has the same commits as cherry-picks);
+- A5 (`ResultSummarizer`, cherry-picked).
+- Not taken, as not relevant to the Boogie route: CFG reader, `cover`, native datatypes, WOLF solver choice (the
+  Boogie route runs the default strategy), strings (the exporter rejects them).
+
+**Verification:**
+- Both branches: full build, all 70 product jars identical to their `target` jars; each product contains only its own
+  Strata plugin.
+- CFG: the 85 A1 exports (60 s, against the A1 baseline and `strata verify`):
+  - 20 SAFE and 24 UNSAFE unchanged;
+  - 12 UNKNOWN become SAFE: Strata fails none of their checks;
+  - 2 UNKNOWN and 1 TIMEOUT become UNSAFE: every reported check fails or is unknown in Strata;
+  - 1 UNKNOWN becomes TIMEOUT; none is opposite, none ends in an error.
+  The fix `1eecb3da75` was patched into the product (`StringTheoryUsage`, compiled against the product's jars).
+- CFG: the 20 Boogie string examples under SPIDER with `-ea`: all as their `//#` marker. `OverapproximationThenViolation`,
+  `QuantifiedAssumeAuxFunction` and `QuantifiedAssumeAuxFunctionWrong` under the four `regression/bpl` settings with
+  `-ea`: all 12 as expected.
+- Boogie: exporter golden tests, 71 pass; Strata regression folder, 192 files × 3 settings: all as the suite expects
+  (6 `TypeErrorResult` for `//#SyntaxError`, which the suite accepts).
