@@ -90,6 +90,20 @@ public class DeclarableSortSymbol implements ISmtDeclarable {
 		return mArity;
 	}
 
+	/**
+	 * @return the sort parameters of a sort definition, or null for a declared sort or a definition without parameters
+	 */
+	public Sort[] getParams() {
+		return mParams;
+	}
+
+	/**
+	 * @return the definition of a defined sort, or null for a declared sort
+	 */
+	public Sort getDefinition() {
+		return mDefinition;
+	}
+
 	@Override
 	public String toString() {
 		return "(" + PrintTerm.quoteIdentifier(mName) + " " + mArity + ")";

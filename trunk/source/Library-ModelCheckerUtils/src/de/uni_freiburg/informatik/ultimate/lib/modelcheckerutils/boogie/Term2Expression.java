@@ -83,6 +83,7 @@ import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
 import de.uni_freiburg.informatik.ultimate.logic.FunctionSymbol;
 import de.uni_freiburg.informatik.ultimate.logic.LetTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
+import de.uni_freiburg.informatik.ultimate.logic.QuotedObject;
 import de.uni_freiburg.informatik.ultimate.logic.Rational;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
@@ -418,6 +419,10 @@ public final class Term2Expression implements Serializable {
 			final BigInteger bigInteger = BitvectorUtils.extractValueFromBitvectorConstant(term);
 			final int length = Integer.valueOf(indices[0]);
 			return new BitvecLiteral(null, type, String.valueOf(bigInteger), length);
+		}
+		if (value instanceof QuotedObject && SmtSortUtils.isStringSort(term.getSort())) {
+			// the content of the canonical SMT-LIB 2.6 literal, printed between quotes: a quote is doubled
+			return new StringLiteral(null, type, ((QuotedObject) value).getValue().replace("\"", "\"\""));
 		}
 		if (value instanceof String) {
 			return new StringLiteral(null, type, value.toString());

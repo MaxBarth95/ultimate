@@ -110,6 +110,11 @@ public class TraceCheckReasonUnknown {
 		 * MathSAT does not support fp.rem to calculate the floating-point-remainder.
 		 */
 		MATHSAT_REMAINDER,
+
+		/**
+		 * cvc5 does not support free symbols (variables, constants, functions) of sort RegLan.
+		 */
+		UNSUPPORTED_REGLAN_VARIABLES,
 	}
 
 	/**
@@ -184,6 +189,7 @@ public class TraceCheckReasonUnknown {
 	private static final String SMTINTERPOL_NONLINEAR_ARITHMETIC_MESSAGE = "Unsupported non-linear arithmetic";
 	private static final String SMTINTERPOL_ROUNDINGMODE_MESSAGE = "Unsupported internal sort: RoundingMode";
 	private static final String SMTINTERPOL_CONST_FINITE_MESSAGE = "Const is only supported for infinite index sort";
+	private static final String CVC5_REGLAN_VARIABLES_MESSAGE = "Regular expression variables are not supported.";
 	private static final String CVC4_NONLINEAR_ARITHMETIC_MESSAGE_PREFIX = "A non-linear fact";
 	private static final String CVC4_CONST_ARRAY_WRITE_CHAIN_CONNECTION_MESSAGE =
 			"Array theory solver does not yet support write-chains connecting two different constant arrays";
@@ -283,6 +289,10 @@ public class TraceCheckReasonUnknown {
 		} else if (message.contains("unknown symbol: fp.rem")) {
 			// MathSAT does not support fp.rem to calculate the floating-point-remainder
 			reason = Reason.MATHSAT_REMAINDER;
+			exceptionCategory = ExceptionHandlingCategory.KNOWN_IGNORE;
+		} else if (message.equals(CVC5_REGLAN_VARIABLES_MESSAGE)) {
+			// cvc5 rejects every query with a free symbol of sort RegLan; another solver (z3) may decide it
+			reason = Reason.UNSUPPORTED_REGLAN_VARIABLES;
 			exceptionCategory = ExceptionHandlingCategory.KNOWN_IGNORE;
 		} else {
 			reason = Reason.SOLVER_CRASH_OTHER;

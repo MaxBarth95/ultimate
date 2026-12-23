@@ -370,7 +370,7 @@ specConstant ::= NUMERAL:n {: RESULT = n; :}
              | DECIMAL:n {: RESULT = n; :}
              | HEXADECIMAL:n {: RESULT = n; :}
              | BINARY:n {: RESULT = n; :}
-             | STRING:n {: RESULT = new QuotedObject(n); :};
+             | STRING:n {: RESULT = new QuotedObject(n, true); :};
              
 sExpr ::= specConstant
         | symbol
@@ -403,7 +403,7 @@ constantTerm ::= NUMERAL:n
              			parser.report_error(se.getMessage());
              			RESULT = null;
              		} :}
-             | STRING:n {: RESULT = parser.getScript().string(new QuotedObject(n)); :};
+             | STRING:n {: RESULT = parser.getScript().string(new QuotedObject(n, true)); :};
 index ::= NUMERAL:n {: RESULT = n.toString(); :} | symbol;
 identifierIndexed ::= LPAR UNDERSCORE symbol:id index+:indices RPAR
              {: RESULT = new IndexedIdentifier(id, indices); :};
@@ -531,9 +531,9 @@ errorBehavior ::= IMMEDIATEEXIT:i {: RESULT = i; :} |
 reasonUnknown ::= sExpr:e {: RESULT = parseReasonUnknown(e); :}; 
 
 infoResponse ::= CERRORBEHAVIOR:c errorBehavior:e {: RESULT = e; :} |
-				 CNAME:c STRING:i {: RESULT = new QuotedObject(i); :} |
-				 CAUTHORS:c STRING:i {: RESULT = new QuotedObject(i); :} |
-				 CVERSION:c STRING:i {: RESULT = new QuotedObject(i); :} |
+				 CNAME:c STRING:i {: RESULT = new QuotedObject(i, true); :} |
+				 CAUTHORS:c STRING:i {: RESULT = new QuotedObject(i, true); :} |
+				 CVERSION:c STRING:i {: RESULT = new QuotedObject(i, true); :} |
 				 CSTATUS:c status:s {: RESULT = s; :} |
 				 CREASONUNKNOWN:c reasonUnknown:r {: RESULT = r; :} |
 				 attribute:a {: RESULT = a.getValue() == null ? a.getKey() : new Object[] { a.getKey(), a.getValue() }; :};

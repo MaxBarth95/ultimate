@@ -153,6 +153,25 @@ public class PolyPoNe {
 		READ_ONLY_WITH_FISSION
 	}
 
+	/**
+	 * Result of {@link #checkImplication}. Like {@link ParamVerdict}, this refers to the conjunction of the stored
+	 * parameters.
+	 */
+	public enum ImplicationStatus {
+		/**
+		 * The stored parameters imply the term.
+		 */
+		IMPLIED,
+		/**
+		 * The stored parameters imply the negation of the term.
+		 */
+		CONTRADICTED,
+		/**
+		 * Neither was detected. This does not mean that there is no implication.
+		 */
+		UNKNOWN
+	}
+
 	protected final Script mScript;
 	private final PolynomialRelationStore mPolyRelStore = new PolynomialRelationStore();
 	private final Set<Term> mPositive = new HashSet<>();
@@ -211,6 +230,29 @@ public class PolyPoNe {
 	public Term or(final List<Term> params) {
 		add(params, true);
 		return or();
+	}
+
+	/**
+	 * Checks whether the stored parameters imply {@code term} or its negation. The stored parameters are not modified.
+	 * Like {@link #add}, this is cheap and incomplete: it only compares {@code term} with the stored parameters.
+	 */
+	public ImplicationStatus checkImplication(final Term term) {
+		if (mInconsistent) {
+			return ImplicationStatus.IMPLIED;
+		}
+		final IPolynomialRelation polyRel = IPolynomialRelation.of(mScript, term, TransformInequality.STRICT2NONSTRICT);
+		final ParamVerdict verdict;
+		if (polyRel != null) {
+			verdict = checkPolyRel(polyRel, CheckMode.READ_ONLY);
+		} else {
+			final Term neg = SmtUtils.unzipNot(term);
+			verdict = neg != null ? checkNegative(neg) : checkPositive(term);
+		}
+		return switch (verdict.kind()) {
+		case REDUNDANT -> ImplicationStatus.IMPLIED;
+		case INCONSISTENT -> ImplicationStatus.CONTRADICTED;
+		case FUSIBLE, FISSIONABLE, MAYBE_USEFUL -> ImplicationStatus.UNKNOWN;
+		};
 	}
 
 	/**

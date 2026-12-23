@@ -71,6 +71,35 @@ public class QuotedObject {
 		return mValue;
 	}
 
+	/**
+	 * Whether this is printed in SMT-LIB 2.5 syntax, where a quote is written as two quotes.
+	 * @return true for SMT-LIB 2.5 syntax, false for SMT-LIB 2.0 syntax.
+	 */
+	public boolean isSMTLIB25() {
+		return mIsSMTLIB25;
+	}
+
+	/**
+	 * Two quoted objects are equal if they have the same value and the same syntax. String literals are equal exactly
+	 * if they denote the same string, since {@link Theory} keeps them in the canonical form of {@link StringLiterals}.
+	 */
+	@Override
+	public boolean equals(final Object other) {
+		if (this == other) {
+			return true;
+		}
+		if (!(other instanceof QuotedObject)) {
+			return false;
+		}
+		final QuotedObject quoted = (QuotedObject) other;
+		return mIsSMTLIB25 == quoted.mIsSMTLIB25 && mValue.equals(quoted.mValue);
+	}
+
+	@Override
+	public int hashCode() {
+		return mValue.hashCode() * 31 + (mIsSMTLIB25 ? 1 : 0);
+	}
+
 	private static String quoteString20(String str) {
 		final StringBuilder sb = new StringBuilder();
 		sb.append('\"');

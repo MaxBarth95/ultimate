@@ -294,7 +294,8 @@ public class Scriptor extends NoopScript {
 		for (final Term t : terms) {
 			if (!t.getSort().isNumericSort() && t.getSort() != getTheory().getBooleanSort()
 					&& !t.getSort().getRealSort().getName().equals("BitVec")
-					&& !t.getSort().getRealSort().getName().equals("FloatingPoint")) {
+					&& !t.getSort().getRealSort().getName().equals("FloatingPoint")
+					&& !t.getSort().getRealSort().getName().equals("String")) {
 				throw new UnsupportedOperationException("Cannot provide value for term " + t.toStringDirect()
 						+ " of sort " + t.getSort().getRealSort());
 			}

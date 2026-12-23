@@ -27,6 +27,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -59,6 +60,7 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.TraceCheckReasonUnknown.ExceptionHandlingCategory;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.tracecheck.TraceCheckReasonUnknown.Reason;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.TraceCheckerUtils;
@@ -411,9 +413,13 @@ public class TraceCheck<L extends IAction> implements ITraceCheck<L> {
 			funGetValue = this::getValue;
 		}
 
+		final List<IProgramVar> regLanVars = new ArrayList<>();
 		for (final var entry : nsb.getIndexedVarRepresentative().entrySet()) {
 			final IProgramVar bv = entry.getKey();
 			final Map<Integer, Term> indexedRepresentatives = entry.getValue();
+			if (SmtSortUtils.isRegLanSort(bv.getTermVariable().getSort())) {
+				regLanVars.add(bv);
+			}
 			if (SmtUtils.isSortForWhichWeCanGetValues(bv.getTermVariable().getSort())) {
 				for (final var representative : indexedRepresentatives.entrySet()) {
 					final Integer index = representative.getKey();
@@ -436,6 +442,10 @@ public class TraceCheck<L extends IAction> implements ITraceCheck<L> {
 					rpeb.addValueAtVarAssignmentPosition(bv, index, valueT);
 				}
 			}
+		}
+		if (!regLanVars.isEmpty()) {
+			mLogger.info("The counterexample has no values for variables of sort RegLan, which not every solver can "
+					+ "give: " + regLanVars);
 		}
 		cleanupAndUnlockSolver();
 		return rpeb.getIcfgProgramExecution();

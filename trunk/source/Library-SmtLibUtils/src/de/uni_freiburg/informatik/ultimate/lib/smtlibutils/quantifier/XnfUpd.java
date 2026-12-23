@@ -124,6 +124,8 @@ public class XnfUpd extends XjunctPartialQuantifierElimination {
 			}
 		}
 		final List<Term> termsWithoutTvs = connection.getTermsWithNonTheorySymbols();
+		// terms without non-theory symbols whose satisfiability the solver does not know: they stay as they are
+		final List<Term> undecidedTermsWithoutTvs = new ArrayList<>();
 		assert occuringVars.size() == removeableTvs.size() + unremoveableTvs.size();
 		assert dualJuncts.length == removeableTerms.size() + unremoveableTerms.size() + termsWithoutTvs.size();
 		for (final Term termWithoutTvs : termsWithoutTvs) {
@@ -146,14 +148,19 @@ public class XnfUpd extends XjunctPartialQuantifierElimination {
 				} else {
 					throw new AssertionError("unknown quantifier");
 				}
+			} else if (sat == LBool.UNKNOWN) {
+				mLogger.info("Keeping a dual junct without variables whose satisfiability is unknown: "
+						+ termWithoutTvs);
+				undecidedTermsWithoutTvs.add(termWithoutTvs);
 			} else {
-				throw new AssertionError("expecting sat or unsat");
+				throw new AssertionError("expecting sat, unsat or unknown");
 			}
 		}
 		if (removeableTerms.isEmpty()) {
 			return dualJuncts;
 		}
 		eliminatees.removeAll(removeableTvs);
+		unremoveableTerms.addAll(undecidedTermsWithoutTvs);
 		final Term[] result;
 		if (unremoveableTerms.isEmpty()) {
 			if (quantifier == QuantifiedFormula.EXISTS) {
