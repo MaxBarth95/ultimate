@@ -378,7 +378,7 @@ would avoid the timeouts of §5.2 but are sound only under strong conditions (`L
 
 | Gap | Evidence |
 |---|---|
-| Quantified variables are shown as `x$q0`. `StrataNames` does not strip `$qN` (nor `$exitN`, `$tN`, `$fN`), as the exporter README says | `StrataNames.java` `GENERATED_SUFFIX`; `PLAN.md` step 5 |
+| A bound variable keeps its Boogie name `x$qN` in a trace only where its Strata name would clash with another identifier of the quantifier (e.g. two nested binders named `x`); otherwise it is shown as `x`. `$exitN`, `$tN`, `$fN` are labels and do not appear in traces | `StrataBoundNames.java`; `results_bound_names*.core.st` |
 | The `assume` of a callee's free requires, and `havoc x` for a local without a value, appear in traces | `PLAN.md` step 5; `Export.lean` `emitCall` (not marked generated) |
 | Statements stay in Boogie syntax, printed with Strata names (`call g := Step(g, i == 0);`) | plugin README |
 | Values of datatype variables are not shown | exporter README "Completeness" |

@@ -51,6 +51,7 @@ import de.uni_freiburg.informatik.ultimate.boogie.ast.IfStatement;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.LeftHandSide;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.LoopInvariantSpecification;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.NamedAttribute;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.QuantifierExpression;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Specification;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Statement;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.UnaryExpression;
@@ -333,10 +334,26 @@ public class StrataBacktranslator
 	 */
 	private final class Renamer extends BoogieTransformer {
 
+		/** How many quantifiers enclose the expression being processed. */
+		private int mQuantifierDepth;
+
 		@Override
 		protected Expression processExpression(final Expression expr) {
 			if (expr instanceof final IdentifierExpression id) {
 				return renameIdentifier(id);
+			}
+			if (expr instanceof QuantifierExpression) {
+				mQuantifierDepth++;
+				final Expression rtr;
+				try {
+					rtr = super.processExpression(expr);
+				} finally {
+					mQuantifierDepth--;
+				}
+				// bound variables by their Strata names, once the free identifiers of the quantifier have theirs
+				return mQuantifierDepth == 0 && rtr instanceof final QuantifierExpression quant
+						? StrataBoundNames.restore(quant)
+						: rtr;
 			}
 			if (expr instanceof final FunctionApplication app) {
 				final Expression[] args = processExpressions(app.getArguments());
