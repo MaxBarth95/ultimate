@@ -29,16 +29,22 @@ package de.uni_freiburg.informatik.ultimate.lib.smtlibutils.quantifier;
 import java.util.EnumSet;
 
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SubtermPropertyChecker;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
-import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.logic.TermTransformer;
-import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 
 /**
  * Expects input in NNF, replaces quantified formulas by "true".
+ *
+ * Only the Boolean structure of the NNF ("and", "or") is a position whose polarity is known. The transformer descends
+ * only through it and handles a literal (an atom or a negated atom) as a whole: a literal without a quantified formula
+ * stays as it is, whatever its subterms are (e.g., a Bool argument of a function such as
+ * {@code (f (not (and a b)))}, which is not a position of the Boolean structure and need not be in NNF). A literal
+ * whose atom contains a quantified formula of a replaced kind is replaced as a whole, since the literal is a positive
+ * position while the quantified formula inside the atom has no polarity.
  *
  * @author Matthias Heizmann (heizmann@informatik.uni-freiburg.de)
  *
@@ -68,44 +74,43 @@ public class QuantifierOverapproximator extends TermTransformer {
 
 	@Override
 	protected void convert(final Term term) {
-		if (term instanceof ApplicationTerm) {
-			final ApplicationTerm appTerm = (ApplicationTerm) term;
-			final Term notTerm = SmtUtils.unzipNot(appTerm);
-			if (notTerm != null) {
-				if (!SmtUtils.isAtomicFormula(notTerm)) {
-					throw new AssertionError("NNF required for sound overapproximation.");
-				}
+		if (term instanceof QuantifiedFormula) {
+			final QuantifiedFormula quantifiedFormula = (QuantifiedFormula) term;
+			if (isReplaced(quantifiedFormula)) {
+				setResult(mReplacement);
+			} else {
 				setResult(term);
-				return;
 			}
+			return;
+		}
+		if (SmtUtils.isFunctionApplication(term, "and") || SmtUtils.isFunctionApplication(term, "or")) {
 			super.convert(term);
 			return;
-		} else if (term instanceof QuantifiedFormula) {
-			final QuantifiedFormula quantifiedFormula = (QuantifiedFormula) term;
-			if (quantifiedFormula.getQuantifier() == QuantifiedFormula.EXISTS) {
-				if (mReplacedQuantifiers.contains(Quantifier.EXISTS)) {
-					setResult(mReplacement);
-				} else {
-					setResult(term);
-				}
-			} else if (quantifiedFormula.getQuantifier() == QuantifiedFormula.FORALL) {
-				if (mReplacedQuantifiers.contains(Quantifier.FORALL)) {
-					setResult(mReplacement);
-				} else {
-					setResult(term);
-				}
-			} else {
-				throw new AssertionError("Unknown quantifier");
-			}
-			return;
-		} else if (term instanceof TermVariable) {
-			setResult(term);
-			return;
-		} else if (term instanceof ConstantTerm) {
+		}
+		// A literal. Its subterms are no positions of the Boolean structure, hence we do not descend into them.
+		if (!new SubtermPropertyChecker(x -> x instanceof QuantifiedFormula && isReplaced((QuantifiedFormula) x))
+				.isSatisfiedBySomeSubterm(term)) {
 			setResult(term);
 			return;
 		}
-		throw new UnsupportedOperationException("Unsupported kind of Term: " + term.getClass().getSimpleName());
+		final Term notArgument = SmtUtils.unzipNot(term);
+		final Term atom = notArgument == null ? term : notArgument;
+		if (!SmtUtils.isAtomicFormula(atom)) {
+			throw new AssertionError("NNF required for sound overapproximation. Not a literal: " + term);
+		}
+		// The literal is a positive position: replacing it overapproximates (or underapproximates for "false").
+		setResult(mReplacement);
+	}
+
+	private boolean isReplaced(final QuantifiedFormula quantifiedFormula) {
+		switch (quantifiedFormula.getQuantifier()) {
+		case QuantifiedFormula.EXISTS:
+			return mReplacedQuantifiers.contains(Quantifier.EXISTS);
+		case QuantifiedFormula.FORALL:
+			return mReplacedQuantifiers.contains(Quantifier.FORALL);
+		default:
+			throw new AssertionError("Unknown quantifier");
+		}
 	}
 
 	@Override
