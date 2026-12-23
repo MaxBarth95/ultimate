@@ -509,3 +509,26 @@ step 15), in the census's greedy order where it applies.
     - The Strata tests do not run in Ultimate's CI.
     - Moving the Strata pin is a separate step.
     - Commit `92ce61a1e3`'s source map is unreadable by today's plugin (eval finding 4).
+
+### 7.1 The same items on the CFG route
+
+The CFG route is a second way from Strata into Ultimate. Strata-fork's `coreToCfg` writes Strata's own SMT encoding
+as cfg-smt JSON, and the plugin `StrataCfgReader` reads it (branch `strata-cfg-reader`). The writer exports everything
+Strata supports; the reader rejects what Ultimate does not support. It accepts **2,428 of 2,599** exported programs
+(after cover support; `census.md` step 16), against 1,777 of 2,609 here. On the full-set programs that both routes
+accept, no verdict is opposite.
+
+| Item above | CFG route | Where |
+|---|---|---|
+| 1. Lambdas; quantifiers over function types | Lambdas as Strata lifts them. A quantifier over a function type is exported, and its obligation is marked `abstraction`, so a counterexample is unknown, as `strata verify` reports it | Strata-fork `cfg-export` `6bb8c8c8`, `3541c52d` |
+| 2. Strings and regular expressions | Rejected (157 and 14 programs); broad support is planned | session `strata-strings`, branch `strata-strings` |
+| 2. Sequences, sets | Accepted: Strata's encoding as a declared sort with axioms, and `(Array T Bool)` | census step 16 |
+| 3. `cover` | Supported: each cover has its own result | `strata-cfg-reader` `607375da1e` |
+| 4. Polymorphism | Accepted, except 2 programs with polymorphic recursion, which the writer refuses | census step 16 |
+| 5. Symbolic `rec` applications | Calls on values are unfolded as Strata's evaluator does. An edge that still applies such a function is marked `abstraction`, so a counterexample is unknown | Strata-fork `cfg-export` `083a1549`, `f24a1ca6` |
+| 6. Datatypes | Native SMT-LIB datatypes; no witness rule | `strata-cfg-reader` U7 |
+| 7. Axiom scope | Does not arise: axioms are per graph | cfg-smt format |
+| 9. Alternating quantifiers | Fixed in `TransFormulaBuilder` (U6c) | `strata-cfg-reader` |
+| 11. "No result" on the CLI line | Rejections, type errors and exceptions are named | `strata-limitations` A5 |
+
+The round that measured and closed these items is `plans/strata-limitations.md` (branch `strata-limitations`).
