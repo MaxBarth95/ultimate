@@ -86,6 +86,12 @@ public final class ResultSummarizer {
 				if (result instanceof SyntaxErrorResult) {
 					toolchainResult = ToolchainResult.SYNTAXERROR;
 					description = result.getShortDescription();
+				} else if (result instanceof UnsupportedSyntaxResult || result instanceof TypeErrorResult) {
+					// name the rejection, e.g. "Unsupported Syntax: The sort String is not supported (...)"
+					if (toolchainResult.isLess(ToolchainResult.SYNTAXERROR)) {
+						toolchainResult = ToolchainResult.SYNTAXERROR;
+						description = result.getShortDescription() + ": " + result.getLongDescription();
+					}
 				} else if (result instanceof UnprovableResult) {
 					if (toolchainResult.isLess(ToolchainResult.UNPROVABLE)) {
 						toolchainResult = ToolchainResult.UNPROVABLE;
