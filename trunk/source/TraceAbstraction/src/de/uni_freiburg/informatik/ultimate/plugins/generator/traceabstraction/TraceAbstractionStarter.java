@@ -189,8 +189,11 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 			// In the future, e.g. Owicki-Gries annotations may be supported as well.
 			if (proof instanceof IFloydHoareAnnotation<?>) {
 				final var annotation = (IFloydHoareAnnotation<IcfgLocation>) proof;
+				// With "Stop after first violation was found" off, a result may have both a proof and error locations
+				// that were reached; at those, the annotation cannot be false. Then check only that it is inductive.
+				final boolean checkSafety = result.resultStream().noneMatch(a -> a == Result.UNSAFE);
 				assert new IcfgFloydHoareValidityCheck<>(mServices, icfg, annotation, true,
-						MissingAnnotationBehaviour.IGNORE, true).getResult() : "incorrect Hoare annotation";
+						MissingAnnotationBehaviour.IGNORE, checkSafety).getResult() : "incorrect Hoare annotation";
 
 				FloydHoareUtils.createInvariantResults(Activator.PLUGIN_NAME, icfg, annotation, backTranslatorService,
 						mResultReporter::reportResult);
