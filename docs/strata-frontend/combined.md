@@ -71,6 +71,13 @@ procedure.
 
 ## Python: still rejected, for one reason none of the branches covers
 
+**Update (task G, branch `strata-rec-function-params`, `rec-function-params.md`):** the rejection came from the
+termination lemmas of `List_map` and `List_filter`, not from their definitions (pruning drops those; nothing the
+programs reach mentions the functions). The lemmas quantify over the function-typed parameter `f`, which they apply
+at most to one argument, and the plugin now eliminates such a variable exactly (Ackermann's reduction). No Python
+program is rejected any more: of the 53, 11 SAFE, 14 UNKNOWN, 22 TIMEOUT, 2 ERROR, 4 exporter errors, no verdict
+opposite to Strata's. The text below is the state before.
+
 All 49 Python programs are rejected for the same two declarations of Strata-Python's prelude:
 
 ```
