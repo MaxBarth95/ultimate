@@ -86,6 +86,12 @@ public final class ResultSummarizer {
 				if (result instanceof SyntaxErrorResult) {
 					toolchainResult = ToolchainResult.SYNTAXERROR;
 					description = result.getShortDescription();
+				} else if (result instanceof UnsupportedSyntaxResult || result instanceof TypeErrorResult) {
+					// name the rejection, e.g. "Unsupported Syntax: The sort String is not supported (...)"
+					if (toolchainResult.isLess(ToolchainResult.SYNTAXERROR)) {
+						toolchainResult = ToolchainResult.SYNTAXERROR;
+						description = result.getShortDescription() + ": " + result.getLongDescription();
+					}
 				} else if (result instanceof UnprovableResult) {
 					if (toolchainResult.isLess(ToolchainResult.UNPROVABLE)) {
 						toolchainResult = ToolchainResult.UNPROVABLE;
@@ -127,7 +133,10 @@ public final class ResultSummarizer {
 					final ToolchainResult newResult = translateRefereeResult((AnnotationCheckResult<?, ?>) result);
 					toolchainResult = updateIfLess(toolchainResult, newResult);
 				} else if (result instanceof ExceptionOrErrorResult) {
-					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.ERROR);
+					if (toolchainResult.isLess(ToolchainResult.ERROR)) {
+						toolchainResult = ToolchainResult.ERROR;
+						description = result.getShortDescription();
+					}
 				} else if (result instanceof TerminationAnalysisResult) {
 					final TerminationAnalysisResult tar = (TerminationAnalysisResult) result;
 					switch (tar.getTermination()) {
