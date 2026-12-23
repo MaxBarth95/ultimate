@@ -47,6 +47,8 @@ public final class SmtSortUtils {
 	public static final String BITVECTOR_SORT = "BitVec";
 	public static final String FLOATINGPOINT_SORT = "FloatingPoint";
 	public static final String ROUNDINGMODE_SORT = "RoundingMode";
+	public static final String STRING_SORT = "String";
+	public static final String REGLAN_SORT = "RegLan";
 
 	private SmtSortUtils() {
 		// Prevent instantiation of this utility class
@@ -98,6 +100,20 @@ public final class SmtSortUtils {
 
 	public static boolean isRoundingmodeSort(final Sort sort) {
 		return ROUNDINGMODE_SORT.equals(sort.getRealSort().getName());
+	}
+
+	/**
+	 * @return true iff sort is the sort of strings of the SMT-LIB theory of strings
+	 */
+	public static boolean isStringSort(final Sort sort) {
+		return STRING_SORT.equals(sort.getRealSort().getName()) && sort.getRealSort().isInternal();
+	}
+
+	/**
+	 * @return true iff sort is the sort of regular languages of the SMT-LIB theory of strings
+	 */
+	public static boolean isRegLanSort(final Sort sort) {
+		return REGLAN_SORT.equals(sort.getRealSort().getName()) && sort.getRealSort().isInternal();
 	}
 
 	public static Sort getRoundingmodeSort(final Script script) {

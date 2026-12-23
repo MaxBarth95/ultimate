@@ -475,6 +475,13 @@ public class Theory {
 				}
 			}
 		}
+		if (value instanceof QuotedObject && sort == mStringSort) {
+			return internConstant(StringLiterals.canonical((QuotedObject) value), sort);
+		}
+		return internConstant(value, sort);
+	}
+
+	private Term internConstant(final Object value, final Sort sort) {
 		final int hash = ConstantTerm.hashConstant(value, sort);
 		for (final Term t : mTermCache.iterateHashCode(hash)) {
 			if (t instanceof ConstantTerm) {

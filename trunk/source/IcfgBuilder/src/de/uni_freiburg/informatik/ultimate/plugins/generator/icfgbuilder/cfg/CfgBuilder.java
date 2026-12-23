@@ -44,6 +44,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Optional;
 import java.util.Set;
 import java.util.Stack;
 import java.util.stream.Collectors;
@@ -72,6 +73,7 @@ import de.uni_freiburg.informatik.ultimate.boogie.ast.Procedure;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.RequiresSpecification;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.ReturnStatement;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Statement;
+import de.uni_freiburg.informatik.ultimate.boogie.ast.TypeDeclaration;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.UnaryExpression;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.Unit;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.WhileStatement;
@@ -109,6 +111,7 @@ import de.uni_freiburg.informatik.ultimate.lib.icfg.util.TransFormulaAdder;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.util.WeakestPreconditionOfCall;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.boogie.Boogie2SMT;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.boogie.BoogieDeclarations;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.boogie.BoogieStringSorts;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.boogie.Statements2TransFormula.TranslationResult;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.ConcurrencyInformation;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.IcfgUtils;
@@ -203,7 +206,7 @@ public class CfgBuilder {
 
 		final String pathAndFilename = ILocation.getAnnotation(unit).getFileName();
 		final String filename = new File(pathAndFilename).getName();
-		final Script script = constructAndInitializeSolver(services, filename);
+		final Script script = constructAndInitializeSolver(services, filename, unit);
 		final ManagedScript mgdScript = new ManagedScript(mServices, script);
 
 		mBoogieDeclarations = new BoogieDeclarations(unit, mLogger);
@@ -348,7 +351,8 @@ public class CfgBuilder {
 	 * @param services
 	 * @param filename
 	 */
-	private Script constructAndInitializeSolver(final IUltimateServiceProvider services, final String filename) {
+	private Script constructAndInitializeSolver(final IUltimateServiceProvider services, final String filename,
+			final Unit unit) {
 
 		final IPreferenceProvider prefs = mServices.getPreferenceProvider(Activator.PLUGIN_ID);
 
@@ -361,7 +365,7 @@ public class CfgBuilder {
 		final boolean compressSmtScript = prefs.getBoolean(IcfgPreferenceInitializer.LABEL_COMPRESS_SMT_DUMP_FILE);
 		final String pathOfDumpedScript = prefs.getString(IcfgPreferenceInitializer.LABEL_DUMP_PATH);
 
-		final String commandExternalSolver = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND);
+		final String commandExternalSolver = chooseExternalSolverCommand(prefs, solverMode, unit);
 
 		final boolean dumpUnsatCoreTrackBenchmark =
 				prefs.getBoolean(IcfgPreferenceInitializer.LABEL_DUMP_UNSAT_CORE_BENCHMARK);
@@ -383,6 +387,34 @@ public class CfgBuilder {
 						.setSolverMode(solverMode).setAdditionalOptions(additionalSmtOptions);
 
 		return SolverBuilder.buildAndInitializeSolver(services, solverSettings, "CfgBuilderScript");
+	}
+
+	/**
+	 * The command of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND_REGEX} if the program uses regular
+	 * expressions but has no symbol of sort {@code RegLan} (cvc5 rejects free ones), that command is not empty and the
+	 * solver is external; otherwise the command of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND}.
+	 */
+	private String chooseExternalSolverCommand(final IPreferenceProvider prefs, final SolverMode solverMode,
+			final Unit unit) {
+		final String command = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND);
+		final String commandForRegex = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND_REGEX);
+		if (commandForRegex.isEmpty() || solverMode == SolverMode.Internal_SMTInterpol) {
+			return command;
+		}
+		final Optional<TypeDeclaration> regLanType = BoogieStringSorts.findRegLanTypeDeclaration(unit);
+		if (regLanType.isEmpty()) {
+			return command;
+		}
+		final Optional<String> regLanSymbolType = BoogieStringSorts.findRegLanSymbol(unit);
+		if (regLanSymbolType.isPresent()) {
+			mLogger.info("The program uses regular expressions, but has a symbol of a type that contains RegLan (type "
+					+ regLanSymbolType.get() + "), which cvc5 rejects when free; the solver of the ICFG stays: "
+					+ command);
+			return command;
+		}
+		mLogger.info("The program uses regular expressions (type " + regLanType.get().getIdentifier()
+				+ "), the solver of the ICFG is: " + commandForRegex);
+		return commandForRegex;
 	}
 
 	private static Expression getNegation(final Expression expr) {

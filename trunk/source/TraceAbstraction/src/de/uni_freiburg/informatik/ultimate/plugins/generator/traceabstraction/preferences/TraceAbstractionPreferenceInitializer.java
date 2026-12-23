@@ -1188,6 +1188,12 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 		 */
 		FOX,
 		/**
+		 * Strategy for the SMT-LIB theory of strings: tries SP/WP with cvc5 and then Z3, the bundled solvers that
+		 * support strings, for every trace. Every other strategy except {@link #FIXED_PREFERENCES} rejects a program
+		 * that uses strings.
+		 */
+		SPIDER,
+		/**
 		 * Bitvector strategy similar to {@link #WOLF}, but no {@link AssertCodeBlockOrder} for Mathsat, and
 		 * {@link InterpolationTechnique#FPandBPonlyIfFpWasNotPerfect} for all solvers.
 		 */

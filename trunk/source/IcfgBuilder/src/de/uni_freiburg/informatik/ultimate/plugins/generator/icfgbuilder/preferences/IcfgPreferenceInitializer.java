@@ -88,6 +88,17 @@ public class IcfgPreferenceInitializer extends UltimatePreferenceInitializer {
 	public static final String LABEL_EXT_SOLVER_COMMAND = "Command for external solver";
 	public static final String DEF_EXT_SOLVER_COMMAND = Z3_DEFAULT;
 
+	public static final String LABEL_EXT_SOLVER_COMMAND_REGEX =
+			"Command for external solver for programs with regular expressions";
+	public static final String DEF_EXT_SOLVER_COMMAND_REGEX = CVC5;
+	private static final String DESC_EXT_SOLVER_COMMAND_REGEX = "Used instead of \"" + LABEL_EXT_SOLVER_COMMAND
+			+ "\" if the program uses regular expressions (a type with the attribute {:builtin \"RegLan\"}) but has no "
+			+ "variable, constant or function of a type that contains RegLan (cvc5 rejects free ones), and if the SMT "
+			+ "solver is external. The solver of the ICFG does the simplifications, quantifier eliminations and "
+			+ "predicate comparisons; on regular expressions z3 runs into its time limit where cvc5 decides. On other "
+			+ "string queries z3 is the stronger one. Empty: use \"" + LABEL_EXT_SOLVER_COMMAND
+			+ "\" for every program.";
+
 	public static final String LABEL_EXT_SOLVER_LOGIC = "Logic for external solver";
 	public static final String DEF_EXT_SOLVER_LOGIC = "ALL";
 
@@ -144,6 +155,8 @@ public class IcfgPreferenceInitializer extends UltimatePreferenceInitializer {
 				new UltimatePreferenceItem<>(LABEL_FAKE_NON_INCREMENTAL_SCRIPT, DEF_FAKE_NON_INCREMENTAL_SCRIPT,
 						PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_EXT_SOLVER_COMMAND, DEF_EXT_SOLVER_COMMAND, PreferenceType.String),
+				new UltimatePreferenceItem<>(LABEL_EXT_SOLVER_COMMAND_REGEX, DEF_EXT_SOLVER_COMMAND_REGEX,
+						DESC_EXT_SOLVER_COMMAND_REGEX, PreferenceType.String),
 				new UltimatePreferenceItem<>(LABEL_EXT_SOLVER_LOGIC, DEF_EXT_SOLVER_LOGIC, PreferenceType.String),
 				new UltimatePreferenceItem<>(LABEL_CODE_BLOCK_SIZE, DEF_CODE_BLOCK_SIZE, PreferenceType.Combo,
 						CodeBlockSize.values()),

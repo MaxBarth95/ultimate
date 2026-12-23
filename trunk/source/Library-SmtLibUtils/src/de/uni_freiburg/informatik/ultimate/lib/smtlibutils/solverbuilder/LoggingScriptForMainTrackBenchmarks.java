@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.StringSorts;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.TermClassifier;
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
 import de.uni_freiburg.informatik.ultimate.logic.Logics;
@@ -260,6 +261,7 @@ public class LoggingScriptForMainTrackBenchmarks extends LoggingScriptForNonIncr
 			postprocessCommandStack(final LinkedList<ArrayList<ISmtCommand<?>>> commandStack, final LBool sat) {
 		final ArrayDeque<ISmtCommand<?>> tmp = new ArrayDeque<>();
 		final TermClassifier tc = new TermClassifier();
+		boolean usesStrings = false;
 		final Iterator<ArrayList<ISmtCommand<?>>> it = commandStack.descendingIterator();
 		while (it.hasNext()) {
 			final ArrayList<ISmtCommand<?>> commands = it.next();
@@ -268,6 +270,7 @@ public class LoggingScriptForMainTrackBenchmarks extends LoggingScriptForNonIncr
 				if (command instanceof AssertCommand) {
 					final AssertCommand ac = (AssertCommand) command;
 					tc.checkTerm(ac.getTerm());
+					usesStrings = usesStrings || StringSorts.findUse(ac.getTerm()).isPresent();
 					tmp.addFirst(command);
 				} else if (command instanceof DeclareFunCommand) {
 					final DeclareFunCommand dfc = (DeclareFunCommand) command;
@@ -281,7 +284,8 @@ public class LoggingScriptForMainTrackBenchmarks extends LoggingScriptForNonIncr
 		}
 		tmp.add(new CheckSatCommand());
 		tmp.add(new ExitCommand());
-		final Logics logic = determineLogic(tc);
+		// the term classifier sees no strings nested in other sorts, and there is no logic for strings with arrays
+		final Logics logic = usesStrings ? Logics.ALL : determineLogic(tc);
 		final ArrayList<ISmtCommand<?>> result = new ArrayList<>(buildPreamble(logic, sat, getSourceInfo()));
 		result.addAll(tmp);
 		return Collections.singletonList(result);
