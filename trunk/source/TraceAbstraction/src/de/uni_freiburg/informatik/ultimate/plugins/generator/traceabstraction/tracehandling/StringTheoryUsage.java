@@ -38,6 +38,7 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.I
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.ICallAction;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IInternalAction;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IReturnAction;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableDatatypes;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableFunctionSymbol;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.DeclarableSortSymbol;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.HistoryRecordingScript;
@@ -200,6 +201,16 @@ public final class StringTheoryUsage {
 			if (sortSymbol.getDefinition() != null && StringSorts.containsStringSort(sortSymbol.getDefinition())) {
 				return Optional.of(String.format("sort %s is defined as %s", sortSymbol.getName(),
 						sortSymbol.getDefinition()));
+			}
+			return Optional.empty();
+		}
+		if (declarable instanceof DeclarableDatatypes) {
+			// containsStringSort follows the fields of the constructors, also into other datatypes
+			for (final Sort datatype : ((DeclarableDatatypes) declarable).getSorts()) {
+				if (StringSorts.containsStringSort(datatype)) {
+					return Optional.of(String.format("datatype %s has a field whose sort contains String or RegLan",
+							datatype));
+				}
 			}
 			return Optional.empty();
 		}
