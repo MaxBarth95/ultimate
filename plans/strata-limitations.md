@@ -180,9 +180,12 @@ rejects only strings, regular expressions and `cover`.
 - **B2a done** (`f48935b1cd`): bound variables are shown by their Strata names (`StrataBoundNames`), except where
   that name clashes with another identifier of the quantifier. Two tests were added, and the regression folder
   under the three settings passes (552 runs).
-- **B2b next:** the free-requires `assume`, marked `generated "freeRequires"`. `StrataSupportChecker` skips the
-  witness check for every generated `assume` (meant for `datatypeFacts`). So it must keep checking `freeRequires`,
-  or `PluginDatatypeNotExistsFreeRequires` would no longer be rejected.
+- **B2b done** (`d102bb022e`): the free-requires `assume` is marked `generated "freeRequires"` and hidden from
+  traces. `StrataSupportChecker` skips the witness check only for `datatypeFacts`, so free preconditions are still
+  checked. In the golden tests only the marker changes in three source maps. The regression folder passes
+  (552 runs), with a new trace check in `s10a_free_requires_control`.
+- `havoc x` for `var x;` stays: it is Strata's own declaration (LIMITATIONS §5.1 says so).
+- **Open: B5** (documents).
 
 ### B1. Alternating quantifiers in `Statements2TransFormula.skolemize`
 - When the prefix starts with ∃ and alternates, keep the formula unskolemized, as for a ∀ prefix. This mirrors
