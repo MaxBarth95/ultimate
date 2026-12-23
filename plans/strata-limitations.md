@@ -185,7 +185,8 @@ rejects only strings, regular expressions and `cover`.
   checked. In the golden tests only the marker changes in three source maps. The regression folder passes
   (552 runs), with a new trace check in `s10a_free_requires_control`.
 - `havoc x` for `var x;` stays: it is Strata's own declaration (LIMITATIONS §5.1 says so).
-- **Open: B5** (documents).
+- **B5 done** (branch `strata-limitations-boogie`): LIMITATIONS §7.1 (the CFG route per open item), census step 16
+  and the PLAN status. **The round is complete.** Nothing is pushed.
 
 ### B1. Alternating quantifiers in `Statements2TransFormula.skolemize`
 - When the prefix starts with ∃ and alternates, keep the formula unskolemized, as for a ∀ prefix. This mirrors
