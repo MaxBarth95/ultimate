@@ -1345,7 +1345,7 @@ def emitCall (pname : String) (args : List (CallArg Core.Expression))
     return (ins, outs, frees)
   emitFacts fs r
   for f in frees do
-    emit s!"assume {f};" r
+    emit s!"assume {f};" r (generated := some "freeRequires")
   let insS := ", ".intercalate ins.toList
   if outs.isEmpty then emit s!"call {ci.bname}({insS});" r
   else emit s!"call {", ".intercalate outs.toList} := {ci.bname}({insS});" r

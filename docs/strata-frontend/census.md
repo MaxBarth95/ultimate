@@ -263,3 +263,41 @@ Greedy order (each round lifts the feature that unblocks the most programs not y
   Strata leaves unknown, no opposite verdict) and times out on 34, which keep a lambda definition (`LAMBDAS.md` §6,
   §8). Ground facts instead of the definitions would avoid those timeouts only under strong conditions
   (`LAMBDAS.md` §7 item 1: the form first proposed is unsound), and would unblock no further program.
+
+## Step 16: the CFG route
+
+The same 2,609 programs (2,631 that type-check) through the CFG route: Strata-fork `coreToCfg` writes cfg-smt JSON,
+and `StrataCfgReader` reads it. The full report, with method and per-program results, is
+`plans/strata-cfg-reader-census.md` on branch `strata-limitations`. The census after cover support is in
+`plans/strata-cfg-reader-u6-report.md` on branch `strata-cfg-reader`.
+
+### Results
+
+| Outcome | Boogie route (step 15) | CFG route, 2026-12-21 (A0) | CFG route with `cover` (U8) |
+|---|---|---|---|
+| accepted | 1,777 of 2,609 (68 %) | 2,318 of 2,599 (89 %) | **2,428 of 2,599 (93 %)** |
+| rejected | 832 | 281 | 171: 157 strings, 14 regular expressions |
+| writer or Strata pass error (exit 1) | 22 | 32 | 32 |
+
+- The 32 exit-1 programs of the writer are 22 Strata pass errors (as here), 8 programs with a label that Strata
+  reserves (`$__callElimPre_`, `$__callElimAssume_`), and 2 that need polymorphic recursion.
+- **Against the Boogie route (A0):** 1,769 accepted by both, and **549 accepted only by the CFG route**. 281 are
+  rejected by both, all for strings, `cover` or regular expressions. The 8 with reserved labels are the only programs
+  accepted here and not there.
+- The 549 use mostly what this plugin rejects: parametric types (166), sequences (103), datatype quantifiers that
+  need a witness (102), symbolic `rec` applications (81) and polymorphic procedures (69).
+- **Verdicts:** on the 214 full-set programs that both routes accept, 199 have the same verdict and none is opposite
+  (`strata-cfg-reader` U8). Wherever the CFG route depends on a construct without an exact encoding, the edge is
+  marked `abstraction`, and a counterexample through it is reported as unknown.
+
+### What it means
+
+- On the CFG route, only strings and regular expressions are left as rejections. Broad support for them is planned in
+  the session `strata-strings` (branch `strata-strings`).
+- The limits of the CFG route are those of Strata's own SMT encoding. The writer bugs found while measuring this were
+  fixed in Strata-fork `cfg-export`:
+  - a dropped spurious-model marker;
+  - a dropped dead `cover`, which gave a wrong SAFE;
+  - definitions of recursive functions without per-constructor axioms, which gave a wrong UNSAFE (`083a1549`,
+    `f24a1ca6`).
+

@@ -1,6 +1,6 @@
 # Strata Core frontend for Ultimate Automizer: implementation plan
 
-Status: **steps 0-15 done; step 15 supports function-typed values and lambdas in the plugin, see `LAMBDAS.md`.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
+Status: **steps 0-16 done; step 15 supports function-typed values and lambdas in the plugin, see `LAMBDAS.md`; step 16 measures the CFG route and closes small limitations, see `plans/strata-limitations.md`.** The exporter follows the design rule in [Who supports what](#who-supports-what). Limitations and design choices: `LIMITATIONS.md`. How the exchange between exporter and plugin works, with a worked example: `EXCHANGE.md`. Each later step ends with a commit and push. Steps 10 to 14 follow each other without waiting for approval, as decided on 2026-12-19.
 
 Other languages through Strata (Python via Strata-Python, and Laurel) into Ultimate, measured on 20 December 2026: `python.md`. Solidity (Strata-Solidity) and Java (jverify), 21 December 2026: `other-languages.md`. The six branches that followed from it, combined and measured on 22 December 2026: `combined.md`.
 
@@ -553,6 +553,23 @@ expressiveness against Strata, soundness and results: `LAMBDAS.md`; the plan: `p
   verdict.
 - **Docs:** `LAMBDAS.md`, `census.md` step 15, `LIMITATIONS.md` (§1.3, §3.1, §4.6, §5.2, §5.3, §6, §7), `EXCHANGE.md`
   §3, plugin README.
+
+### Step 16: limitations, with the CFG route first (done)
+
+- The plan is `plans/strata-limitations.md` (branch `strata-limitations`). It was decided on 2026-12-20: small,
+  sound steps, and the CFG route first.
+- **CFG route** (branch `strata-limitations`, from `strata-cfg-reader`):
+  - census A0 (`census.md` step 16);
+  - writer fixes in Strata-fork `cfg-export`, reported and checked (A1);
+  - the cancellation is kept when a killed solver's stack cannot be restored (A2);
+  - rejections, type errors and exceptions are named on the CLI line (A5).
+  - `cover` came from `strata-cfg-reader` (U8). Strings went to the session `strata-strings`.
+- **Boogie route** (branch `strata-limitations-boogie`, from `strata-ultimate-bugfixes`):
+  - bound variables are shown by their Strata names in traces (B2a, `StrataBoundNames`);
+  - the `assume` of a callee's free requires is left out of traces (B2b);
+  - this documentation (B5).
+  - The other planned items were already done there: alternating quantifiers (task D), over-approximation (task B)
+    and axiom scope (task C).
 
 ### Steps 10-14: the exporter exports everything Strata supports (overview)
 Each step moves a group of refusals from the exporter to the plugin. Afterwards the exporter writes the construct,

@@ -93,7 +93,8 @@ may also carry:
   Free clauses are not checked and have none. Strata names unlabelled clauses itself (`Test_ensures_1`).
 - `generated`: the statement on this line has no Strata counterpart, and Ultimate leaves it out of counterexamples:
   `inoutEntry` (`g := g$in` at the start of a body), `measure` (`$dec1 := m`, the measure at the start of an
-  iteration) or `datatypeFacts` (the `assume` of the [datatype facts](#step-6-datatypes) of the next statement).
+  iteration), `datatypeFacts` (the `assume` of the [datatype facts](#step-6-datatypes) of the next statement) or
+  `freeRequires` (the `assume` of a callee's free precondition before a call).
 
 `procedures` maps each Boogie procedure to the Strata procedure or lemma it comes from (`kind` `procedure`,
 `opaqueBody` for `P$body`, or `lemma` for `lemma$L`), with the line of its declaration, and maps its parameters and

@@ -387,8 +387,8 @@ would avoid the timeouts of §5.2 but are sound only under strong conditions (`L
 
 | Gap | Evidence |
 |---|---|
-| Quantified variables are shown as `x$q0`. `StrataNames` does not strip `$qN` (nor `$exitN`, `$tN`, `$fN`), as the exporter README says | `StrataNames.java` `GENERATED_SUFFIX`; `PLAN.md` step 5 |
-| The `assume` of a callee's free requires, and `havoc x` for a local without a value, appear in traces | `PLAN.md` step 5; `Export.lean` `emitCall` (not marked generated) |
+| A bound variable keeps its Boogie name `x$qN` in a trace only where its Strata name would clash with another identifier of the quantifier (e.g. two nested binders named `x`); otherwise it is shown as `x`. `$exitN`, `$tN`, `$fN` are labels and do not appear in traces | `StrataBoundNames.java`; `results_bound_names*.core.st` |
+| `havoc x` for a local without a value appears in traces. It stands for Strata's own declaration `var x;`, so it stays. (The `assume` of a callee's free requires before a call is now marked `generated "freeRequires"` and left out of traces) | `PLAN.md` step 5; `Export.lean` `emitCall`; `s10a_free_requires_control.core.st` |
 | Statements stay in Boogie syntax, printed with Strata names (`call g := Step(g, i == 0);`) | plugin README |
 | Values of datatype variables are not shown | exporter README "Completeness" |
 | When Ultimate merges two checks, the custom message is lost | `PLAN.md` step 5 (not re-verified) |
@@ -518,3 +518,26 @@ step 15), in the census's greedy order where it applies.
     - The Strata tests do not run in Ultimate's CI.
     - Moving the Strata pin is a separate step.
     - Commit `92ce61a1e3`'s source map is unreadable by today's plugin (eval finding 4).
+
+### 7.1 The same items on the CFG route
+
+The CFG route is a second way from Strata into Ultimate. Strata-fork's `coreToCfg` writes Strata's own SMT encoding
+as cfg-smt JSON, and the plugin `StrataCfgReader` reads it (branch `strata-cfg-reader`). The writer exports everything
+Strata supports; the reader rejects what Ultimate does not support. It accepts **2,428 of 2,599** exported programs
+(after cover support; `census.md` step 16), against 1,777 of 2,609 here. On the full-set programs that both routes
+accept, no verdict is opposite.
+
+| Item above | CFG route | Where |
+|---|---|---|
+| 1. Lambdas; quantifiers over function types | Lambdas as Strata lifts them. A quantifier over a function type is exported, and its obligation is marked `abstraction`, so a counterexample is unknown, as `strata verify` reports it | Strata-fork `cfg-export` `6bb8c8c8`, `3541c52d` |
+| 2. Strings and regular expressions | Rejected (157 and 14 programs); broad support is planned | session `strata-strings`, branch `strata-strings` |
+| 2. Sequences, sets | Accepted: Strata's encoding as a declared sort with axioms, and `(Array T Bool)` | census step 16 |
+| 3. `cover` | Supported: each cover has its own result | `strata-cfg-reader` `607375da1e` |
+| 4. Polymorphism | Accepted, except 2 programs with polymorphic recursion, which the writer refuses | census step 16 |
+| 5. Symbolic `rec` applications | Calls on values are unfolded as Strata's evaluator does. An edge that still applies such a function is marked `abstraction`, so a counterexample is unknown | Strata-fork `cfg-export` `083a1549`, `f24a1ca6` |
+| 6. Datatypes | Native SMT-LIB datatypes; no witness rule | `strata-cfg-reader` U7 |
+| 7. Axiom scope | Does not arise: axioms are per graph | cfg-smt format |
+| 9. Alternating quantifiers | Fixed in `TransFormulaBuilder` (U6c) | `strata-cfg-reader` |
+| 11. "No result" on the CLI line | Rejections, type errors and exceptions are named | `strata-limitations` A5 |
+
+The round that measured and closed these items is `plans/strata-limitations.md` (branch `strata-limitations`).
