@@ -167,6 +167,15 @@ rejects only strings, regular expressions and `cover`.
 
 ## Phase B: small Boogie-route fixes (worktree `ultimate-strata`, branch `strata-lambdas`)
 
+**Status 2026-12-23:** most of Phase B was done meanwhile by other sessions, on `strata-ultimate-bugfixes` and
+`strata-frontends-merged` (`docs/strata-frontend/frontend-branches-report.md` there):
+- B1 is task D (`9d96b7f456`). Checked here with the three programs: they now agree with `strata verify`.
+- B3 is task B (`strata-overapprox`), with a setting and more constructs.
+- B4 is task C (`strata-late-axioms`), the exact scope encoding.
+- A2 is also covered there by task H (`d6d57902cb`, `Scriptor` counts a pop only once z3 confirms it). The change
+  on this branch is then defensive only: a failed restore no longer replaces the cancellation.
+- **Open: B2** (`$qN` names and the free-requires `assume` in traces) and B5 (documents).
+
 ### B1. Alternating quantifiers in `Statements2TransFormula.skolemize`
 - When the prefix starts with ∃ and alternates, keep the formula unskolemized, as for a ∀ prefix. This mirrors
   U6c's `TransFormulaBuilder` fix.
