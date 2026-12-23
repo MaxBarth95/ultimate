@@ -1,0 +1,58 @@
+{
+ "format": "cfg-smt",
+ "version": 1,
+ "source": "reglanvar-safe (hand-written, plan step 9)",
+ "declarations": [],
+ "graphs": [
+  {
+   "name": "main",
+   "variables": [
+    {
+     "name": "x",
+     "sort": "String"
+    },
+    {
+     "name": "r",
+     "sort": "RegLan"
+    }
+   ],
+   "axioms": [],
+   "initial": "start",
+   "locations": [
+    {
+     "id": "start"
+    },
+    {
+     "id": "l0"
+    },
+    {
+     "id": "l1"
+    },
+    {
+     "id": "error#0",
+     "error": {
+      "label": "p0",
+      "kind": "assert"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "l0",
+     "assume": "(str.in_re x r)"
+    },
+    {
+     "from": "l0",
+     "to": "l1",
+     "assume": "(= x \"a\")"
+    },
+    {
+     "from": "l1",
+     "to": "error#0",
+     "assume": "(not (str.in_re \"a\" r))"
+    }
+   ]
+  }
+ ]
+}

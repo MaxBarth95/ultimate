@@ -1,0 +1,46 @@
+{
+ "format": "cfg-smt",
+ "version": 1,
+ "source": "functions-unsafe (hand-written, plan step 9)",
+ "declarations": [],
+ "graphs": [
+  {
+   "name": "main",
+   "variables": [
+    {
+     "name": "x",
+     "sort": "String"
+    }
+   ],
+   "axioms": [],
+   "initial": "start",
+   "locations": [
+    {
+     "id": "start"
+    },
+    {
+     "id": "l0"
+    },
+    {
+     "id": "error#0",
+     "error": {
+      "label": "p0",
+      "kind": "assert"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "l0",
+     "assume": "(= x \"a1b1\")"
+    },
+    {
+     "from": "l0",
+     "to": "error#0",
+     "assume": "(not (= (str.replace_all x \"1\" \"2\") \"a2b1\"))"
+    }
+   ]
+  }
+ ]
+}

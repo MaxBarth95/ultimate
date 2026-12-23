@@ -1,0 +1,17 @@
+#Settings for Strata Core programs as control-flow graphs in the cfg-smt format (toolchain AutomizerStrata.xml)
+#For programs that use the SMT theory of strings (sorts String, RegLan): the refinement strategy SPIDER (cvc5, then z3);
+#the default settings (WOLF) reject such programs with a named reason. Otherwise the same as strata-Reach-Automizer_Default.epf.
+file_export_version=3.0
+#Strata Core programs (.core.st) need the Strata executable: set it on the command line with --stratacfg.path.to.strata.executable <path>
+\!/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=
+@de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=0.0.1
+#every error location gets its own verdict
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Stop\ after\ first\ violation\ was\ found=false
+#bit-vector strategy (MathSAT, Bitwuzla, Z3; each only if it supports every sort of the program); also proves the integer examples
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ refinement\ strategy=SPIDER
+#division by zero as in SMT-LIB 2.6 and Strata: (bvudiv x 0) is all ones, (bvurem x 0) is x
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/MathSAT\ divides\ by\ zero\ as\ SMT-LIB=true
+\!/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding=
+@de.uni_freiburg.informatik.ultimate.plugins.blockencoding=0.0.1
+#keeps error locations whose edges are infeasible, so that they still get a verdict of their own
+/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding/Remove\ infeasible\ edges=false

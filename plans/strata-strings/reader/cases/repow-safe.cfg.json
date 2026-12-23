@@ -1,0 +1,33 @@
+{
+ "format": "cfg-smt",
+ "version": 1,
+ "source": "repow-safe (hand-written, plan step 9)",
+ "declarations": [],
+ "graphs": [
+  {
+   "name": "main",
+   "variables": [],
+   "axioms": [],
+   "initial": "start",
+   "locations": [
+    {
+     "id": "start"
+    },
+    {
+     "id": "error#0",
+     "error": {
+      "label": "p0",
+      "kind": "assert"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "error#0",
+     "assume": "(not (str.in_re \"aaa\" ((_ re.^ 3) (str.to_re \"a\"))))"
+    }
+   ]
+  }
+ ]
+}
