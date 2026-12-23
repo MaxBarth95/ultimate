@@ -38,5 +38,6 @@ deployment in the session's tmp dir, the cfg-smt exports, the corpus list); adap
 
 Programs for the choice of the ICFG solver (plan item 19): `Det*` each have a symbol whose type contains `RegLan`
 (synonym, array, constant, quantified variable, function) and must keep z3, except `DetNone-safe` (regular expressions
-only as terms), which gets cvc5. `FreeRegLan-safe` (a havocked `RegLan` variable) shows plan item 20: SPIDER's cvc5
-trace check stops with "Regular expression variables are not supported". Run with `ex1.sh <tool> <settings> <file> -ea`.
+only as terms), which gets cvc5. `FreeRegLan-safe`/`-unsafe` (a havocked `RegLan` variable) test plan item 20: SPIDER's
+cvc5 trace check gets "Regular expression variables are not supported" and z3 takes over; the safe one is proved, the
+unsafe one gives "unable to determine feasibility" (z3 answers unknown). Run with `ex1.sh <tool> <settings> <file> -ea`.

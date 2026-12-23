@@ -232,7 +232,20 @@ on `dev`.
         expressions.
 20. SPIDER's cvc5 trace check meets the same limit: on a free `RegLan` variable (e.g. after `havoc r`) the run stops
     with `AssertionError: SMTLIBException: Regular expression variables are not supported` instead of trying z3.
-    No wrong verdict, but a lost one. **Next step**: SPIDER falls back to z3 (exception classification).
+    No wrong verdict, but a lost one.
+    - **Change (user's go-ahead, 2026-12-23):** `TraceCheckReasonUnknown.constructReasonUnknown` classifies exactly
+      this cvc5 message as the new reason `UNSUPPORTED_REGLAN_VARIABLES`, category `KNOWN_IGNORE`. The trace check
+      then reports unknown and the refinement engine tries the next module, z3. cvc5 ends its process after this
+      error (exit code 1); the module's cleanup logs that and continues.
+    - **Limit:** z3 decides such queries only where it needs no value for the `RegLan` symbol (unsatisfiable by
+      congruence); a satisfiable membership in a free `RegLan` it answers unknown. So a violation through a free
+      `RegLan` gives "unable to determine feasibility", never a wrong verdict.
+    - **Test:** JUnit `RegLanVariableTest` (live cvc5 and z3): the cvc5 message is classified as above, a message that
+      differs (no final period) keeps `UNKNOWN`, z3 proves the congruence query unsat and answers unknown on the
+      satisfiable one. 4/4 pass three times in a row; on the old classes the classification test fails.
+      End to end (SPIDER, `-ea`): `FreeRegLan-safe` is proved (cvc5, then z3), `FreeRegLan-unsafe` (in
+      `plans/strata-strings/icfg-solver/`) gives "unable to determine feasibility"; `StringRegex-*`,
+      `StringAxiom-unsafe` and `StringOrder-*` unchanged.
 
 ### F. StrataCfgReader (branch `strata-cfg-reader-strings`, held for the writer fix)
 
