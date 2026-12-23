@@ -10,7 +10,7 @@ A query without answer within QUERY_SECONDS is inconclusive.
 
 usage: vc.py <dir with z3 and cvc5> [program names, default all]
 """
-import os, subprocess, sys
+import os, re, subprocess, sys
 
 # a query without answer in this time counts as inconclusive, never as a verdict
 QUERY_SECONDS = 60
@@ -68,6 +68,11 @@ LOOP_SAFE = [  # each is (premises, claim) and must be valid
 LOOP_UNSAFE_PATH = ['(= n 3)', '(= (str.len (str.++ (str.from_code (- 1)) (str.from_code 97) (str.from_code 97) '
                     '(str.from_code 97))) 3)']
 
+# StringRegex with the RegLan variable digit replaced by its value
+DIGIT = '(re.range (str.from_code 48) (str.from_code 57))'
+REGEX_INLINE = ['(declare-fun s () String)']
+REGEX_INLINE_STEPS = [(kind, re.sub(r'(?<![\w.])digit(?![\w.])', DIGIT, term)) for kind, term in REGEX_STEPS[1:]]
+
 VALUES = ['(declare-fun s () String)', '(declare-fun t () String)']
 VALUES_STEPS = [('assume', '(= s (str.++ (str.++ (str.from_code 34) (str.from_code 92)) '
                            '(str.++ (str.from_code 233) (str.from_code 128512))))'),
@@ -86,6 +91,10 @@ PROGRAMS = {
                                                ('assert', '(str.in_re s ((_ re.loop 1 3) digit))')]),
     'StringRegex-unsafe': (REGEX, REGEX_STEPS + [('assume', '(<= (str.len s) 4)'),
                                                  ('assert', '(str.in_re s ((_ re.loop 1 3) digit))')]),
+    'StringRegexInline-safe': (REGEX_INLINE, REGEX_INLINE_STEPS + [
+        ('assume', '(<= (str.len s) 3)'), ('assert', f'(str.in_re s ((_ re.loop 1 3) {DIGIT}))')]),
+    'StringRegexInline-unsafe': (REGEX_INLINE, REGEX_INLINE_STEPS + [
+        ('assume', '(<= (str.len s) 4)'), ('assert', f'(str.in_re s ((_ re.loop 1 3) {DIGIT}))')]),
     'StringValues-safe': (VALUES, VALUES_STEPS + [('assert', '(= (str.len (str.++ s t)) 5)')]),
     'StringValues-unsafe': (VALUES, VALUES_STEPS + [('assert', '(not (= (str.len (str.++ s t)) 5))')]),
     'StringAxiom-safe': (AXIOM, AXIOM_STEPS + [('assert', '(>= (weight (select a1 0)) 6)')]),

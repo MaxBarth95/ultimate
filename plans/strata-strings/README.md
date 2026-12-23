@@ -33,3 +33,10 @@ deployment in the session's tmp dir, the cfg-smt exports, the corpus list); adap
   says whether they force it.
 - `summ4.sh <settings name>`: the verdict of each example against its `//#` marker, the trace-check modules used, and
   the first exception.
+
+## icfg-solver/
+
+Programs for the choice of the ICFG solver (plan item 19): `Det*` each have a symbol whose type contains `RegLan`
+(synonym, array, constant, quantified variable, function) and must keep z3, except `DetNone-safe` (regular expressions
+only as terms), which gets cvc5. `FreeRegLan-safe` (a havocked `RegLan` variable) shows plan item 20: SPIDER's cvc5
+trace check stops with "Regular expression variables are not supported". Run with `ex1.sh <tool> <settings> <file> -ea`.

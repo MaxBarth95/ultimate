@@ -197,6 +197,43 @@ on `dev`.
       message. FIXED_PREFERENCES with external z3 gives the baseline verdicts. A program without strings under WOLF is
       unchanged.
 
+### E2. IcfgBuilder: cvc5 as the solver of the ICFG for programs with regular expressions (user's request, 2026-12-23)
+
+19. `CfgBuilder.constructAndInitializeSolver`: the solver of the ICFG does the simplifications, quantifier
+    eliminations and predicate comparisons (Hoare triple checks while building the interpolant automaton).
+    - **Today:** z3 with the settings' time limit (svcomp: `-t:4000`) answers none of these queries on regular
+      expressions, so each waits 4–8 s (`StringRegex-safe`: most of its 400 s).
+    - **Measured first for all string programs** (cvc5 as ICFG solver, SPIDER, `-ea`, 4 runs in parallel):
+      cvc5 is 6–8× faster on regular expressions (`StringRegexInline` 211 s → 28 s, 116 s → 19 s) but slower on the
+      other string examples (`StringCode-safe` 28 s → 89 s, `StringConcat-safe` 8 s → 51 s, `StringLoop-safe` 8 s →
+      50 s, `StringOrder-*` 3–8 s → 450 s; `StringSearch` 26 s → 12–18 s). On `StringOrder` cvc5 answers a `str.<`
+      Hoare triple unknown after its 12 s, the automaton then misses a trace, and SPIDER's cvc5 trace check on that
+      trace runs until its time is up (386 s) where z3 proves it in 0.4 s.
+    - **Change, therefore only for regular expressions:** new preference "Command for external solver for programs
+      with regular expressions" (default: the existing `CVC5` command, `--tlimit-per=12000`; empty: off). Hook
+      `chooseExternalSolverCommand`: it is used if the program declares a builtin `RegLan` type and the solver is
+      external. New class `BoogieStringSorts` (ModelCheckerUtils) decides this from the Boogie `Unit`.
+    - **Limit found:** cvc5 1.4.2 rejects every query with a free symbol of sort `RegLan` ("Regular expression
+      variables are not supported", with any option); z3 answers unknown. So a program with a variable, constant,
+      parameter, quantified variable or non-builtin function whose type contains `RegLan` (also via synonyms and
+      arrays) keeps the normal command, and a log line names the type. `StringRegex` (variable `digit`) is such a
+      program; the new pair `StringRegexInline` is the same program with the regular expression inlined.
+    - **Test:** detection programs (synonym, array, constant, quantified variable, function, none) and the string
+      examples, with `StringRegexInline`; programs without strings unchanged.
+    - **Result (2026-12-23, load average about 28 on 8 cores from another session, so only same-moment pairs are
+      timed):**
+      - SPIDER, `-ea`: all 20 string examples give the expected verdict; cvc5 is the ICFG solver exactly for the
+        `StringRegexInline` pair, z3 for the rest. `vc.py` confirms the new pair's verdicts with z3 and cvc5.
+      - Paired, z3 against cvc5 as ICFG solver: `StringRegexInline-safe` 211 s → 28 s, `-unsafe` 116 s → 19 s.
+      - Detection: synonym, array, constant, quantified variable and function keep z3 and name the type; the
+        program with regular expressions only as terms gets cvc5; all proved.
+      - 30 programs without strings under WOLF: same verdicts as the `dev` baseline (two that differed in the loaded
+        batch, a z3 EOF and a timeout, agree when rerun paired with the baseline); no log line about regular
+        expressions.
+20. SPIDER's cvc5 trace check meets the same limit: on a free `RegLan` variable (e.g. after `havoc r`) the run stops
+    with `AssertionError: SMTLIBException: Regular expression variables are not supported` instead of trying z3.
+    No wrong verdict, but a lost one. **Next step**: SPIDER falls back to z3 (exception classification).
+
 ### F. StrataCfgReader (branch `strata-cfg-reader-strings`, held for the writer fix)
 
 14. `CfgSmtReader.SUPPORTED_SORTS` lacks `String` and `RegLan`. `RegLan` occurs as a variable, array, constant and
@@ -209,6 +246,9 @@ on `dev`.
 17. Strata settings select the strategy per run, and WOLF now rejects strings (item 13).
     - **Change:** new `strata-Reach-Automizer_Strings.epf`, which is the Strata settings with SPIDER. The comparison
       harness uses it for programs whose census features include strings or regex.
+17b. The reader builds the script of its ICFG itself (not through `CfgBuilder`), so item 19's choice must be made
+    there too: the command for regular expressions if the export uses `RegLan` and declares no symbol whose sort
+    contains it.
 18. Merge `strata-strings` into the `strata-cfg-reader` stack. Expected conflicts: `scriptResult.cup`,
     `Scriptor`/`NonIncrementalScriptor` (streaming changes) and `StrategyFactory` (`getContentsOfTraceCheck`). WOLF's
     sort filter there stays; the guard runs before it.
@@ -318,7 +358,7 @@ Boogie probe `s1.bpl` (builtin `String`, `str.from_int`, `str.++`, `str.len`; li
     three new string classes (pass only on new) and one test of `QuantifierEliminationDivModTodos` that failed on
     new with "Insufficient ressources" while three JVMs ran; alone it passes twice on old and new.
   - SMTInterpol suites: not rerun, `Library-SMTLIB` is unchanged since step 1 (results there).
-- Follow-up, not changed: on regular expressions the svcomp settings' simplification solver (z3 with `-t:4000`)
+- Follow-up (done as item 19, for programs with regular expressions but no `RegLan` symbols): on regular expressions the svcomp settings' simplification solver (z3 with `-t:4000`)
   answers no query, so every simplification, quantifier elimination and predicate comparison waits 4–8 s
   (`StringRegex-safe`: most of its 400 s). A faster unknown (e.g. cvc5 as the simplification solver for programs
   with strings) would be a separate setting.
