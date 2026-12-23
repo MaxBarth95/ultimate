@@ -140,6 +140,11 @@ public final class StrataSupportChecker {
 	public static final String ARROW = "arrow";
 
 	private static final String UNVERIFIED = "unverified";
+	/**
+	 * The {@code generated} kind of the exporter's {@code assume} of datatype facts, which needs no witness check. Other
+	 * generated assumptions, e.g. a callee's free preconditions ({@code freeRequires}), are checked like any assumption.
+	 */
+	private static final String GENERATED_DATATYPE_FACTS = "datatypeFacts";
 	private static final String VALUE_PLACE = "in a value or condition that later claims can depend on either way";
 	private static final String PROVED_PLACE = "in a formula that is proved";
 
@@ -682,7 +687,7 @@ public final class StrataSupportChecker {
 			checkRecApplications(f);
 			if (value) {
 				checkWitnesses(f, Pol.BOTH, Role.PROVED, VALUE_PLACE);
-			} else if (line == null || line.generated() == null) {
+			} else if (line == null || !GENERATED_DATATYPE_FACTS.equals(line.generated())) {
 				checkWitnesses(f, Pol.POS, Role.ASSUMED, "in an assumption (`assume`)");
 			}
 		} else if (s instanceof AssignmentStatement) {

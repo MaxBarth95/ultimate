@@ -379,7 +379,7 @@ would avoid the timeouts of §5.2 but are sound only under strong conditions (`L
 | Gap | Evidence |
 |---|---|
 | A bound variable keeps its Boogie name `x$qN` in a trace only where its Strata name would clash with another identifier of the quantifier (e.g. two nested binders named `x`); otherwise it is shown as `x`. `$exitN`, `$tN`, `$fN` are labels and do not appear in traces | `StrataBoundNames.java`; `results_bound_names*.core.st` |
-| The `assume` of a callee's free requires, and `havoc x` for a local without a value, appear in traces | `PLAN.md` step 5; `Export.lean` `emitCall` (not marked generated) |
+| `havoc x` for a local without a value appears in traces. It stands for Strata's own declaration `var x;`, so it stays. (The `assume` of a callee's free requires before a call is now marked `generated "freeRequires"` and left out of traces) | `PLAN.md` step 5; `Export.lean` `emitCall`; `s10a_free_requires_control.core.st` |
 | Statements stay in Boogie syntax, printed with Strata names (`call g := Step(g, i == 0);`) | plugin README |
 | Values of datatype variables are not shown | exporter README "Completeness" |
 | When Ultimate merges two checks, the custom message is lost | `PLAN.md` step 5 (not re-verified) |
