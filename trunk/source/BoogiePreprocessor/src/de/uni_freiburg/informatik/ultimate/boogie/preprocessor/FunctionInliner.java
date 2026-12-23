@@ -241,16 +241,20 @@ public class FunctionInliner extends BoogieTransformer implements IUnmanagedObse
 			final FunctionApplication app = (FunctionApplication) expr;
 			final String name = app.getIdentifier();
 			if (mInlinedFunctions.containsKey(name)) {
-				mCurrentScope = new Scope(mCurrentScope);
 				final FunctionDeclaration fdecl = mInlinedFunctions.get(name);
-				final Expression[] args = app.getArguments();
+				// Process the arguments in the scope of the caller, before the parameters are renamed. Otherwise, an
+				// argument that is named like a parameter would be renamed again, e.g., lt(y, x) would become y < y.
+				final Expression[] args = processExpressions(app.getArguments());
+				// The body may only refer to the parameters and to global constants, so the renamings of the caller
+				// must not be applied to it.
+				mCurrentScope = new Scope(mCurrentScope, false);
 				int pnr = 0;
 				for (final VarList vl : fdecl.getInParams()) {
 					if (vl.getIdentifiers().length == 0) {
 						pnr++;
 					} else {
 						for (final String i : vl.getIdentifiers()) {
-							mCurrentScope.addRenaming(i, processExpression(args[pnr]));
+							mCurrentScope.addRenaming(i, args[pnr]);
 							pnr++;
 						}
 					}
@@ -283,6 +287,9 @@ public class FunctionInliner extends BoogieTransformer implements IUnmanagedObse
 						mCurrentScope.addRenaming(ids[idNr],
 								new IdentifierExpression(vl[vlNr].getLocation(), vl[vlNr].getType().getBoogieType(),
 										newname, DeclarationInformation.DECLARATIONINFO_QUANTIFIED));
+					} else {
+						// the bound variable shadows a renaming of the same name, e.g., of a parameter
+						mCurrentScope.removeRenaming(ids[idNr]);
 					}
 					if (newIds != ids) {
 						if (newVl == vl) {
@@ -351,8 +358,17 @@ public class FunctionInliner extends BoogieTransformer implements IUnmanagedObse
 		}
 
 		public Scope(final Scope par) {
+			this(par, true);
+		}
+
+		/**
+		 * @param inheritRenamings
+		 *            if false, the renamings of the parent scope do not apply in the new scope (e.g., in the body of an
+		 *            inlined function). The declared names are always inherited.
+		 */
+		public Scope(final Scope par, final boolean inheritRenamings) {
 			mParent = par;
-			mRenamings = new HashMap<>(par.mRenamings);
+			mRenamings = inheritRenamings ? new HashMap<>(par.mRenamings) : new HashMap<>();
 			mDeclaredName = new HashSet<>(par.mDeclaredName);
 		}
 
@@ -362,6 +378,10 @@ public class FunctionInliner extends BoogieTransformer implements IUnmanagedObse
 
 		public void addRenaming(final String name, final Expression expr) {
 			mRenamings.put(name, expr);
+		}
+
+		public void removeRenaming(final String name) {
+			mRenamings.remove(name);
 		}
 
 		public Expression lookupRenaming(final String name) {
