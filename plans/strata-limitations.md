@@ -153,6 +153,17 @@ rejects only strings, regular expressions and `cover`.
 
 ### A5. CLI line for type errors (`ResultSummarizer`)
 - Name the type error instead of "no result", as commit `adf672e593` did for other errors. Tiny, both routes.
+- **Done (2026-12-23).** Before, an `UnsupportedSyntaxResult`, a `TypeErrorResult` and an `ExceptionOrErrorResult`
+  all ended in "Toolchain returned no result.".
+  - `UnsupportedSyntaxResult` and `TypeErrorResult` now set `SYNTAXERROR` with "short: long" as the description,
+    e.g. `Unsupported Syntax: The sort String is not supported (...)` and
+    `Type Error: Type mismatch (int != bool) in x := true;`. The prefix stays "Unsupported Syntax", which
+    `AutomizerTestDir.sh` greps for.
+  - `ExceptionOrErrorResult` names the error, with the same hunk as `adf672e593` on the frontend branches, so that a
+    merge stays clean.
+  - Checked: a CFG string rejection, a SAFE program, an UNSAFE program, and a Boogie type error.
+  - Both routes profit: on the CFG route every rejection (281 in A0) printed "no result".
+
 
 ## Phase B: small Boogie-route fixes (worktree `ultimate-strata`, branch `strata-lambdas`)
 
