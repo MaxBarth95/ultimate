@@ -27,16 +27,20 @@
 package de.uni_freiburg.informatik.ultimate.smtsolver.external;
 
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
+import de.uni_freiburg.informatik.ultimate.logic.DataType;
 import de.uni_freiburg.informatik.ultimate.logic.FunctionSymbol;
 import de.uni_freiburg.informatik.ultimate.logic.PrintTerm;
+import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 
 /**
  * Prints terms like {@link PrintTerm}, but writes the conversions between bit-vectors and integers, {@code bv2nat} and
- * {@code (_ nat2bv n)}, under the names of one solver, and for Z3 the testers of datatypes {@code ((_ is C) t)} as
- * {@code (is-C t)}: Z3 (4.15) rejects {@code (_ is C)} as ambiguous when the datatype of {@code C} has parameters and is
- * used at two sorts, and it resolves {@code is-C} by the sort of the argument. Like {@link PrintTerm}, it is not
- * recursive, and it costs two checks per subterm.
+ * {@code (_ nat2bv n)}, under the names of one solver, and for Z3 the testers of datatypes {@code ((_ is C) t)} with the
+ * signature of the constructor, {@code ((_ is (C (argument sorts) sort)) t)}. If the datatype of {@code C} has parameters,
+ * Z3 (4.15) rejects {@code (_ is C)} as ambiguous when the datatype is used at two sorts, and it knows neither
+ * {@code (_ is C)} nor {@code is-C} before some command has named the sort of {@code t}, e.g. in
+ * {@code (is-MkPair (MkPair 1 1))}. The signature names the sort. Like {@link PrintTerm}, it is not recursive, and it
+ * costs two checks per subterm.
  *
  * @author Max Barth (Max.Barth@lmu.de)
  */
@@ -44,7 +48,7 @@ public class BvIntConversionPrintTerm extends PrintTerm {
 
 	private final BvIntConversionDialect mDialect;
 	private final String mSolver;
-	private final boolean mTestersAsIsC;
+	private final boolean mTestersWithSignature;
 
 	/**
 	 * @param dialect
@@ -52,21 +56,21 @@ public class BvIntConversionPrintTerm extends PrintTerm {
 	 *            error, since the solver should have been identified before
 	 * @param solver
 	 *            the solver, for error messages
-	 * @param testersAsIsC
-	 *            whether to write the tester {@code (_ is C)} as {@code is-C}
+	 * @param testersWithSignature
+	 *            whether to write the tester {@code (_ is C)} with the signature of {@code C}
 	 */
 	public BvIntConversionPrintTerm(final BvIntConversionDialect dialect, final String solver,
-			final boolean testersAsIsC) {
+			final boolean testersWithSignature) {
 		mDialect = dialect;
 		mSolver = solver;
-		mTestersAsIsC = testersAsIsC;
+		mTestersWithSignature = testersWithSignature;
 	}
 
 	@Override
 	protected void walkTerm(final Term term) {
-		if (mTestersAsIsC && BvIntConversionDetector.isTester(term)) {
+		if (mTestersWithSignature && BvIntConversionDetector.isTester(term)) {
 			final ApplicationTerm app = (ApplicationTerm) term;
-			printApplication(PrintTerm.quoteIdentifier("is-" + app.getFunction().getIndices()[0]), app);
+			printApplication(testerWithSignature(app), app);
 			return;
 		}
 		if (!BvIntConversionDetector.isConversion(term)) {
@@ -86,6 +90,23 @@ public class BvIntConversionPrintTerm extends PrintTerm {
 			function = "(_ " + mDialect.getNat2BvName() + " " + fun.getIndices()[0] + ")";
 		}
 		printApplication(function, app);
+	}
+
+	/**
+	 * @return {@code (_ is (C (argument sorts) sort))}, with the sorts of {@code C} at the sort of the tested term
+	 */
+	private static String testerWithSignature(final ApplicationTerm tester) {
+		final Sort sort = tester.getParameters()[0].getSort().getRealSort();
+		final String name = tester.getFunction().getIndices()[0];
+		final DataType datatype = (DataType) sort.getSortSymbol();
+		final StringBuilder sb = new StringBuilder("(_ is (").append(PrintTerm.quoteIdentifier(name)).append(" (");
+		String separator = "";
+		for (final Sort argument : datatype.getConstructor(name).getArgumentSorts()) {
+			sb.append(separator).append(
+					datatype.getSortVariables() == null ? argument : argument.mapSort(sort.getArguments()));
+			separator = " ";
+		}
+		return sb.append(") ").append(sort).append("))").toString();
 	}
 
 	private void printApplication(final String function, final ApplicationTerm app) {

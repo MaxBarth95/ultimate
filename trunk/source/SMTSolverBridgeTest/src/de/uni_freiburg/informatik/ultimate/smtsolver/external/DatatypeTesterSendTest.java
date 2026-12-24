@@ -48,7 +48,8 @@ import de.uni_freiburg.informatik.ultimate.test.mocks.UltimateMocks;
 
 /**
  * Tests that the testers of datatypes, {@code (_ is C)}, reach the solvers in a form they understand: Z3 rejects
- * {@code (_ is C)} when the datatype of {@code C} has parameters and is used at two sorts.
+ * {@code (_ is C)} when the datatype of {@code C} has parameters and is used at two sorts, and knows neither
+ * {@code (_ is C)} nor {@code is-C} before some command has named the sort at which it is used.
  *
  * @author Max Barth (Max.Barth@lmu.de)
  */
@@ -81,7 +82,7 @@ public class DatatypeTesterSendTest {
 	}
 
 	@Test
-	public void printsIsCOnlyWhenAsked() {
+	public void printsSignatureOnlyWhenAsked() {
 		final Script script = new NoopScript();
 		declare(script);
 		final Term tester = is(script, "Cons", script.term("a"));
@@ -90,7 +91,10 @@ public class DatatypeTesterSendTest {
 		Assert.assertEquals("((_ is Cons) a)", standard.toString());
 		final StringBuilder z3 = new StringBuilder();
 		new BvIntConversionPrintTerm(null, "test", true).append(z3, tester);
-		Assert.assertEquals("(is-Cons a)", z3.toString());
+		Assert.assertEquals("((_ is (Cons (Int (L Int)) (L Int))) a)", z3.toString());
+		final StringBuilder nullary = new StringBuilder();
+		new BvIntConversionPrintTerm(null, "test", true).append(nullary, is(script, "Nil", script.term("b")));
+		Assert.assertEquals("((_ is (Nil () (L S))) b)", nullary.toString());
 		Assert.assertTrue(BvIntConversionDetector.containsTester(script.term("not", tester)));
 		Assert.assertFalse(BvIntConversionDetector.containsTester(script.term("a")));
 	}
@@ -118,6 +122,45 @@ public class DatatypeTesterSendTest {
 			solver.assertTerm(solver.term("=", solver.term("hd", a), solver.numeral(BigInteger.ONE)));
 			Assert.assertEquals(LBool.SAT, solver.checkSat());
 			Assert.assertEquals(LBool.UNSAT, solver.checkSatAssuming(is(solver, "Nil", a)));
+		} finally {
+			solver.exit();
+		}
+	}
+
+	@Test
+	public void z3SortOnlyInTerm() throws IOException {
+		checkSortOnlyInTerm(Z3);
+	}
+
+	@Test
+	public void cvc5SortOnlyInTerm() throws IOException {
+		checkSortOnlyInTerm(CVC5);
+	}
+
+	/**
+	 * No declaration names the sort {@code (pair Int Int)}: it occurs only as the sort of the tested term.
+	 * {@code Mono} has no parameters.
+	 */
+	private static void checkSortOnlyInTerm(final String command) throws IOException {
+		final Scriptor solver = createSolver(command);
+		try {
+			solver.setLogic(Logics.ALL);
+			final Sort[] params = solver.sortVariables("A", "B");
+			solver.declareDatatypes(new DataType[] { solver.datatype("pair", 2) },
+					new DataType.Constructor[][] {
+							{ solver.constructor("MkPair", new String[] { "fst", "snd" }, params) } },
+					new Sort[][] { params });
+			final Sort intSort = solver.sort("Int");
+			solver.declareDatatype(solver.datatype("Mono", 0),
+					new DataType.Constructor[] { solver.constructor("None", new String[0], new Sort[0]),
+							solver.constructor("Some", new String[] { "val" }, new Sort[] { intSort }) });
+			final Term one = solver.numeral(BigInteger.ONE);
+			Assert.assertEquals(LBool.UNSAT,
+					solver.checkSatAssuming(solver.term("not", is(solver, "MkPair", solver.term("MkPair", one, one)))));
+			solver.assertTerm(is(solver, "MkPair", solver.term("MkPair", one, one)));
+			solver.assertTerm(is(solver, "Some", solver.term("Some", one)));
+			Assert.assertEquals(LBool.SAT, solver.checkSat());
+			Assert.assertEquals(LBool.UNSAT, solver.checkSatAssuming(is(solver, "None", solver.term("Some", one))));
 		} finally {
 			solver.exit();
 		}
