@@ -183,3 +183,15 @@ Merging needed only small conflict resolutions (the hook order in `StrataCoreSou
 | F | `strata-datatype-terms` | `ededd6fc2e` |
 | merged | `strata-frontends-merged` | this commit |
 | FunctionInliner | `fix-function-inliner-args` | `151b580a26` (pushed) |
+
+## Update 2026-12-24: `strata-frontends-combined`
+
+The Boogie route now lives on `strata-frontends-combined`, which contains all branches above and tasks G and H. The CFG
+route stays on its own branch, `strata-cfg-reader`. Merged on this day:
+
+- `dev` (`c37ba3cb27`, array elimination);
+- the six `BvIntConversion-*.bpl` regression programs of `bv-int-conversion-solver-dialects`;
+- `492ab9b383`: z3 for the ICFG gets a soft memory limit of 1 GB and a hard limit of 2 GB.
+
+The 71 golden tests of the exporter pass. The full build and the regression folder had not finished when this was
+written.
