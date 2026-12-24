@@ -286,3 +286,14 @@ that matter for it. Nothing is pushed.
   `-ea`: all 12 as expected.
 - Boogie: exporter golden tests, 71 pass; Strata regression folder, 192 files × 3 settings: all as the suite expects
   (6 `TypeErrorResult` for `//#SyntaxError`, which the suite accepts).
+
+### Merge of the remaining branches (user, 2026-12-24)
+
+The two routes stay on separate branches; both are pushed.
+
+- **`strata-cfg-reader`** gets `21f1b8547a` (strings and regular expressions in the reader), by fast-forward to
+  `strata-large-scale-test` `766548d090`, the build of the large-scale test; and the six `BvIntConversion-*.bpl`
+  regression programs of `bv-int-conversion-solver-dialects`.
+- **`strata-frontends-combined`** gets `dev` (`c37ba3cb27`, array elimination), the same six programs, and the z3 memory
+  limits of `492ab9b383`.
+- The datatype testers (`08ba8def83`) are not on the Boogie branch, which has no native datatypes.
