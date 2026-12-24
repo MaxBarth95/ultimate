@@ -64,7 +64,12 @@ public class IcfgPreferenceInitializer extends UltimatePreferenceInitializer {
 			"z3 SMTLIB2_COMPLIANT=true -memory:1024 -smt2 -in -t:12000 auto_config=false smt.array.extensional=false";
 	public static final String Z3_NO_MBQI =
 			"z3 SMTLIB2_COMPLIANT=true -memory:1024 -smt2 -in -t:12000 auto_config=false smt.mbqi=false";
-	public static final String Z3_DEFAULT = "z3 SMTLIB2_COMPLIANT=true -memory:1024 -smt2 -in -t:12000";
+	/**
+	 * Above 1 GB (the high watermark) z3 answers a query with unknown and stays alive; above 2 GB it exits, which ends
+	 * the analysis with an error. z3 can overshoot the watermark, hence the distance between the two.
+	 */
+	public static final String Z3_DEFAULT =
+			"z3 SMTLIB2_COMPLIANT=true -memory:2048 memory_high_watermark_mb=1024 -smt2 -in -t:12000";
 	public static final String Z3_LOW_TIMEOUT = "z3 SMTLIB2_COMPLIANT=true -memory:1024 -smt2 -in -t:2000";
 	public static final String CVC5 = "cvc5 --incremental --print-success --lang smt --tlimit-per=12000";
 	public static final String Princess = "princess +incremental +stdin -timeout=12000";
