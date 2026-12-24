@@ -140,6 +140,39 @@ public class ArrayOccurrenceAnalysis {
 	}
 
 	/**
+	 * Rough estimate of the cost of eliminating the wanted array. The
+	 * {@link de.uni_freiburg.informatik.ultimate.lib.smtlibutils.quantifier.DualJunctionSaa} uses this estimate to
+	 * decide which array eliminatee is tried first.
+	 *
+	 * @return {@link Integer#MAX_VALUE} if our array elimination cannot handle the wanted array (because it occurs as
+	 *         the value of a store or as the argument of a function other than select, store, and equality),
+	 *         otherwise the number of select terms, array equalities, array disequalities, and indices of (nested)
+	 *         stores (also for stores that occur in select-over-store terms), multiplied by the dimension of the
+	 *         wanted array
+	 */
+	public int computeSimpleEliminationCostEstimation() {
+		if (!getOtherFunctionApplications().isEmpty()) {
+			return Integer.MAX_VALUE;
+		}
+		if (!getValueOfStore().isEmpty()) {
+			return Integer.MAX_VALUE;
+		}
+
+		int cost = 0;
+		for (final MultiDimensionalSelectOverNestedStore asos : getArraySelectOverStores()) {
+			cost += asos.getNestedStore().getIndices().size();
+		}
+		for (final MultiDimensionalNestedStore nas : getNestedArrayStores()) {
+			cost += nas.getIndices().size();
+		}
+		cost += getArraySelects().size();
+		cost += getArrayEqualities().size();
+		cost += getArrayDisequalities().size();
+		cost *= new MultiDimensionalSort(mWantedArray.getSort()).getDimension();
+		return cost;
+	}
+
+	/**
 	 * Returns subterms that our algorithm needs for elimination of anti-DER terms. These are the subterms where the
 	 * wanted array occurs on one side (i.e., it is not sufficient that it is just a subterm on one side).
 	 */
