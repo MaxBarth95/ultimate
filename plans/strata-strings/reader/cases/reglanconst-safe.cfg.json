@@ -1,0 +1,37 @@
+{
+ "format": "cfg-smt",
+ "version": 1,
+ "source": "reglanconst-safe (hand-written, plan step 9)",
+ "declarations": [
+  "(declare-const digit RegLan)"
+ ],
+ "graphs": [
+  {
+   "name": "main",
+   "variables": [],
+   "axioms": [
+    "(= digit (re.range \"0\" \"9\"))"
+   ],
+   "initial": "start",
+   "locations": [
+    {
+     "id": "start"
+    },
+    {
+     "id": "error#0",
+     "error": {
+      "label": "p0",
+      "kind": "assert"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "error#0",
+     "assume": "(not (str.in_re \"7\" digit))"
+    }
+   ]
+  }
+ ]
+}

@@ -68,6 +68,7 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.P
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ProgramVarUtils;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.TermVarsFuns;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.Substitution;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.normalforms.UnfTransformer;
@@ -78,6 +79,7 @@ import de.uni_freiburg.informatik.ultimate.logic.DataType;
 import de.uni_freiburg.informatik.ultimate.logic.FormulaUnLet;
 import de.uni_freiburg.informatik.ultimate.logic.PrintTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
+import de.uni_freiburg.informatik.ultimate.logic.QuotedObject;
 import de.uni_freiburg.informatik.ultimate.logic.Rational;
 import de.uni_freiburg.informatik.ultimate.logic.SMTLIBException;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
@@ -120,11 +122,16 @@ import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRela
  *
  * Datatypes are declared in the script too; their constructors and selectors are functions of the theory.
  *
+ * Strings and regular expressions of the SMT-LIB theory of strings are read too: the sorts {@code String} and
+ * {@code RegLan}, string literals with the escapes of SMT-LIB 2.6, and the {@code str.*} and {@code re.*} functions.
+ * Ultimate makes literals canonical ({@code StringLiterals}); a character outside printable ASCII written as is in a
+ * literal is malformed SMT-LIB 2.6 and rejected with {@link Kind#SYNTAX}.
+ *
  * What the reader does not support it rejects with {@link Kind#UNSUPPORTED}, naming it, and it never ignores anything:
  * recursive definitions, sort definitions with parameters, sorts other than {@code Bool}, {@code Int},
- * {@code Real}, bit-vectors, floating-point numbers, arrays and uninterpreted sorts (such as strings, sequences and
- * regular languages), symbols that Ultimate's term parser does not know, other versions of the format, kinds of
- * properties and fields it does not know. Malformed JSON or SMT-LIB text is rejected with {@link Kind#SYNTAX}.
+ * {@code Real}, bit-vectors, floating-point numbers, strings, regular languages, arrays and uninterpreted sorts (such
+ * as sequences), symbols that Ultimate's term parser does not know, other versions of the format, kinds of properties
+ * and fields it does not know. Malformed JSON or SMT-LIB text is rejected with {@link Kind#SYNTAX}.
  */
 public final class CfgSmtReader {
 
@@ -136,8 +143,8 @@ public final class CfgSmtReader {
 	 * The sorts of theories whose values Ultimate handles; an array sort is supported if its arguments are.
 	 * Uninterpreted sorts are supported too.
 	 */
-	private static final Set<String> SUPPORTED_SORTS =
-			Set.of("Bool", "Int", "Real", "BitVec", "FloatingPoint", "RoundingMode", "Array");
+	private static final Set<String> SUPPORTED_SORTS = Set.of("Bool", "Int", "Real", "BitVec", "FloatingPoint",
+			"RoundingMode", "Array", SmtSortUtils.STRING_SORT, SmtSortUtils.REGLAN_SORT);
 	/** The kinds of properties of error locations. */
 	private static final Set<String> KINDS = Set.of("assert", "requires", "ensures", "invariant", "measure", "lemma");
 	/** The fields of the objects of the format; a field that is not known could change the meaning. */
@@ -604,12 +611,6 @@ public final class CfgSmtReader {
 	 */
 	private Term parseTerm(final String text, final List<Bound> vars, final Sort sort, final ILocation loc)
 			throws CfgSmtException {
-		final String literal = stringLiteral(text);
-		if (literal != null) {
-			// the parser may fail on string literals before their sort is checked
-			throw new CfgSmtException(Kind.UNSUPPORTED, loc,
-					"Not supported: the string literal " + quote(literal) + " in the term " + quote(text));
-		}
 		final String rewritten;
 		try {
 			rewritten = Smt27Rewriter.rewrite(text);
@@ -688,37 +689,6 @@ public final class CfgSmtReader {
 		}
 	}
 
-	/** @return the first string literal in the SMT-LIB text {@code text}, or null if it has none */
-	private static String stringLiteral(final String text) {
-		int i = 0;
-		while (i < text.length()) {
-			final char c = text.charAt(i);
-			if (c == '|') {
-				final int end = text.indexOf('|', i + 1);
-				if (end < 0) {
-					return null;
-				}
-				i = end + 1;
-			} else if (c == ';') {
-				final int end = text.indexOf('\n', i);
-				if (end < 0) {
-					return null;
-				}
-				i = end + 1;
-			} else if (c == '"') {
-				int end = i + 1;
-				while (end < text.length() && (text.charAt(end) != '"'
-						|| end + 1 < text.length() && text.charAt(end + 1) == '"')) {
-					end += text.charAt(end) == '"' ? 2 : 1;
-				}
-				return text.substring(i, Math.min(end + 1, text.length()));
-			} else {
-				i++;
-			}
-		}
-		return null;
-	}
-
 	/** Whether the parser failed because it does not know a function symbol or sort. */
 	private static boolean isUnknownSymbol(final Exception e) {
 		final String message = String.valueOf(e.getMessage());
@@ -728,8 +698,8 @@ public final class CfgSmtReader {
 
 	/**
 	 * @return a description of the first subterm of {@code term} that Ultimate does not support (a subterm or bound
-	 *         variable of a sort that is not supported, a constant that is no number or bit-vector, a lambda or match
-	 *         term), or null if there is none
+	 *         variable of a sort that is not supported, a constant that is no number, bit-vector or string literal, a
+	 *         lambda or match term), or null if there is none
 	 */
 	private static String unsupported(final Term term) {
 		final Deque<Term> todo = new ArrayDeque<>();
@@ -746,7 +716,8 @@ public final class CfgSmtReader {
 			}
 			if (t instanceof ConstantTerm) {
 				final Object value = ((ConstantTerm) t).getValue();
-				if (!(value instanceof BigInteger) && !(value instanceof Rational)) {
+				if (!(value instanceof BigInteger) && !(value instanceof Rational)
+						&& !(value instanceof QuotedObject && SmtSortUtils.isStringSort(t.getSort()))) {
 					return "the constant " + quote(t.toString());
 				}
 			} else if (t instanceof ApplicationTerm) {

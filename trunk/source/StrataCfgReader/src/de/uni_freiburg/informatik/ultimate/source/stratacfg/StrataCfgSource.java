@@ -172,7 +172,7 @@ public class StrataCfgSource implements ISource {
 		if (root == null) {
 			return abort(new SyntaxErrorResult(Activator.PLUGIN_ID, fileLocation(input), "The file is empty"));
 		}
-		final ManagedScript script = new ManagedScript(mServices, constructScript(input.getName()));
+		final ManagedScript script = new ManagedScript(mServices, constructScript(input.getName(), root));
 		final CfgSmtReader.Result result;
 		try {
 			result = CfgSmtReader.read(script, root, input.getName());
@@ -284,15 +284,42 @@ public class StrataCfgSource implements ISource {
 		return null;
 	}
 
+	/**
+	 * The command of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND_REGEX} if the file uses regular
+	 * expressions but does not mention the sort RegLan (cvc5 rejects free symbols of that sort), that command is not
+	 * empty and the solver is external; otherwise the command of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND}
+	 * (as {@code CfgBuilder} does for Boogie).
+	 */
+	private String chooseExternalSolverCommand(final IPreferenceProvider prefs, final SolverMode solverMode,
+			final JsonObject root) {
+		final String command = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND);
+		final String commandForRegex = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND_REGEX);
+		if (commandForRegex.isEmpty() || solverMode == SolverMode.Internal_SMTInterpol) {
+			return command;
+		}
+		final CfgSmtRegexUsage usage = CfgSmtRegexUsage.of(root);
+		if (!usage.usesRegularExpressions()) {
+			return command;
+		}
+		if (usage.mentionsRegLan()) {
+			mLogger.info("The file uses regular expressions, but mentions the sort RegLan (a symbol of that sort, which "
+					+ "cvc5 rejects when free); the solver of the ICFG stays: " + command);
+			return command;
+		}
+		mLogger.info("The file uses regular expressions, the solver of the ICFG is: " + commandForRegex);
+		return commandForRegex;
+	}
+
 	private static ILocation fileLocation(final File file) {
 		return new CfgSmtLocation(file.getName());
 	}
 
 	/**
 	 * The script of the IcfgBuilder ({@code CfgBuilder.constructAndInitializeSolver}), from the same settings, with
-	 * logic ALL: formulas of the file may use every theory.
+	 * logic ALL: formulas of the file may use every theory. As there, a file with regular expressions gets the command
+	 * of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND_REGEX} unless it has symbols of sort RegLan.
 	 */
-	private Script constructScript(final String filename) {
+	private Script constructScript(final String filename, final JsonObject root) {
 		final IPreferenceProvider prefs = mServices.getPreferenceProvider(
 				de.uni_freiburg.informatik.ultimate.plugins.generator.icfgbuilder.Activator.PLUGIN_ID);
 		final SolverMode solverMode = prefs.getEnum(IcfgPreferenceInitializer.LABEL_SOLVER, SolverMode.class);
@@ -301,7 +328,7 @@ public class StrataCfgSource implements ISource {
 		final boolean dumpSmtScriptToFile = prefs.getBoolean(IcfgPreferenceInitializer.LABEL_DUMP_TO_FILE);
 		final boolean compressSmtScript = prefs.getBoolean(IcfgPreferenceInitializer.LABEL_COMPRESS_SMT_DUMP_FILE);
 		final String pathOfDumpedScript = prefs.getString(IcfgPreferenceInitializer.LABEL_DUMP_PATH);
-		final String commandExternalSolver = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND);
+		final String commandExternalSolver = chooseExternalSolverCommand(prefs, solverMode, root);
 		final boolean dumpUnsatCoreTrackBenchmark =
 				prefs.getBoolean(IcfgPreferenceInitializer.LABEL_DUMP_UNSAT_CORE_BENCHMARK);
 		final boolean dumpMainTrackBenchmark =

@@ -1,0 +1,82 @@
+{
+ "format": "cfg-smt",
+ "version": 1,
+ "source": "functions-safe (hand-written, plan step 9)",
+ "declarations": [],
+ "graphs": [
+  {
+   "name": "main",
+   "variables": [
+    {
+     "name": "x",
+     "sort": "String"
+    }
+   ],
+   "axioms": [],
+   "initial": "start",
+   "locations": [
+    {
+     "id": "start"
+    },
+    {
+     "id": "l0"
+    },
+    {
+     "id": "error#0",
+     "error": {
+      "label": "p0",
+      "kind": "assert"
+     }
+    },
+    {
+     "id": "error#1",
+     "error": {
+      "label": "p1",
+      "kind": "assert"
+     }
+    },
+    {
+     "id": "error#2",
+     "error": {
+      "label": "p2",
+      "kind": "assert"
+     }
+    },
+    {
+     "id": "error#3",
+     "error": {
+      "label": "p3",
+      "kind": "assert"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "l0",
+     "assume": "(= x \"a1b1\")"
+    },
+    {
+     "from": "l0",
+     "to": "error#0",
+     "assume": "(not (= (str.replace_all x \"1\" \"2\") \"a2b2\"))"
+    },
+    {
+     "from": "l0",
+     "to": "error#1",
+     "assume": "(not (str.is_digit (str.at x 1)))"
+    },
+    {
+     "from": "l0",
+     "to": "error#2",
+     "assume": "(not (str.< \"a\" x))"
+    },
+    {
+     "from": "l0",
+     "to": "error#3",
+     "assume": "(not (str.in_re x (re.++ (str.to_re \"a\") (re.opt (re.range \"0\" \"9\")) (re.* re.allchar))))"
+    }
+   ]
+  }
+ ]
+}

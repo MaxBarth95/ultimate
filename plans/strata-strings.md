@@ -247,13 +247,14 @@ on `dev`.
       `plans/strata-strings/icfg-solver/`) gives "unable to determine feasibility"; `StringRegex-*`,
       `StringAxiom-unsafe` and `StringOrder-*` unchanged.
 
-### F. StrataCfgReader (branch `strata-cfg-reader-strings`, held for the writer fix)
+### F. StrataCfgReader (branch `strata-cfg-reader-strings`; writer fix in Strata `e132cd00`, 2026-12-23)
 
 14. `CfgSmtReader.SUPPORTED_SORTS` lacks `String` and `RegLan`. `RegLan` occurs as a variable, array, constant and
     function sort.
     - **Change:** add both.
 15. `CfgSmtReader.parseTerm` rejects any string literal (`stringLiteral` helper).
-    - **Change:** remove both. A raw non-ASCII character is rejected by item 2 and mapped to `Kind.UNSUPPORTED`.
+    - **Change:** remove both. A raw character outside ASCII in a literal is rejected by item 2; it is malformed
+      SMT-LIB 2.6, so it becomes `Kind.SYNTAX` (plan said UNSUPPORTED), with the message naming the character.
 16. `CfgSmtReader.unsupported(Term)` accepts only `BigInteger`/`Rational` constants.
     - **Change:** also accept a `QuotedObject` of sort `String`; update the class Javadoc.
 17. Strata settings select the strategy per run, and WOLF now rejects strings (item 13).
@@ -262,6 +263,20 @@ on `dev`.
 17b. The reader builds the script of its ICFG itself (not through `CfgBuilder`), so item 19's choice must be made
     there too: the command for regular expressions if the export uses `RegLan` and declares no symbol whose sort
     contains it.
+    - **Change:** new class `CfgSmtRegexUsage` decides on the JSON before the script exists. It reads only the SMT-LIB
+      text (declarations, variable sorts, axioms, `assume` and assigned `term` of edges; labels and abstraction
+      reasons are free text) and splits it into SMT-LIB symbols (skipping literals and comments, unquoting `|re.*|`).
+      Regular expressions are the sort `RegLan` and the 16 theory functions on them (`str.in_re`, `str.to_re`,
+      `re.none` … `re.^`). As `RegLan` is only written where a symbol or bound variable gets that sort, a file that
+      mentions it keeps the normal command (errs towards z3). Hook in `StrataCfgSource.constructScript`.
+    - A first version scanned every string of the file and matched every symbol starting with `re.`: it chose cvc5 for
+      26 more files, among them programs without strings whose error label is `RegLan` or whose abstraction reason
+      mentions `re.loop.` (found by comparing with the census). Test case `freetext-safe`.
+    - Corpus (export 980e7773): 69 files use regular expressions, all among the string programs; 7 mention `RegLan`;
+      62 get cvc5.
+17c. `(_ char #xH)` (SMT-LIB 2.6) fails in the term parser (no hexadecimal index; SMTInterpol's theory has no `char`).
+    - **Change:** `Smt27Rewriter` writes it as the literal of the same character; an index that is not 1–5 hexadecimal
+      digits or above `#x2FFFF` is malformed (`Kind.SYNTAX`, named).
 18. Merge `strata-strings` into the `strata-cfg-reader` stack. Expected conflicts: `scriptResult.cup`,
     `Scriptor`/`NonIncrementalScriptor` (streaming changes) and `StrategyFactory` (`getContentsOfTraceCheck`). WOLF's
     sort filter there stays; the guard runs before it.
@@ -329,6 +344,21 @@ On `strata-cfg-reader-strings`, after the writer's fix and re-export:
 9. **Merge and reader** (14–18): full build, jar `cmp`; census (157/14 rejections → 0, no new kind); all 171 with
    `-ea`. Hand-written cfg-smt files test the symbols the corpus lacks (`""` inside a literal, `(_ char #x41)`,
    `re.diff`, `(_ re.^ n)`, a `RegLan` variable).
+   - **Results (2026-12-23, export 980e7773, `strata-cfg-reader` 44633a36c3 as baseline, both full builds with
+     70/70 product jars equal to `target`):**
+     - Census of all 2,599 exports: baseline rejects 171 (strings 164, regex 7); this branch rejects none, with no new
+       kind of rejection. Accepted 2,425 → 2,596 (3 cover results and 266 writer failures unchanged).
+     - The 21 hand-written cases (`reader/cases`, `-ea`, Strings settings): all as expected. Among them are two
+       datatypes with a String field, and `freetext-safe` (RegLan and re.loop only in a label and an abstraction
+       reason: z3 stays the ICFG solver).
+     - All 171 string programs, `-ea`, 120 s: 70 proved, 72 counterexamples, 24 unknown, 5 at the time limit. None
+       fails an assertion or crashes. In one run the wrapper's kill at the limit ends z3 before Java (EOF in the
+       trace check). The ICFG solver is cvc5 for 62, and z3 for the 7 that mention RegLan; in 4 of those SPIDER
+       falls back from cvc5 to z3.
+     - 60 random programs without strings (with an error location), Default settings, 120 s: same verdicts as the
+       baseline. The one difference is the timeout kill again (e_f9650e5a9b, timeout in both).
+     - Guard fix 1eecb3da75 (datatype declarations, reported by strata-cfg-reader-limitations; merged into
+       strata-cfg-reader as f9c989dce5): e_0abbc50a51 SAFE again under WOLF.
 10. **Verdict comparison** (no code): 171 programs, `TIMEOUT=600`, on mains power, against `strata verify`, check by
     check:
     - no proof where Strata fails a check, and no counterexample where Strata proves one;

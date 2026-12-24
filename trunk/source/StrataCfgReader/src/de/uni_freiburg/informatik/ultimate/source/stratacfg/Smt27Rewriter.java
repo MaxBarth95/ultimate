@@ -40,6 +40,10 @@ import java.util.Set;
  * {@code ((_ int_to_bv n) i)} and the older {@code ((_ int2bv n) i)} as {@code ((_ nat2bv n) i)}, and
  * {@code (sbv_to_int x)} as {@code (- (* 2 (bv2nat x)) (bv2nat ((_ sign_extend 1) x)))}: the sign-extended x is
  * {@code 2^n} larger as an unsigned number than x if the sign bit is set, and equal otherwise.
+ *
+ * The character {@code (_ char #xH)} of the theory of strings (SMT-LIB 2.6), whose hexadecimal index the term parser
+ * does not read, is written as the string literal of the same character, with the escape of SMT-LIB 2.6 (a backslash,
+ * {@code u}, then the hexadecimal code point in braces). H has 1 to 5 hexadecimal digits, at most {@code #x2FFFF}.
  */
 public final class Smt27Rewriter {
 
@@ -51,6 +55,8 @@ public final class Smt27Rewriter {
 	private static final String NAT2BV = "nat2bv";
 	/** The indexed symbols for integer to bit-vector, written as {@code nat2bv}. */
 	private static final Set<String> INT_TO_BV = Set.of("int_to_bv", "int2bv");
+	private static final String CHAR = "char";
+	private static final int MAX_CHAR = 0x2FFFF;
 
 	private Smt27Rewriter() {
 		// static methods only
@@ -64,7 +70,7 @@ public final class Smt27Rewriter {
 	 */
 	public static String rewrite(final String text) {
 		if (PREDICATES.stream().noneMatch(text::contains) && INT_TO_BV.stream().noneMatch(text::contains)
-				&& !text.contains(UBV_TO_INT) && !text.contains(SBV_TO_INT)) {
+				&& !text.contains(UBV_TO_INT) && !text.contains(SBV_TO_INT) && !text.contains(CHAR)) {
 			return text;
 		}
 		final List<String> tokens = tokenize(text);
@@ -86,6 +92,9 @@ public final class Smt27Rewriter {
 		final List<Object> list = new ArrayList<>();
 		for (final Object child : (List<?>) tree) {
 			list.add(rewrite(child));
+		}
+		if (list.size() == 3 && "_".equals(list.get(0)) && CHAR.equals(list.get(1))) {
+			return charLiteral(list.get(2));
 		}
 		if (list.size() == 3 && "_".equals(list.get(0)) && INT_TO_BV.contains(list.get(1))) {
 			return List.of("_", NAT2BV, list.get(2));
@@ -120,6 +129,18 @@ public final class Smt27Rewriter {
 		default -> throw new AssertionError(predicate);
 		};
 		return replacement;
+	}
+
+	/** @return the string literal of {@code (_ char index)} */
+	private static String charLiteral(final Object index) {
+		if (!(index instanceof String) || !((String) index).matches("#x[0-9a-fA-F]{1,5}")) {
+			throw new IllegalArgumentException("(_ char H) needs a hexadecimal H with 1 to 5 digits, not " + text(index));
+		}
+		final int codePoint = Integer.parseInt(((String) index).substring(2), 16);
+		if (codePoint > MAX_CHAR) {
+			throw new IllegalArgumentException("(_ char " + index + ") is above #x2ffff");
+		}
+		return "\"\\u{" + Integer.toHexString(codePoint) + "}\"";
 	}
 
 	/** {@code a} is the smallest signed number: its negation is itself and it is not 0. */
