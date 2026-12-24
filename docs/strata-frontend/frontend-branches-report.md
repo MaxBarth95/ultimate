@@ -193,5 +193,13 @@ route stays on its own branch, `strata-cfg-reader`. Merged on this day:
 - the six `BvIntConversion-*.bpl` regression programs of `bv-int-conversion-solver-dialects`;
 - `492ab9b383`: z3 for the ICFG gets a soft memory limit of 1 GB and a hard limit of 2 GB.
 
-The 71 golden tests of the exporter pass. The full build and the regression folder had not finished when this was
-written.
+Tested on the merged branch:
+
+- The full build succeeds; the 71 golden tests of the exporter pass.
+- Regression programs (`regression/strata` with its 3 settings, `loopcut`, selected `regression/bpl` files), 60 s, with
+  assertions (`-ea`): 648 of 650 runs as expected. The 2 others are timeouts of `LoopSimple` (`AutomizerBpl.epf` and
+  `AutomizerBpl-Strata.epf`). A build from before the merge times out on both as well. Without `-ea` both are SAFE
+  in about 10 s. With `-ea` and 300 s, z3 runs out of memory, before the merge (tested with `AutomizerBpl.epf`) and after.
+- JUnit: 10 failures in the solver bridge, simplification and quantifier elimination tests. In reruns they either also
+  fail with the classes of `dev`, or pass on the merged code (timeouts under load, one flaky Bitwuzla test).
+- Solidity `b2_counter` is still an error: z3 quits after about 10 s of trace abstraction, also with the new limits.
