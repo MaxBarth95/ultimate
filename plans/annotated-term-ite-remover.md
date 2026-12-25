@@ -109,3 +109,23 @@ paths and reads the programs from `E`.
   check. The regression programs are `plans/annotated-term/pattern-in-trace-{safe,unsafe}.cfg.json` instead.
 - **Tests run with JUnit directly on the jars of the frozen tool.** The Maven build in the worktree took older bundles from
   `~/.m2` for the test project (`SmtSortUtils.STRING_SORT` not found).
+
+## Results (2026-12-25)
+
+- **Unit tests:** `AnnotatedTermTest` 14 of 14 pass; the first 13 were also run without the fix and all failed.
+  `UltimateNormalFormTest` and `XnfTransformerTest` pass. `SimplificationTest`: the same two tests
+  (`selectOverConstArray01/02`) fail with and without the fix, since cvc5 needs `--arrays-exp`.
+  `QuantifierEliminationTest`: under load, 2 of 93 tests ran into their own time limit both with and without the fix;
+  run alone, these tests pass with both.
+- **Hand-written programs** (`plans/annotated-term`): safe variant ERROR before, SAFE now; unsafe variant UNSAFE before and now.
+- **The three Python programs:** ERROR before, TIMEOUT (180 s) now, no exception, also with `-ea`.
+  - The time goes into the quantifier elimination of the second counterexample: every simplification of a small atom
+    takes 24 s, which is two z3 checks at their 12 s limit.
+  - The dropped patterns do not explain this: z3 cannot decide the 12 axioms of these programs within 12 s,
+    neither with nor without patterns (the 4 axioms shared by all graphs alone: `sat` at once).
+- **Sample of 30 programs** with patterns and a verdict: same verdicts and same results of all checks. None of them reaches
+  the changed code (before the fix that was always a crash).
+
+Observations, not changed: `NnfTransformer` (with a warning) and `PrenexNormalForm` (without a message) drop annotations
+other than `:pattern`, too. `NonCoreBooleanSubTermTransformer.convert` calls `super.convert` twice for Boolean
+connectives because of a missing `return`; by reading, this only costs time.
