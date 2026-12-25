@@ -1,0 +1,79 @@
+{
+ "format": "cfg-smt",
+ "version": 1,
+ "source": "pattern-in-trace-safe (hand-written)",
+ "declarations": [
+  "(declare-fun f (Int) Int)"
+ ],
+ "graphs": [
+  {
+   "name": "main",
+   "variables": [
+    {
+     "name": "x",
+     "sort": "Int"
+    },
+    {
+     "name": "n",
+     "sort": "Int"
+    }
+   ],
+   "axioms": [],
+   "initial": "start",
+   "locations": [
+    {
+     "id": "start"
+    },
+    {
+     "id": "init"
+    },
+    {
+     "id": "head"
+    },
+    {
+     "id": "init2"
+    },
+    {
+     "id": "error#0",
+     "error": {
+      "label": "check",
+      "kind": "assert"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "from": "start",
+     "to": "init",
+     "assume": "(forall ((k Int)) (! (>= (f k) (ite (> k 10) 1 0)) :pattern ((f k))))"
+    },
+    {
+     "from": "init",
+     "to": "head",
+     "assign": {
+      "variable": "x",
+      "term": "0"
+     }
+    },
+    {
+     "from": "head",
+     "to": "init2",
+     "assume": "(< x n)"
+    },
+    {
+     "from": "init2",
+     "to": "head",
+     "assign": {
+      "variable": "x",
+      "term": "(+ x 1)"
+     }
+    },
+    {
+     "from": "head",
+     "to": "error#0",
+     "assume": "(not (>= (f x) 0))"
+    }
+   ]
+  }
+ ]
+}

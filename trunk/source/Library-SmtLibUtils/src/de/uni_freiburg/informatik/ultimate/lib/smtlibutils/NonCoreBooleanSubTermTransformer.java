@@ -26,15 +26,23 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.smtlibutils;
 
+import java.util.Arrays;
+import java.util.stream.Collectors;
+
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
+import de.uni_freiburg.informatik.ultimate.logic.Annotation;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
 import de.uni_freiburg.informatik.ultimate.logic.LetTerm;
+import de.uni_freiburg.informatik.ultimate.logic.SMTLIBConstants;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.logic.TermTransformer;
 
 /**
  * Transform non-CoreBoolean subterms of a term. Here, we call a term non-CoreBoolean if it is not an ApplicationTerm
  * whose connective is defined by the core theory and whose parameters dot not all have sort Bool.
+ *
+ * Patterns of quantified formulas (annotation <code>:pattern</code>) are kept without any modification, only the
+ * annotated subterm is transformed. Terms with other annotations are not supported.
  *
  * @author Matthias Heizmann
  *
@@ -94,10 +102,27 @@ public abstract class NonCoreBooleanSubTermTransformer {
 				throw new UnsupportedOperationException(NonCoreBooleanSubTermTransformer.class.getSimpleName()
 						+ " does not support " + LetTerm.class.getSimpleName());
 			} else if (term instanceof AnnotatedTerm) {
-				throw new UnsupportedOperationException(NonCoreBooleanSubTermTransformer.class.getSimpleName()
-						+ " does not support " + AnnotatedTerm.class.getSimpleName());
+				convertAnnotatedTerm((AnnotatedTerm) term);
+				return;
 			}
 			super.convert(term);
+		}
+
+		/**
+		 * Transform only the subterm and keep the patterns as they are. We must not transform the terms of a pattern:
+		 * They do not have to be Boolean, and a transformed Boolean term (e.g., a disjunction) may be no legal pattern.
+		 * The unmodified pattern is still legal and has no influence on the semantics of the formula.
+		 */
+		private void convertAnnotatedTerm(final AnnotatedTerm term) {
+			final Annotation[] annotations = term.getAnnotations();
+			if (!Arrays.stream(annotations).allMatch(x -> x.getKey().equals(SMTLIBConstants.PATTERN))) {
+				throw new UnsupportedOperationException(String.format(
+						"%s supports only the annotation %s, but found a term with the annotations %s",
+						NonCoreBooleanSubTermTransformer.class.getSimpleName(), SMTLIBConstants.PATTERN,
+						Arrays.stream(annotations).map(Annotation::getKey).collect(Collectors.joining(", "))));
+			}
+			enqueueWalker(engine -> postConvertAnnotation(term, annotations, getConverted()));
+			pushTerm(term.getSubterm());
 		}
 
 	}

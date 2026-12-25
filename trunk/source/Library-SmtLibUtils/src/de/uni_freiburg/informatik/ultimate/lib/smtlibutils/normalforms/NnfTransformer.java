@@ -278,13 +278,22 @@ public class NnfTransformer {
 					throw new AssertionError("unknown case");
 				}
 			} else if (term instanceof AnnotatedTerm) {
-				mLogger.warn("thrown away annotations " + Arrays.toString(((AnnotatedTerm) term).getAnnotations()));
-				convert(((AnnotatedTerm) term).getSubterm());
+				convert(throwAwayAnnotations((AnnotatedTerm) term));
 			}
+		}
+
+		private Term throwAwayAnnotations(final AnnotatedTerm term) {
+			mLogger.warn("thrown away annotations " + Arrays.toString(term.getAnnotations()));
+			return term.getSubterm();
 		}
 
 		private void convertNot(final Term notParam, final Term notTerm) {
 			assert SmtSortUtils.isBoolSort(notParam.getSort()) : "Input is not Bool";
+			if (notParam instanceof AnnotatedTerm) {
+				// e.g., the body of a negated quantified formula with a pattern
+				convert(SmtUtils.not(mScript, throwAwayAnnotations((AnnotatedTerm) notParam)));
+				return;
+			}
 			final Term pushed = pushNot1StepInside(mScript, notParam, mQuantifierHandling);
 			if (pushed == null) {
 				setResult(notTerm);
