@@ -297,3 +297,11 @@ The two routes stay on separate branches; both are pushed.
 - **`strata-frontends-combined`** gets `dev` (`c37ba3cb27`, array elimination), the same six programs, and the z3 memory
   limits of `492ab9b383`.
 - The datatype testers (`08ba8def83`) are not on the Boogie branch, which has no native datatypes.
+
+### Patterns in the trace check (user, 2026-12-25)
+
+- **`strata-cfg-reader`** gets `5240e08f41` (`IteRemover` and `NnfTransformer` support quantified formulas with a
+  `:pattern`), by fast-forward to `strata-annotated-term`. Three Python programs of the large-scale test ended in an
+  `UnsupportedOperationException`; they now run into the 180 s timeout. Details: `plans/annotated-term-ite-remover.md`.
+- Not on `strata-frontends-combined`: on the Boogie route the CFG builder drops the patterns before the trace check.
+- Tested with the two changed classes patched into the product of the large-scale test; no full build yet.
