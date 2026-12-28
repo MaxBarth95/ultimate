@@ -27,10 +27,12 @@
  */
 package de.uni_freiburg.informatik.ultimate.lib.kinduction;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -45,7 +47,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 
+import de.uni_freiburg.informatik.ultimate.automata.AutomataLibraryException;
 import de.uni_freiburg.informatik.ultimate.automata.nestedword.INestedWordAutomaton;
+import de.uni_freiburg.informatik.ultimate.automata.nestedword.NestedRun;
 import de.uni_freiburg.informatik.ultimate.core.lib.exceptions.ToolchainCanceledException;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IProgressMonitorService;
@@ -61,6 +65,7 @@ import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionS
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.ProcedureSummaries;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.CfgSmtToolkit;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IAction;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramConst;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.PredicateUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.CommuhashNormalFormTransformer;
@@ -74,6 +79,8 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.quantifier.PartialQua
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.quantifier.QuantifierUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.ExternalSolverInterrupter;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.ExternalSolverRestarter;
+import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
+import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
 import de.uni_freiburg.informatik.ultimate.logic.QuantifiedFormula;
 import de.uni_freiburg.informatik.ultimate.logic.SMTLIBException;
 import de.uni_freiburg.informatik.ultimate.logic.Script;
@@ -122,6 +129,20 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  * always sound. With probation, the supplier watches how long the queries take and may interrupt one that an invariant
  * made slow, after publishing a better invariant. k-induction then takes the answer of the supplier's probe, or asks
  * the query again for a violation (see {@link #answer}).
+ * <p>
+ * <b>Shrinking.</b> With {@link ILiveAbstraction}, k-induction learns while it runs which paths between its states can
+ * still be on a feasible error path, e.g. from trace abstraction refining the same program. Between two values of k it
+ * then leaves out the edges of its transition system that are on no such path, see {@link TransitionSystemShrinker},
+ * and goes on at the same k: the pc values stay, so every step of the smaller system is a step of the larger one, and
+ * the base cases asked so far hold for it as well. A violation of the smaller system is one of the program, and since
+ * it has every feasible error path, a proof for it is a proof for the program. Its invariants need not hold on the
+ * whole program, though, so the invariants of a correctness witness are always checked on the whole system, see
+ * {@link #computeWitnessInvariants}.
+ * <p>
+ * <b>Bounded model checking.</b> With a {@link BmcSchedule}, the step case is only asked up to some {@code k}; after
+ * that, k-induction asks just the base case and the forward condition, one more step at a time, and stops taking
+ * invariants. A shrink then keeps the steps already in the solver and leaves the edges out of the new ones only, which
+ * is sound and complete as well, see {@link BmcSchedule}.
  *
  * @param <LETTER>
  *            letter type
@@ -143,7 +164,14 @@ public class KInduction<LETTER extends IAction, STATE> {
 	private final ManagedScript mWorkerMgdScript;
 	private final KILock mKILock = new KILock();
 
-	// What the model of the satisfiable base case took, per step, and the letters a witness can name from it
+	// Set by run() when the base case is satisfiable, reconstructed from mWitness by
+	// KInductionCounterexampleBuilder.
+	NestedRun<LETTER, STATE> mCounterexample;
+	// What the model of the satisfiable base case said. Read in ask() before its pop, null unless UNSAFE.
+	private KInductionWitness mWitness;
+	// Instead of the two above if mWaypointsFromModel: what the model of the satisfiable base case took, per step, and
+	// the letters a witness can name from it
+	private final boolean mWaypointsFromModel;
 	private List<List<CallNode<STATE>>> mChains;
 	// Why the chains, or some of them (null in mChains), could not be read; null if they all could
 	private RuntimeException mChainFailure;
@@ -161,6 +189,15 @@ public class KInduction<LETTER extends IAction, STATE> {
 	private Inconclusive mInconclusive;
 
 	private final IInvariantSupplier<CallNode<STATE>> mInvariantSupplier;
+	// Where the refined abstractions come from, null if k-induction does not shrink its transition system
+	private final ILiveAbstraction<STATE> mLiveAbstraction;
+	private TransitionSystemShrinker<STATE> mShrinker;
+	// How often the transition system has lost edges, which makes the guard names of each new query unique
+	private int mNumShrinks;
+	// From which k on only the base case and the forward condition are asked
+	private final BmcSchedule mBmc;
+	// The injected invariants when the step cases ended, candidates for a correctness witness, null before
+	private Map<Integer, Invariant> mInvariantsBeforeBmc;
 
 	// Shared indexed-constant cache, reused across every push/pop-bracketed SAT query this instance ever issues -
 	// safe because scopes are always cleanly popped between queries.
@@ -170,7 +207,11 @@ public class KInduction<LETTER extends IAction, STATE> {
 	// See PcTransitionSystemFactory.Result. Nothing else of the encoding is kept beyond the system.
 	private IProgramVar mStackPointer;
 	private CounterSort mStackPointerSort;
+	private Set<CallNode<STATE>> mSealedStates;
 	private Map<STATE, Set<STATE>> mComposedEdges;
+	private Set<IProgramVar> mSyntheticVars;
+	// Every program variable by its globally unique id, see programVarOfAux
+	private Map<String, IProgramVar> mProgramVarsById;
 	private IndexedConstantVars mConstants;
 	private KInductionQuery<CallNode<STATE>> mQuery;
 	// pc node of a loop head -> its invariant, over the program variables' term variables
@@ -193,11 +234,15 @@ public class KInduction<LETTER extends IAction, STATE> {
 	 *            whether a solver that an interrupt of the invariant supplier killed is restarted, see
 	 *            {@link #restartSolverAfterInterrupt(String)}; otherwise k-induction waits for the solver to notice the
 	 *            interrupt
+	 * @param waypointsFromModel
+	 *            whether a violation is reported as {@link #getWaypoints()} instead of {@link #getCounterexample()}
 	 */
 	public KInduction(final IUltimateServiceProvider services, final ILogger logger, final CfgSmtToolkit csToolkit,
 			final INestedWordAutomaton<LETTER, STATE> abstraction,
-			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt) {
-		this(services, logger, csToolkit, abstraction, null, invariantSupplier, restartSolverAfterInterrupt);
+			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
+			final boolean waypointsFromModel) throws AutomataLibraryException {
+		this(services, logger, csToolkit, abstraction, null, invariantSupplier, restartSolverAfterInterrupt,
+				waypointsFromModel);
 	}
 
 	/**
@@ -209,12 +254,59 @@ public class KInduction<LETTER extends IAction, STATE> {
 	 *            {@link #buildTransitionSystem}, or {@code null} to build it here
 	 * @param restartSolverAfterInterrupt
 	 *            see
-	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, IInvariantSupplier, boolean)}
+	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, IInvariantSupplier, boolean, boolean)}
+	 * @param waypointsFromModel
+	 *            see
+	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, IInvariantSupplier, boolean, boolean)}
 	 */
 	public KInduction(final IUltimateServiceProvider services, final ILogger logger, final CfgSmtToolkit csToolkit,
 			final INestedWordAutomaton<LETTER, STATE> abstraction,
 			final PcTransitionSystemFactory.Result<STATE> encoding,
-			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt) {
+			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
+			final boolean waypointsFromModel) throws AutomataLibraryException {
+		this(services, logger, csToolkit, abstraction, encoding, invariantSupplier, restartSolverAfterInterrupt,
+				waypointsFromModel, null);
+	}
+
+	/**
+	 * Runs k-induction on {@code abstraction}, on a transition system that shrinks with what {@code liveAbstraction} says,
+	 * see the class javadoc.
+	 *
+	 * @param encoding
+	 *            see
+	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean)}
+	 * @param liveAbstraction
+	 *            which paths between the states of {@code abstraction} can still be on a feasible error path,
+	 *            {@code null} to keep the whole transition system
+	 */
+	public KInduction(final IUltimateServiceProvider services, final ILogger logger, final CfgSmtToolkit csToolkit,
+			final INestedWordAutomaton<LETTER, STATE> abstraction,
+			final PcTransitionSystemFactory.Result<STATE> encoding,
+			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
+			final boolean waypointsFromModel, final ILiveAbstraction<STATE> liveAbstraction)
+			throws AutomataLibraryException {
+		this(services, logger, csToolkit, abstraction, encoding, invariantSupplier, restartSolverAfterInterrupt,
+				waypointsFromModel, liveAbstraction, BmcSchedule.never());
+	}
+
+	/**
+	 * Runs k-induction on {@code abstraction}, on a transition system that shrinks with what {@code liveAbstraction}
+	 * says, with step cases only up to where {@code bmc} says, see the class javadoc.
+	 *
+	 * @param liveAbstraction
+	 *            see
+	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean, ILiveAbstraction)}
+	 * @param bmc
+	 *            up to which k the step case is asked
+	 */
+	public KInduction(final IUltimateServiceProvider services, final ILogger logger, final CfgSmtToolkit csToolkit,
+			final INestedWordAutomaton<LETTER, STATE> abstraction,
+			final PcTransitionSystemFactory.Result<STATE> encoding,
+			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
+			final boolean waypointsFromModel, final ILiveAbstraction<STATE> liveAbstraction, final BmcSchedule bmc)
+			throws AutomataLibraryException {
+		mBmc = bmc;
+		mLiveAbstraction = liveAbstraction;
 		mAbstraction = abstraction;
 		mCsToolkit = csToolkit;
 		mWorkerMgdScript = csToolkit.getManagedScript();
@@ -223,12 +315,13 @@ public class KInduction<LETTER extends IAction, STATE> {
 		mInvariantSupplier = invariantSupplier;
 		mProbation = invariantSupplier.mayInterrupt();
 		mRestartSolver = restartSolverAfterInterrupt;
+		mWaypointsFromModel = waypointsFromModel;
 		run(encoding);
 	}
 
 	/**
 	 * Builds the transition system k-induction runs on, see
-	 * {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean)}.
+	 * {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean)}.
 	 * Building the loop tree composes transition formulas, which locks the script of {@code csToolkit} itself, so it
 	 * must not be locked.
 	 */
@@ -252,7 +345,7 @@ public class KInduction<LETTER extends IAction, STATE> {
 		SAFE, UNSAFE, UNKNOWN
 	}
 
-	private void run(final PcTransitionSystemFactory.Result<STATE> prebuilt) {
+	private void run(final PcTransitionSystemFactory.Result<STATE> prebuilt) throws AutomataLibraryException {
 		mLogger.info("KInduction: starting k-induction");
 		// Building the loop tree composes transition formulas, which declares constants for their aux vars and thus
 		// locks the script itself. So the tree has to be complete before we take the lock for the solver queries.
@@ -270,7 +363,12 @@ public class KInduction<LETTER extends IAction, STATE> {
 		mStackPointerSort = encoding.system().getCounterSort();
 		mSystem = encoding.system();
 		mStackPointer = encoding.stackPointer();
+		mSealedStates = encoding.sealedStates();
 		mComposedEdges = encoding.composedEdges();
+		mSyntheticVars = encoding.syntheticVars();
+		if (mLiveAbstraction != null) {
+			mShrinker = new TransitionSystemShrinker<>(mSystem, mLiveAbstraction, mLogger);
+		}
 		mInvariantSupplier.systemBuilt(mSystem, mWorkerMgdScript);
 		mLogger.info(
 				"KInduction: transition system with %d pc value(s), %d edge(s), %d variable(s), %d loop head(s), "
@@ -296,7 +394,7 @@ public class KInduction<LETTER extends IAction, STATE> {
 			final Verdict verdict = kInduction();
 			mSafe = verdict == Verdict.SAFE;
 			mSolverReturnedUnknown = verdict == Verdict.UNKNOWN;
-			if (verdict == Verdict.UNSAFE) {
+			if (verdict == Verdict.UNSAFE && mWaypointsFromModel) {
 				mWaypoints = new KInductionWaypoints<>(mAbstraction, mChains, mChainFailure, mComposedEdges,
 						mStackPointer != null);
 				if (mWaypoints.getLevel() != KInductionWaypoints.Level.FULL) {
@@ -313,6 +411,11 @@ public class KInduction<LETTER extends IAction, STATE> {
 				}
 				mLogger.info("KInduction: %d waypoint letter(s) from the model, %d state(s) without one",
 						mWaypoints.getLetters().size(), mWaypoints.getNumSuppressedStates());
+			} else if (verdict == Verdict.UNSAFE) {
+				// Still under the lock, but after the base case's pop: reconstruction asserts terms, which would
+				// invalidate the model we are working from. mWitness already holds everything we need from it.
+				mCounterexample = new KInductionCounterexampleBuilder<>(mServices, mLogger, mWorkerMgdScript, mKILock,
+						mCsToolkit, mAbstraction, mSystem, mWitness, mSealedStates).build();
 			}
 		} finally {
 			mWorkerMgdScript.unlock(mKILock);
@@ -326,9 +429,18 @@ public class KInduction<LETTER extends IAction, STATE> {
 			if (!mServices.getProgressMonitorService().continueProcessing()) {
 				throw new ToolchainCanceledException(getClass(), "k-induction at k=" + k);
 			}
-			// The supplier may have learned more since the last k; asking never waits.
-			collectInvariants();
-			final LBool base = answer(Kind.BASE, k);
+			shrink(k);
+			final boolean bmc = mBmc.isBmc(k);
+			if (mBmc.startsAt(k)) {
+				startBmc(k);
+			}
+			if (!bmc) {
+				// The supplier may have learned more since the last k; asking never waits.
+				collectInvariants();
+			}
+			final long baseStart = System.nanoTime();
+			final LBool base = bmc ? askBmcBase(k) : answer(Kind.BASE, k);
+			final long baseMillis = (System.nanoTime() - baseStart) / 1_000_000;
 			mLogger.info("KInduction: k=%d - base case: %s", k, base);
 			if (base == LBool.SAT) {
 				return Verdict.UNSAFE;
@@ -339,16 +451,27 @@ public class KInduction<LETTER extends IAction, STATE> {
 			}
 			if (k > 1) {
 				// Uses just the steps the base case of k declared, see KInductionQuery.prepareForward.
+				final long forwardStart = System.nanoTime();
 				final LBool forward = askForward(k - 1);
 				mLogger.info("KInduction: k=%d - forward condition: %s", k - 1, forward);
+				if (bmc) {
+					mLogger.info("KInduction: k=%d - BMC: base case %d ms, forward condition %d ms, DAG size sent so far "
+							+ "%d", k, baseMillis, (System.nanoTime() - forwardStart) / 1_000_000,
+							mQuery.getAssertedDagSize());
+				}
 				if (forward == LBool.UNSAT) {
 					mProvedK = k - 1;
 					mProofKind = ProofKind.FORWARD;
-					mProofInvariants = new LinkedHashMap<>(mInjectedInvariants);
+					// In bounded model checking nothing was assumed, but what was before is a good witness candidate.
+					mProofInvariants = new LinkedHashMap<>(bmc ? mInvariantsBeforeBmc : mInjectedInvariants);
 					return Verdict.SAFE;
 				}
 				// unknown proves nothing, but the forward condition only adds to plain k-induction: go on with the
 				// step case
+			}
+			if (bmc) {
+				// an unknown forward condition proves nothing either; the next base case may still find a violation
+				continue;
 			}
 			// The step case of k is larger than the base case of k, so check the deadline again.
 			if (!mServices.getProgressMonitorService().continueProcessing()) {
@@ -370,6 +493,65 @@ public class KInduction<LETTER extends IAction, STATE> {
 				return Verdict.UNKNOWN;
 			}
 			// step case SAT: not yet inductive, unroll once more
+		}
+	}
+
+	/**
+	 * Restricts the transition system to the edges the latest live letters leave, if they leave fewer than before, see
+	 * the class javadoc. The steps in the solver are those of the larger system, so they go, and a new query sends the
+	 * steps of the smaller one at the next {@link KInductionQuery#prepare}. Never waits.
+	 *
+	 * @param k
+	 *            the k about to be asked, for the log
+	 */
+	private void shrink(final int k) {
+		if (mShrinker == null || !mShrinker.update()) {
+			return;
+		}
+		if (mBmc.isBmc(k)) {
+			// The steps in the solver are those of larger systems, which bounded model checking may keep, see
+			// BmcSchedule: only the steps from now on leave the edges out.
+			mNumShrinks++;
+			mLogger.info("KInduction: k=%d - goes on with %d of %d edge(s) of the transition system (shrunk %d "
+					+ "time(s)), keeping the steps in the solver", k,
+					mSystem.getNumEdges() - mSystem.getNumDisabledEdges(), mSystem.getNumEdges(), mNumShrinks);
+			return;
+		}
+		mQuery.retire();
+		mNumShrinks++;
+		mQuery = new KInductionQuery<>(mSystem, mWorkerMgdScript, mKILock, mConstants, true, "_shrunk" + mNumShrinks);
+		mLogger.info("KInduction: k=%d - goes on with %d of %d edge(s) of the transition system (shrunk %d time(s))", k,
+				mSystem.getNumEdges() - mSystem.getNumDisabledEdges(), mSystem.getNumEdges(), mNumShrinks);
+	}
+
+	/** @return whether the transition system k-induction asked its last queries on has lost edges */
+	public boolean hasShrunk() {
+		return mShrinker != null && mShrinker.hasShrunk();
+	}
+
+	/**
+	 * Ends the step cases before {@code k}, the first k of bounded model checking: invariants change no answer of a
+	 * query from INIT, so they go, and the supplier is told it is no longer needed.
+	 */
+	private void startBmc(final int k) {
+		mLogger.info("KInduction: k=%d - no step case after k=%d, bounded model checking from now on, without the %d "
+				+ "injected invariant(s)", k, mBmc.getLastStepCaseK(), mInjectedInvariants.size());
+		mInvariantsBeforeBmc = new LinkedHashMap<>(mInjectedInvariants);
+		mInjectedInvariants.clear();
+		mInvariantSupplier.stepCasesOver();
+	}
+
+	/**
+	 * Asks the base case for {@code k} in bounded model checking. The invariant supplier is not told about it, so its
+	 * probation does not interrupt it; an interrupt meant for a query before is answered by asking again.
+	 */
+	private LBool askBmcBase(final int k) {
+		while (true) {
+			final LBool result = ask(Kind.BASE, k);
+			if (result != null) {
+				return result;
+			}
+			mLogger.info("KInduction: an interrupt hit the base case at k=%d, asking it again", k);
 		}
 	}
 
@@ -424,7 +606,12 @@ public class KInduction<LETTER extends IAction, STATE> {
 		if (result == LBool.SAT && kind == Kind.BASE) {
 			// The model dies with this scope, so it has to be read now. The constants themselves were declared by
 			// prepare(k), i.e. outside the push, and survive the pop.
-			mChains = readChains(k);
+			if (mWaypointsFromModel) {
+				mChains = readChains(k);
+			} else {
+				mWitness = extractWitness(k);
+				mLogger.info("KInduction: violation found, model says %s", mWitness);
+			}
 		}
 		mWorkerMgdScript.pop(mKILock, 1);
 		return result;
@@ -521,7 +708,7 @@ public class KInduction<LETTER extends IAction, STATE> {
 		for (int j = 0; j < k && pcValues[j] != PcTransitionSystem.FINAL; j++) {
 			try {
 				chains.add(mSystem.getChainOfStep(j, pcValues[j], pcValues[j + 1], declared, mWorkerMgdScript,
-						term -> holdsInModel(script, term)));
+						term -> holdsInModel(script, term), mQuery.disabledEdgesOfBaseCaseStep(j, k)));
 			} catch (final ToolchainCanceledException e) {
 				throw e;
 			} catch (final RuntimeException e) {
@@ -569,6 +756,157 @@ public class KInduction<LETTER extends IAction, STATE> {
 		return pcValues;
 	}
 
+	/**
+	 * Reads the model of a satisfiable base case: the pc and the stack pointer of every state, and the values
+	 * {@link KInductionWitness} describes. Must be called after {@code checkSat} returned {@code sat} and before the
+	 * {@code pop} of that query. Asks for the values of constants the query declared only, see
+	 * {@link IndexedConstantVars#declaredOnly()}.
+	 */
+	private KInductionWitness extractWitness(final int k) {
+		final Script script = mWorkerMgdScript.getScript();
+		final List<Term> queried = new ArrayList<>();
+		for (int j = 0; j <= k; j++) {
+			queried.add(mConstants.pc(j));
+		}
+		if (mStackPointer != null) {
+			for (int j = 0; j <= k; j++) {
+				queried.add(mConstants.var(mStackPointer, j));
+			}
+		}
+		final Map<Term, Term> model = getValues(script, queried);
+
+		final int[] pcValues = new int[k + 1];
+		for (int j = 0; j <= k; j++) {
+			pcValues[j] = mSystem.getCounterSort().toInt(model.get(mConstants.pc(j)), "pc_" + j);
+		}
+		int[] stackPointers = null;
+		if (mStackPointer != null) {
+			stackPointers = new int[k + 1];
+			for (int j = 0; j <= k; j++) {
+				stackPointers[j] = mStackPointerSort.toInt(model.get(mConstants.var(mStackPointer, j)),
+						mStackPointer + "_" + j);
+			}
+		}
+
+		// The values the counterexample is replayed with. Now that the pc is known, only what is live is asked for.
+		// Only sorts whose values a solver reports as literals; arrays, which z3 may report as a function of its model
+		// (as-array), are left out, as everywhere in Ultimate (see SmtUtils.isSortForWhichWeCanGetValues).
+		final StepVars declared = mConstants.declaredOnly();
+		final boolean[] fullyPinned = new boolean[k + 1];
+		final List<Map<IProgramVar, Term>> pinConstants = new ArrayList<>();
+		final List<Map<IProgramVar, List<Term>>> versionConstants = new ArrayList<>();
+		final Set<Term> values = new LinkedHashSet<>();
+		for (int j = 0; j <= k; j++) {
+			final Map<IProgramVar, Term> pins = new LinkedHashMap<>();
+			fullyPinned[j] = true;
+			for (final IProgramVar pv : mSystem.getLiveVars(pcValues[j])) {
+				final Term constant = declared.var(pv, j);
+				if (constant == null || mSyntheticVars.contains(pv)) {
+					// No constant: no query mentions it, so nothing constrains it. Synthetic: no run of letters has it.
+					continue;
+				}
+				if (!SmtUtils.isSortForWhichWeCanGetValues(constant.getSort())) {
+					fullyPinned[j] = false;
+					continue;
+				}
+				pins.put(pv, constant);
+				values.add(constant);
+			}
+			pinConstants.add(pins);
+			if (j < k) {
+				final Map<IProgramVar, List<Term>> versions = new LinkedHashMap<>();
+				mSystem.getVersionConstants(j, declared).forEach((pv, terms) -> versions.put(pv, new ArrayList<>(terms)));
+				for (final Map.Entry<TermVariable, List<Term>> aux : mSystem.getAuxConstants(j, declared).entrySet()) {
+					final IProgramVar pv = programVarOfAux(aux.getKey());
+					if (pv != null) {
+						versions.computeIfAbsent(pv, x -> new ArrayList<>()).addAll(aux.getValue());
+					}
+				}
+				versions.keySet().removeAll(mSyntheticVars);
+				versions.keySet().removeIf(pv -> !SmtUtils.isSortForWhichWeCanGetValues(pv.getTermVariable().getSort()));
+				versions.values().forEach(values::addAll);
+				versionConstants.add(versions);
+			}
+		}
+		final Map<IProgramConst, Term> constantTerms = new LinkedHashMap<>();
+		for (final IProgramConst constant : mCsToolkit.getSymbolTable().getConstants()) {
+			if (!SmtUtils.isSortForWhichWeCanGetValues(constant.getDefaultConstant().getSort())) {
+				continue;
+			}
+			constantTerms.put(constant, constant.getDefaultConstant());
+			values.add(constant.getDefaultConstant());
+		}
+		final Map<Term, Term> valueModel = getValues(script, values);
+
+		final List<Map<IProgramVar, Term>> pins = new ArrayList<>();
+		for (int j = 0; j <= k; j++) {
+			final Map<IProgramVar, Term> pinned = new LinkedHashMap<>();
+			for (final Map.Entry<IProgramVar, Term> pin : pinConstants.get(j).entrySet()) {
+				final Term value = valueModel.get(pin.getValue());
+				if (isClosedLiteral(value)) {
+					pinned.put(pin.getKey(), value);
+				} else {
+					fullyPinned[j] = false;
+				}
+			}
+			// A variable live here that the query never mentions has no constant at all; nothing constrains it.
+			pins.add(pinned);
+		}
+		final List<Map<IProgramVar, List<Term>>> candidates = new ArrayList<>();
+		for (int j = 0; j < k; j++) {
+			final Map<IProgramVar, Set<Term>> distinct = new LinkedHashMap<>();
+			for (final Map.Entry<IProgramVar, List<Term>> versions : versionConstants.get(j).entrySet()) {
+				for (final Term constant : versions.getValue()) {
+					final Term value = valueModel.get(constant);
+					if (isClosedLiteral(value)) {
+						distinct.computeIfAbsent(versions.getKey(), x -> new LinkedHashSet<>()).add(value);
+					}
+				}
+			}
+			// What a variable holds at the end of the step is a value it had inside it, too.
+			for (final Map.Entry<IProgramVar, Term> pin : pins.get(j + 1).entrySet()) {
+				distinct.computeIfAbsent(pin.getKey(), x -> new LinkedHashSet<>()).add(pin.getValue());
+			}
+			final Map<IProgramVar, List<Term>> candidatesOfStep = new LinkedHashMap<>();
+			distinct.forEach((pv, terms) -> candidatesOfStep.put(pv, new ArrayList<>(terms)));
+			candidates.add(candidatesOfStep);
+		}
+		final Map<IProgramConst, Term> constants = new LinkedHashMap<>();
+		for (final Map.Entry<IProgramConst, Term> constant : constantTerms.entrySet()) {
+			final Term value = valueModel.get(constant.getValue());
+			if (isClosedLiteral(value)) {
+				constants.put(constant.getKey(), value);
+			}
+		}
+		return new KInductionWitness(k, pcValues, stackPointers, pins, fullyPinned, candidates, constants);
+	}
+
+	/**
+	 * The program variable an auxiliary variable of a composed transition formula stands for: composing names the
+	 * value a variable has in between {@code v_<globally unique id>_<n>}, see
+	 * {@code ManagedScript.constructFreshTermVariable}. {@code null} for any other auxiliary variable. Only used to
+	 * guess values, so a wrong match costs a try, nothing else.
+	 */
+	private IProgramVar programVarOfAux(final TermVariable aux) {
+		if (mProgramVarsById == null) {
+			mProgramVarsById = new HashMap<>();
+			for (final IProgramVar pv : mCsToolkit.getSymbolTable().getGlobals()) {
+				mProgramVarsById.put(pv.getGloballyUniqueId(), pv);
+			}
+			for (final String procedure : mCsToolkit.getProcedures()) {
+				for (final IProgramVar pv : mCsToolkit.getSymbolTable().getLocals(procedure)) {
+					mProgramVarsById.put(pv.getGloballyUniqueId(), pv);
+				}
+			}
+		}
+		final String name = aux.getName();
+		final int index = name.lastIndexOf('_');
+		if (!name.startsWith("v_") || index <= 2 || !name.substring(index + 1).chars().allMatch(Character::isDigit)) {
+			return null;
+		}
+		return mProgramVarsById.get(name.substring(2, index));
+	}
+
 	private static Map<Term, Term> getValues(final Script script, final Collection<Term> terms) {
 		try {
 			// Not ManagedScript.getValue: SmtUtils normalizes what the solver returns, e.g. z3's (- 1) to -1.
@@ -578,6 +916,31 @@ public class KInduction<LETTER extends IAction, STATE> {
 					+ "model, so no counterexample can be extracted. The worker's solver needs a mode that sets "
 					+ ":produce-models (e.g. External_ModelsAndUnsatCoreMode, the default).", e);
 		}
+	}
+
+	/**
+	 * Whether a value from a model means the same outside it: a term without variables that only uses the functions of
+	 * the theories. z3's {@code (_ as-array k!0)}, for example, names a function of its model and is no such term.
+	 */
+	private static boolean isClosedLiteral(final Term value) {
+		if (value == null || value.getFreeVars().length > 0) {
+			return false;
+		}
+		final Deque<Term> todo = new ArrayDeque<>();
+		todo.push(value);
+		while (!todo.isEmpty()) {
+			final Term current = todo.pop();
+			if (current instanceof ConstantTerm) {
+				continue;
+			}
+			if (!(current instanceof final ApplicationTerm app) || !app.getFunction().isIntern()) {
+				return false;
+			}
+			for (final Term param : app.getParameters()) {
+				todo.push(param);
+			}
+		}
+		return true;
 	}
 
 	// ------------------------------------------------------------------------------------------------------------
@@ -712,6 +1075,13 @@ public class KInduction<LETTER extends IAction, STATE> {
 	 * <p>
 	 * Must be called after the constructor, i.e. when the script is not locked: quantifier elimination uses it.
 	 * <p>
+	 * If the transition system has shrunk (see the class javadoc), the proof holds for the program, but an invariant of
+	 * the smaller system need not hold where the program goes off it. Everything here is therefore checked on the whole
+	 * system: {@link #houdini} uses the full-frame step, which keeps every edge, from INIT on, so every invariant it
+	 * returns holds in every reachable state, and whether they prove the program is asked of the whole system too. Only
+	 * the shortcut of step 1 is skipped, since {@code true} proves the whole system only if its own step case of k = 1
+	 * was unsat.
+	 * <p>
 	 * The system is flat: the invariant of a loop head of a callee may mention the variables of its callers, and a
 	 * callee that is unfolded at several call sites has one loop head per call site. The result is by loop head state:
 	 * conjuncts out of scope there are left out, and the call nodes of a state get the disjunction of their invariants.
@@ -739,7 +1109,11 @@ public class KInduction<LETTER extends IAction, STATE> {
 				mProofKind, mProvedK, countConjuncts(injected), countConjuncts(candidates) - countConjuncts(injected));
 		final boolean induction = mProofKind == ProofKind.INDUCTION;
 		WitnessInvariants<STATE> result = null;
-		if (induction && mProvedK == 1 && injected.isEmpty()) {
+		if (hasShrunk()) {
+			mLogger.info("KInduction witness: the proof is for a transition system without %d of its %d edge(s), the "
+					+ "invariants are checked on the whole system", mSystem.getNumDisabledEdges(), mSystem.getNumEdges());
+		}
+		if (induction && mProvedK == 1 && injected.isEmpty() && !hasShrunk()) {
 			// The step case of k = 1 assumed nothing, so true at every loop head is inductive and proves the program.
 			mLogger.info("KInduction witness: k=1 without injected invariants, every loop head gets true");
 			result = publishWitness(Collections.emptyMap(), true, inScope, start);
@@ -1348,13 +1722,30 @@ public class KInduction<LETTER extends IAction, STATE> {
 	}
 
 	/**
-	 * @return the letters a violation witness can name. Only defined if k-induction refuted the program.
+	 * @return the letters a violation witness can name. Only defined if k-induction refuted the program with waypoints
+	 *         from the model.
 	 */
 	public KInductionWaypoints<LETTER, STATE> getWaypoints() {
 		if (mWaypoints == null) {
-			throw new IllegalStateException("k-induction did not refute the program");
+			throw new IllegalStateException("k-induction did not refute the program with waypoints from the model");
 		}
 		return mWaypoints;
+	}
+
+	/**
+	 * @return a run of the abstraction that reaches an accepting state and is feasible, i.e. a genuine counterexample.
+	 *         Only defined if k-induction refuted the program without waypoints from the model.
+	 */
+	public NestedRun<LETTER, STATE> getCounterexample() {
+		if (mSafe || mSolverReturnedUnknown) {
+			throw new UnsupportedOperationException(
+					"k-induction did not refute the program, so there is no " + "counterexample");
+		}
+		if (mCounterexample == null) {
+			throw new IllegalStateException("k-induction refuted the program but no counterexample was built; "
+					+ "KInductionCounterexampleBuilder must either return a run or throw");
+		}
+		return mCounterexample;
 	}
 
 	/**

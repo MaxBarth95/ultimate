@@ -27,6 +27,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -96,8 +97,11 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pa
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.WorkerThreadResult.WorkerType;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.IInvariantSink;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantBacktranslation;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSubscription;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSupplier;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.KInductionWorkerThread;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.LiveAbstractionPublisher;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.valueanalysis.ValueAnalysisWorkerThread;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences.InterpolantAutomatonEnhancement;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer.RefinementStrategy;
@@ -111,6 +115,11 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 
 	/** z3's value of :timeout for no timeout at all. */
 	private static final long Z3_NO_TIMEOUT = 4294967295L;
+	/**
+	 * How many abductions away from a conjunct of an interpolant a candidate invariant may be: the bound on
+	 * strengthenings that makes the abduction of the invariant supplier end.
+	 */
+	private static final int ABDUCTION_MAX_DEPTH = 3;
 
 	/**
 	 * Stack size of the worker threads. The JVM default is far too small for the recursive parts of the workers, e.g.
@@ -129,18 +138,33 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	private int mRetiredWorkers = 0;
 	// TA workers that crashed or retired. They take no more counterexamples.
 	private int mGoneTaWorkers = 0;
-	// Retires the TA workers when the heap fills up, see HeapWatchdog. Null until the workers
+	// k-induction workers that crashed or ended without a verdict. They read no more invariants.
+	private int mGoneKInductionWorkers = 0;
+	// Retires the value analysis and the TA workers when the heap fills up, see HeapWatchdog. Null until the workers
 	// are set up.
 	private HeapWatchdog mHeapWatchdog;
-	// Stops the invariant supplier once no TA worker is left to feed it, see releaseForKInduction()
+	// Stops the invariant supplier once no TA worker is left to feed it or no k-induction worker is left to read it,
+	// see stopInvariantSupplier()
 	private RetirementTimer mInvariantSupplierTimer;
+	// Set once the invariant supplier stopped or crashed and its solver is closed, see stopInvariantSupplier()
+	private boolean mInvariantSupplierStopped;
 	// Set once the last TA worker retired and the abstraction was given up for k-induction: no refinement any more.
 	private boolean mAbstractionReleased;
 	// Collects invariants from the TA workers for the k-induction workers. Null unless there is a
 	// k-induction worker and someone to feed it; runs on mInvariantExec, outside the worker pool, since it never
 	// decides the program.
 	private InvariantSupplier<L, A> mInvariantSupplier;
+	// The script of the invariant supplier, closed when the supplier stops, see stopInvariantSupplier()
+	private ManagedScript mInvariantSupplierScript;
+	// Gives the k-induction workers the refined abstraction after each refinement, so that they shrink their transition
+	// systems. Null unless enabled and there is a k-induction worker and a TA worker that refines the abstraction.
+	private LiveAbstractionPublisher<L> mLiveAbstractionPublisher;
+	// The invariant supplier's subscriptions of the k-induction workers, see stopInvariantSupplierAfterStepCases()
+	private final List<InvariantSubscription> mKInductionSubscriptions = new ArrayList<>();
 	private ExecutorService mInvariantExec;
+	// Runs the value analysis worker, outside the worker pool and the thread limit: it can only refute the program
+	// (or end with UNKNOWN), so it must not take a slot from the workers that decide it. Null unless enabled.
+	private ExecutorService mValueAnalysisExec;
 	// Computed on first use, see bitwuzlaRejectsProgram()
 	private Boolean mBitwuzlaRejectsProgram;
 	private final AtomicBoolean mLoggedZ3InsteadOfBitwuzla = new AtomicBoolean();
@@ -198,9 +222,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	 * threads. Executes each tracecheck in a new thread called worker. This loop, only searches for counterexamples and
 	 * updates the abstraction. The feasiblity check and generalization of interpolant automata is done by the workers.
 	 * <p>
-	 * No worker has a memory budget of its own. When the heap fills up, the {@link HeapWatchdog} retires the TA workers
-	 * one by one. Once the last TA worker retired, the loop gives up its abstraction and the invariant supplier, and
-	 * only k-induction runs on, with the memory they held.
+	 * No worker has a memory budget of its own. When the heap fills up, the {@link HeapWatchdog} retires the value
+	 * analysis first and then the TA workers one by one. Once the last TA worker retired, the loop gives up its
+	 * abstraction and the invariant supplier, and only k-induction runs on, with the memory they held.
 	 *
 	 * @author Max Barth (max.barth@lmu.de)
 	 */
@@ -213,13 +237,17 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 			final PredicateFactoryRefinement stateFactoryForRefinement) {
 		super(name, initialAbstraction, rootNode, csToolkit, predicateFactory, taPrefs, errorLocs, proofProducer,
 				services, transitionClazz, stateFactoryForRefinement);
-		// Start thread pool: one thread per TA and k-induction worker
+		// Start thread pool: one thread per TA and k-induction worker (the value analysis has its own executor)
 		mNumTaWorkers = mPref.getNumTaWorkers();
 		mNumKInductionWorkers = mPref.getNumKInductionWorkers();
 		mThreadLimit = mNumTaWorkers + mNumKInductionWorkers;
 		if (mThreadLimit == 0) {
+			// The value analysis alone can never prove a program.
 			throw new IllegalArgumentException(
 					"The parallel CEGAR loop needs at least one TA worker or one k-induction worker");
+		}
+		if (mPref.shrinkKInductionWithAbstraction() && mNumKInductionWorkers > 0 && mNumTaWorkers > 0) {
+			mLiveAbstractionPublisher = new LiveAbstractionPublisher<>(mLogger);
 		}
 		if (mProofUpdater != null) {
 			if (mPref.differenceSenwa()) {
@@ -266,6 +294,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 			if (mInvariantExec != null) {
 				mInvariantExec.shutdownNow();
 			}
+			if (mValueAnalysisExec != null) {
+				mValueAnalysisExec.shutdownNow();
+			}
 		}
 	}
 
@@ -309,6 +340,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 
 		for (mIteration = 1; mIteration <= mPref.maxIterations(); mIteration++) {
 			abortIfTimeout();
+			stopInvariantSupplierAfterStepCases();
 			boolean abstractionWasRefined = false;
 			mLogger.info(String.format("=== Iteration %s ===", getIteration()));
 
@@ -383,10 +415,33 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 				workerResult = mWorkerResultQueue.poll();
 				continue;
 			}
+			// The value analysis worker reports either a confirmed violation, which it leaves to us to register, or
+			// UNKNOWN. It runs outside the thread limit and can never prove the program, so its UNKNOWN retires none
+			// of the workers that decide it: they go on.
+			if (workerResult.getWorkerType() == WorkerType.VALUE_ANALYSIS && workerResult.noVerdict()) {
+				mLogger.info("Main: %s ended with UNKNOWN, the other workers go on", workerResult.getWorkerType());
+				closeSolverOfStoppedWorker(workerResult);
+				workerResult = mWorkerResultQueue.poll();
+				continue;
+			}
+			if (workerResult.getWorkerType() == WorkerType.VALUE_ANALYSIS) {
+				mLogger.info("Main: %s refuted the program", workerResult.getWorkerType());
+				// Keeps an UNSAFE that a TA worker already registered for the same location.
+				mResultBuilder.addResultForProgramExecution(Result.UNSAFE, workerResult.getProgramExecution(), null,
+						null);
+				mResultBuilder.addResultForAllRemaining(Result.UNKNOWN);
+				shutDownAndDestroy(mDestroyEverything);
+				updateAndPrintStatistics(true);
+				return true;
+			}
 			// A worker that ran to completion without deciding the program (the solver answered unknown). It has
 			// nothing to refine with, so the only thing to do is retire it and let the remaining workers finish.
 			// If it was the last one, nobody is left to decide and the honest answer is UNKNOWN - not a crash.
 			if (workerResult.noVerdict()) {
+				closeSolverOfStoppedWorker(workerResult);
+				if (workerResult.getWorkerType() == WorkerType.KINDUCTION) {
+					kInductionWorkerGone();
+				}
 				mRetiredWorkers += 1;
 				mLogger.warn("Main: %s finished without a verdict (%d of %d worker(s) retired)",
 						workerResult.getWorkerType(), mRetiredWorkers, mThreadLimit);
@@ -458,15 +513,17 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 
 	/**
 	 * @return whether {@link #handleWorkerResults} ends the loop on this result without refining the abstraction: a
-	 *         refutation by k-induction or (if we stop after the first violation) a TA worker, or a proof by
-	 *         k-induction. Each worker registers its violation itself or carries everything the main thread needs, so
-	 *         none of them depends on the operation of the main thread that it interrupts.
+	 *         refutation by k-induction, the value analysis or (if we stop after the first violation) a TA worker, or
+	 *         a proof by k-induction. Each worker registers its violation itself or carries everything the main
+	 *         thread needs, so none of them depends on the operation of the main thread that it interrupts.
 	 */
 	private boolean isVerdict(final WorkerThreadResult<L, A> result) {
 		if (result.workerCrashed() || result.workerRetired() || result.noVerdict()) {
 			return false;
 		}
 		switch (result.getWorkerType()) {
+		case VALUE_ANALYSIS:
+			return true;
 		case KINDUCTION:
 			return result.getAutomatonType() == AbstractCegarLoop.AutomatonType.ERROR
 					|| result.getSubtrahend() == null && result.getAutomatonType() == null;
@@ -553,7 +610,8 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	 * <li>k-induction retires like a worker without a verdict.</li>
 	 * <li>A TA worker: in the integer translation (any strategy but FOX), the run ends with UNKNOWN at once, so that
 	 * Ultimate.py still has the time for the bit-precise run, which may succeed where the integer run failed. In the
-	 * bit-precise run nothing comes after us, so the worker retires and k-induction may still decide the program.</li>
+	 * bit-precise run nothing comes after us, so the worker retires and k-induction and the value analysis may still
+	 * decide the program.</li>
 	 * </ul>
 	 *
 	 * @return true if the CEGAR loop has to terminate
@@ -561,14 +619,20 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	private boolean handleCrashedWorker(final WorkerThreadResult<L, A> workerResult) {
 		final WorkerType workerType = workerResult.getWorkerType();
 		final Throwable cause = workerResult.getCrashCause();
+		closeSolverOfStoppedWorker(workerResult);
 		switch (workerType) {
 		case INVARIANT:
+			// Its solver is closed already, a later stop must not close it again.
+			mInvariantSupplierStopped = true;
 			mLogger.warn("Main: the invariant supplier crashed (%s), k-induction goes on with the invariants it has",
 					cause);
 			return false;
+		case VALUE_ANALYSIS:
+			mLogger.warn("Main: %s crashed (%s), the other workers go on", workerType, cause);
+			return false;
 		case TA:
-			// The counterexample it was checking never comes back.
-			mRunningThreads -= 1;
+			// The counterexample it was checking, if any, never comes back.
+			takeBackCounterexample(workerResult.getCounterexample());
 			mGoneTaWorkers += 1;
 			if (mPref.getRefinementStrategy() != RefinementStrategy.FOX) {
 				mLogger.warn("Main: %s crashed (%s), reporting UNKNOWN to leave the time to the bit-precise analysis",
@@ -577,6 +641,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 			}
 			break;
 		case KINDUCTION:
+			kInductionWorkerGone();
 			break;
 		default:
 			throw new AssertionError("Unknown worker type " + workerType);
@@ -602,11 +667,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		if (workerResult.getWorkerType() != WorkerType.TA) {
 			throw new AssertionError("Only TA workers report their retirement, not " + workerResult.getWorkerType());
 		}
+		closeSolverOfStoppedWorker(workerResult);
 		final IRun<L, ?> counterexample = workerResult.getCounterexample();
-		if (counterexample != null) {
-			mRunningThreads -= 1;
-			mActiveCounterexamples.remove(counterexample.getWord().asList().hashCode());
-		}
+		takeBackCounterexample(counterexample);
 		mGoneTaWorkers += 1;
 		mRetiredWorkers += 1;
 		mLogger.warn("Main: a TA worker retired %s (%d of %d TA worker(s) gone, %d of %d worker(s) retired)",
@@ -623,6 +686,56 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	}
 
 	/**
+	 * A k-induction worker crashed or ended without a verdict. Once none is left, nobody reads the invariants of the
+	 * supplier, so it stops, and the TA workers get the core, the solver and the memory it held.
+	 */
+	private void kInductionWorkerGone() {
+		mGoneKInductionWorkers += 1;
+		if (mGoneKInductionWorkers >= mNumKInductionWorkers) {
+			stopInvariantSupplier("no k-induction worker is left to read it");
+		}
+	}
+
+	/**
+	 * Stops the invariant supplier and closes its solver, if there is one that has not stopped yet: once no TA worker
+	 * is left to feed it, see {@link #releaseForKInduction()}, or no k-induction worker is left to read it, see
+	 * {@link #kInductionWorkerGone()}. The sink drops what the TA workers still submit from now on.
+	 *
+	 * @param reason
+	 *            why the supplier stops, for the log
+	 */
+	private void stopInvariantSupplier(final String reason) {
+		if (mInvariantSupplierTimer == null || mInvariantSupplierStopped) {
+			return;
+		}
+		mInvariantSupplierStopped = true;
+		mInvariantSupplier.stop();
+		mInvariantSupplierTimer.retire(reason);
+		mInvariantExec.shutdownNow();
+		closeSolverOfInvariantSupplier();
+		mLogger.info("Main: stopped the invariant supplier, %s", reason);
+	}
+
+	private InvariantSubscription subscribeKInduction(final ManagedScript script) {
+		final InvariantSubscription subscription = mInvariantSupplier.subscribe(script);
+		mKInductionSubscriptions.add(subscription);
+		return subscription;
+	}
+
+	/**
+	 * Stops the invariant supplier once every k-induction worker only does bounded model checking, which takes no
+	 * invariants, see {@code BmcSchedule}. Looked at whenever the main thread wakes up, so the supplier may run a
+	 * little longer than needed.
+	 */
+	private void stopInvariantSupplierAfterStepCases() {
+		if (mKInductionSubscriptions.isEmpty() || mKInductionSubscriptions.size() < mNumKInductionWorkers
+				|| !mKInductionSubscriptions.stream().allMatch(InvariantSubscription::areStepCasesOver)) {
+			return;
+		}
+		stopInvariantSupplier("every k-induction worker only does bounded model checking");
+	}
+
+	/**
 	 * No TA worker is left, so the abstraction will never be refined again and the invariant supplier gets no more
 	 * interpolants. Both go, so that k-induction, which runs on, gets the memory they held. The abstraction becomes an
 	 * empty automaton, as when k-induction proves the program; {@link #mAbstractionReleased} makes sure that it is
@@ -631,10 +744,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	private void releaseForKInduction() {
 		final Runtime runtime = Runtime.getRuntime();
 		final long before = runtime.totalMemory() - runtime.freeMemory();
-		if (mInvariantSupplierTimer != null) {
-			mInvariantSupplierTimer.retire("no TA worker is left to feed it");
-			mInvariantExec.shutdownNow();
-		}
+		stopInvariantSupplier("no TA worker is left to feed it");
 		final int abstractionSize = mAbstraction.size();
 		mAbstractionReleased = true;
 		mActiveCounterexamples.clear();
@@ -646,6 +756,17 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 				"Main: no TA worker is left, released the abstraction (%d states) and stopped the invariant "
 						+ "supplier for k-induction; the used heap went from %d MB to %d MB live",
 				abstractionSize, before >> 20, (runtime.totalMemory() - runtime.freeMemory()) >> 20);
+	}
+
+	/**
+	 * Closes the solver of the retired invariant supplier. k-induction, if it still runs, copies the invariants it
+	 * already got from the supplier's script without its solver. The main thread does not wait for the supplier to
+	 * stop, so that a verdict of k-induction is not delayed: a query still running fails, which the retired supplier
+	 * takes as its stop, as when the loop shuts down.
+	 */
+	private void closeSolverOfInvariantSupplier() {
+		mInvariantSupplierScript.getScript().exit();
+		mLogger.info("Main: closed the solver of the retired invariant supplier");
 	}
 
 	private boolean reportUnknownAndTerminate() {
@@ -666,11 +787,46 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	}
 
 	/**
-	 * @return how many counterexamples may be checked or wait for a TA worker at once; a TA worker that is gone takes
-	 *         its share with it
+	 * @return how many counterexamples may be out at once: one per TA worker that is not gone, so that a counterexample
+	 *         is only searched for an idle TA worker, which takes it from the queue right away. k-induction takes no
+	 *         counterexamples and has no share.
 	 */
 	private int dispatchLimit() {
-		return mThreadLimit - mGoneTaWorkers;
+		return mNumTaWorkers - mGoneTaWorkers;
+	}
+
+	/**
+	 * A TA worker stopped without a result for the counterexample it was checking, or, if it stopped while it waited,
+	 * maybe left one in the queue that no worker takes now. That counterexample is no longer out: it goes back to the
+	 * search.
+	 *
+	 * @param counterexample
+	 *            the counterexample the worker was checking, or null if it waited for one
+	 */
+	private void takeBackCounterexample(final IRun<L, ?> counterexample) {
+		IRun<L, ?> takenBack = counterexample;
+		if (takenBack == null) {
+			final WorkerThreadTask<L> leftInQueue = mWorkerTaskQueue.poll();
+			takenBack = leftInQueue == null ? null : leftInQueue.getCounterexample();
+		}
+		if (takenBack == null) {
+			return;
+		}
+		mRunningThreads -= 1;
+		mActiveCounterexamples.remove(takenBack.getWord().asList().hashCode());
+	}
+
+	/**
+	 * Closes the solver of a worker whose result is the last it sends: it no longer uses its script. The terms the main
+	 * thread still transfers from that script only need its symbol table, not the solver.
+	 */
+	private void closeSolverOfStoppedWorker(final WorkerThreadResult<L, A> workerResult) {
+		final ManagedScript workerScript = workerResult.getWorkerMgdScript();
+		if (workerScript == null) {
+			throw new AssertionError("The last result of a " + workerResult.getWorkerType() + " worker has no script");
+		}
+		workerScript.getScript().exit();
+		mLogger.info("Main: closed the solver of the stopped %s worker", workerResult.getWorkerType());
 	}
 
 	/**
@@ -757,7 +913,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		final IcfgLocation currentErrorLoc = getErrorLocFromCounterexample();
 		final IUltimateServiceProvider iterationServices = createIterationTimer(currentErrorLoc);
 		int id = 0;
-		mHeapWatchdog = new HeapWatchdog(mLogger, mPref.getTaRetirementHeap());
+		mHeapWatchdog = new HeapWatchdog(mLogger, mPref.getValueAnalysisRetirementHeap(), mPref.getTaRetirementHeap());
 		try {
 			// The supplier's channels must exist before any worker that feeds or reads them.
 			final TransferBetweenMainAndWorker<L, IPredicate> invariantTransfer;
@@ -768,11 +924,13 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 						freshVarPrefix(WorkerType.INVARIANT, id));
 				final RetirementTimer supplierTimer = retirementTimer(iterationServices);
 				mInvariantSupplierTimer = supplierTimer;
+				mInvariantSupplierScript = invariantTransfer.getWorkerCfgSmtToolKit().getManagedScript();
 				mInvariantSupplier = new InvariantSupplier<>(mLogger,
 						iterationServices.getProgressMonitorService().registerChildTimer(iterationServices,
 								supplierTimer),
 						invariantTransfer.getWorkerCfgSmtToolKit(), mWorkerResultQueue,
-						() -> isShuttingDown() || supplierTimer.isRetired(), probationSettings());
+						() -> isShuttingDown() || supplierTimer.isRetired(), probationSettings(),
+						abductionSettings(mPref));
 			} else {
 				invariantTransfer = null;
 			}
@@ -790,6 +948,14 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 			for (int i = 0; i < mNumKInductionWorkers; i++) {
 				// k-induction never retires: it is what the others make room for.
 				mExec.submit(setUpWorkerThread(iterationServices, id, WorkerType.KINDUCTION, null));
+				id++;
+			}
+			if (mPref.useValueAnalysisWorker()) {
+				final RetirementTimer timer = retirementTimer(iterationServices);
+				mHeapWatchdog.watchValueAnalysis(timer);
+				mValueAnalysisExec = Executors.newSingleThreadExecutor(workerThreadFactory("Value Analysis"));
+				mValueAnalysisExec
+						.submit(setUpWorkerThread(iterationServices, id, WorkerType.VALUE_ANALYSIS, timer));
 				id++;
 			}
 		} catch (final InterruptedException e) {
@@ -822,6 +988,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		case INVARIANT:
 			// Builds the same loop tree as k-induction, so it is exposed to the same collision.
 			return "inv_";
+		case VALUE_ANALYSIS:
+			// Mints few variables, but costs nothing and keeps it apart from the main thread for sure.
+			return "va_";
 		default:
 			return "";
 		}
@@ -895,12 +1064,17 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 					predicateFactoryInterpolantAutomata, stateFactoryForRefinement, computeProof, this,
 					mWorkerResultQueue, mWorkerTaskQueue, transferUtils,
 					mInvariantSupplier == null ? IInvariantSupplier.none()
-							: mInvariantSupplier.subscribe(freshToolKit.getManagedScript()));
+							: subscribeKInduction(freshToolKit.getManagedScript()),
+					mLiveAbstractionPublisher);
 		case TA:
 			return new CegarNwaWorkerThread<>(mLogger, mPref, id, mResultBuilder, iterationServices, freshToolKit,
 					predicateFactory, taCheckAndRefinementPrefs, predicateFactoryInterpolantAutomata,
 					stateFactoryForRefinement, computeProof, this, mWorkerResultQueue, mWorkerTaskQueue, transferUtils,
 					invariantSink(interpolantsFeedInvariantSupplier()), retirementTimer);
+		case VALUE_ANALYSIS:
+			return new ValueAnalysisWorkerThread<>(mLogger, mPref, iterationServices, freshToolKit, predicateFactory,
+					taCheckAndRefinementPrefs, predicateFactoryInterpolantAutomata, this, mWorkerResultQueue,
+					transferUtils, mTaskIdentifier, retirementTimer);
 		default:
 			throw new AssertionError("Unknown worker type " + workerType);
 		}
@@ -911,7 +1085,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		if (mRunningThreads > maxActiveThreads) {
 			maxActiveThreads = mRunningThreads;
 		}
-		if (mRunningThreads == mThreadLimit) {
+		if (mRunningThreads == dispatchLimit()) {
 			mIterationsWithMaxThreads += 1;
 		}
 		if (mRunningThreads == 1) {
@@ -976,7 +1150,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 	private WorkerThreadResult<L, A> getWorkerResult(final boolean didntFindCexLastIteration) {
 		WorkerThreadResult<L, A> doneFuture = null;
 
-		// Without a TA worker, only k-induction can still answer, and nothing else is to do.
+		// Without a TA worker, only k-induction and the value analysis can still answer, and nothing else is to do.
 		if (noTaWorkerLeft() || mRunningThreads >= dispatchLimit() || didntFindCexLastIteration) {
 			assert mRunningThreads > 0 || noTaWorkerLeft();
 			mLogger.info("All threads busy, going to sleep.");
@@ -1003,6 +1177,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		mExec.shutdownNow();
 		if (mInvariantExec != null) {
 			mInvariantExec.shutdownNow();
+		}
+		if (mValueAnalysisExec != null) {
+			mValueAnalysisExec.shutdownNow();
 		}
 		final Set<String> destroyedStorables = getServices().getStorage().destroyMarker(marker);
 		if (!destroyedStorables.isEmpty()) {
@@ -1038,6 +1215,9 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 
 		if (mPref.minimizeAbstractionPerWorker()) {
 			minimizeAbstractionIfEnabled();
+		}
+		if (mLiveAbstractionPublisher != null) {
+			mLiveAbstractionPublisher.publish(mAbstraction, threadResult.getAutomatonType(), mRefinementsDone + 1);
 		}
 		mRunningThreads -= 1;
 		mLogger.info("Main: Refinement done.");
@@ -1253,6 +1433,17 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 		final long solverTimeout = timeout.find() ? Long.parseLong(timeout.group(1)) : Z3_NO_TIMEOUT;
 		return new InvariantSupplier.Probation(mPref.getProbationFactor(), mPref.getProbationMinimum() * 1000L,
 				solverTimeout);
+	}
+
+	/**
+	 * @return the settings of the invariant supplier's abductive strengthening of candidates, or {@code null} if it is
+	 *         disabled
+	 */
+	public static InvariantSupplier.Abduction abductionSettings(final TAPreferences pref) {
+		if (!pref.useInvariantAbduction()) {
+			return null;
+		}
+		return new InvariantSupplier.Abduction(ABDUCTION_MAX_DEPTH, pref.getAbductionTimeLimit());
 	}
 
 	/**

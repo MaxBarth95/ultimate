@@ -28,6 +28,7 @@
 package de.uni_freiburg.informatik.ultimate.lib.kinduction;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,8 +81,11 @@ public final class KInductionQuery<STATE> {
 		FORWARD
 	}
 
-	/** A step term as it is sent to the solver, with its DAG size. */
-	private record StepTerm(Term term, long dagSize) {
+	/**
+	 * A step term as it is sent to the solver, with its DAG size and the edges the system left out when it was built,
+	 * see {@link PcTransitionSystem#restrictTo}.
+	 */
+	private record StepTerm(Term term, long dagSize, BitSet disabledEdges) {
 	}
 
 	/**
@@ -141,11 +145,14 @@ public final class KInductionQuery<STATE> {
 	private final StepVars mConstants;
 	private final boolean mKeepStepsInSolver;
 	/** The first step of the base case for {@code k > 1}: the transitions from INIT into anything but FINAL. */
-	private final StepGroup mBaseCaseStart = new StepGroup("ki_guard_base_start");
+	private final StepGroup mBaseCaseStart;
 	/** The first step of the step case for {@code k > 1}, which starts in a state that is not INIT. */
-	private final StepGroup mStepCaseStart = new StepGroup("ki_guard_step_start");
+	private final StepGroup mStepCaseStart;
 	/** Steps {@code 1, 2, ...} of both queries: the transitions neither from INIT nor into FINAL. */
-	private final StepGroup mMiddle = new StepGroup("ki_guard_middle");
+	private final StepGroup mMiddle;
+	/** By index, the edges each step of {@link #mStepCaseStart} and {@link #mMiddle} left out when it was built. */
+	private final List<BitSet> mMiddleDisabledEdges = new ArrayList<>();
+	private BitSet mBaseCaseStartDisabledEdges;
 	/** How many steps from neither INIT nor into FINAL there are, including that of {@link #mStepCaseStart}. */
 	private int mNumMiddleSteps;
 	private boolean mBaseCaseStartBuilt;
@@ -169,6 +176,19 @@ public final class KInductionQuery<STATE> {
 	 */
 	public KInductionQuery(final PcTransitionSystem<STATE> system, final ManagedScript mgdScript, final Object lock,
 			final StepVars constants, final boolean keepStepsInSolver) {
+		this(system, mgdScript, lock, constants, keepStepsInSolver, "");
+	}
+
+	/**
+	 * @param guardSuffix
+	 *            makes the names of the guards of {@code keepStepsInSolver} unique, so that this query can replace
+	 *            another one on the same solver, see {@link #retire}
+	 */
+	public KInductionQuery(final PcTransitionSystem<STATE> system, final ManagedScript mgdScript, final Object lock,
+			final StepVars constants, final boolean keepStepsInSolver, final String guardSuffix) {
+		mBaseCaseStart = new StepGroup("ki_guard_base_start" + guardSuffix);
+		mStepCaseStart = new StepGroup("ki_guard_step_start" + guardSuffix);
+		mMiddle = new StepGroup("ki_guard_middle" + guardSuffix);
 		mSystem = system;
 		mMgdScript = mgdScript;
 		mLock = lock;
@@ -219,6 +239,12 @@ public final class KInductionQuery<STATE> {
 		while (mNumMiddleSteps < k - 1) {
 			final StepTerm step = stepTerm(mNumMiddleSteps, false, false);
 			mLastMiddleStepDagSize = step.dagSize();
+			if (mNumMiddleSteps < mMiddleDisabledEdges.size()) {
+				// sent again after a solver restart
+				mMiddleDisabledEdges.set(mNumMiddleSteps, step.disabledEdges());
+			} else {
+				mMiddleDisabledEdges.add(step.disabledEdges());
+			}
 			(mNumMiddleSteps == 0 ? mStepCaseStart : mMiddle).add(step);
 			mNumMiddleSteps++;
 		}
@@ -232,7 +258,9 @@ public final class KInductionQuery<STATE> {
 		if (k > 1) {
 			mOnlyStep = null;
 			if (!mBaseCaseStartBuilt) {
-				mBaseCaseStart.add(stepTerm(0, true, false));
+				final StepTerm start = stepTerm(0, true, false);
+				mBaseCaseStart.add(start);
+				mBaseCaseStartDisabledEdges = start.disabledEdges();
 				mBaseCaseStartBuilt = true;
 			}
 		}
@@ -285,7 +313,44 @@ public final class KInductionQuery<STATE> {
 
 	private StepTerm stepTerm(final int idx, final boolean fromInit, final boolean intoFinal) {
 		final Term term = mSystem.step(idx, mConstants, mMgdScript, fromInit, intoFinal);
-		return new StepTerm(term, PcTransitionSystem.dagSize(term));
+		return new StepTerm(term, PcTransitionSystem.dagSize(term), mSystem.getDisabledEdges());
+	}
+
+	/**
+	 * The edges step {@code j} of the base case for {@code k} left out when it was built. The system may have been
+	 * restricted further since, see {@link PcTransitionSystem#restrictTo}, so a step built before has fewer, and its
+	 * model may take an edge that is left out by now. Only defined right after {@link #prepare} for {@code k}.
+	 *
+	 * @return the edges to pass to
+	 *         {@link PcTransitionSystem#getChainOfStep(int, int, int, StepVars, ManagedScript, java.util.function.Predicate, BitSet)}
+	 */
+	public BitSet disabledEdgesOfBaseCaseStep(final int j, final int k) {
+		if (j < 0 || j >= k || mLastStepIndex != k - 1) {
+			throw new IllegalArgumentException(
+					"There is no step " + j + " of the base case for k=" + k + ", the last step built is for k="
+							+ (mLastStepIndex + 1));
+		}
+		if (j == k - 1) {
+			return (k == 1 ? mOnlyStep : mLastStep).disabledEdges();
+		}
+		return j == 0 ? mBaseCaseStartDisabledEdges : mMiddleDisabledEdges.get(j);
+	}
+
+	/**
+	 * Takes the steps this query kept in the solver out of it for good, because another query replaces it: asserts the
+	 * negation of each guard, so that the solver can drop the steps behind it. Must be called outside of any
+	 * {@code push}, and this query must not be asked any more.
+	 */
+	public void retire() {
+		if (!mKeepStepsInSolver) {
+			return;
+		}
+		final Script script = mMgdScript.getScript();
+		for (final StepGroup group : List.of(mBaseCaseStart, mStepCaseStart, mMiddle)) {
+			if (group.mGuard != null) {
+				mMgdScript.assertTerm(mLock, SmtUtils.not(script, group.mGuard));
+			}
+		}
 	}
 
 	/**
