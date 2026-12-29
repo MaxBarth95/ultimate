@@ -58,6 +58,7 @@ import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInductionQuery.Invari
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInductionQuery.Kind;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.CallNode;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.CounterSort;
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.ErrorMarker;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.IndexedConstantVars;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem.StepVars;
@@ -143,6 +144,12 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  * that, k-induction asks just the base case and the forward condition, one more step at a time, and stops taking
  * invariants. A shrink then keeps the steps already in the solver and leaves the edges out of the new ones only, which
  * is sound and complete as well, see {@link BmcSchedule}.
+ * <p>
+ * <b>Which error.</b> All error states share {@code pc = FINAL}, so a satisfiable base case alone does not say which
+ * one is reachable. If there are several, the base case has a marker constant that does, see {@link ErrorMarker}. It is
+ * never guessed: if the solver cannot give its value, k-induction only says that some error state is reachable, see
+ * {@link #isViolatedCheckUnknown}. An error state that is no violation (see {@link IErrorStateFilter}) is left out once
+ * it is known to be reachable, and the same k is asked again for the others.
  *
  * @param <LETTER>
  *            letter type
@@ -156,6 +163,8 @@ public class KInduction<LETTER extends IAction, STATE> {
 	 * {@link #restartSolverAfterInterrupt}. z3 took minutes to notice an interrupt on nonlinear arithmetic.
 	 */
 	private static final long KILL_GRACE_MILLIS = 1000;
+
+	private static final String ERROR_MARKER_NAME = "ki_error";
 
 	/** How often the watchdog of {@link #checkSatWithin} looks at the timer. */
 	private static final long WATCHDOG_POLL_MILLIS = 100;
@@ -176,6 +185,12 @@ public class KInduction<LETTER extends IAction, STATE> {
 	// Why the chains, or some of them (null in mChains), could not be read; null if they all could
 	private RuntimeException mChainFailure;
 	private KInductionWaypoints<LETTER, STATE> mWaypoints;
+	// Which error states are violations, and which one the model of the satisfiable base case reaches: null if the
+	// solver could not say
+	private final IErrorStateFilter<STATE> mErrorStateFilter;
+	private ErrorMarker<CallNode<STATE>, STATE> mErrorMarker;
+	private STATE mErrorState;
+	private boolean mModelReadFailed;
 
 	private final CfgSmtToolkit mCsToolkit;
 	private final ILogger mLogger;
@@ -286,7 +301,7 @@ public class KInduction<LETTER extends IAction, STATE> {
 			final boolean waypointsFromModel, final ILiveAbstraction<STATE> liveAbstraction)
 			throws AutomataLibraryException {
 		this(services, logger, csToolkit, abstraction, encoding, invariantSupplier, restartSolverAfterInterrupt,
-				waypointsFromModel, liveAbstraction, BmcSchedule.never());
+				waypointsFromModel, liveAbstraction, BmcSchedule.never(), IErrorStateFilter.allAreViolations());
 	}
 
 	/**
@@ -298,13 +313,16 @@ public class KInduction<LETTER extends IAction, STATE> {
 	 *            {@link #KInduction(IUltimateServiceProvider, ILogger, CfgSmtToolkit, INestedWordAutomaton, PcTransitionSystemFactory.Result, IInvariantSupplier, boolean, boolean, ILiveAbstraction)}
 	 * @param bmc
 	 *            up to which k the step case is asked
+	 * @param errorStateFilter
+	 *            which error states of {@code abstraction} are violations
 	 */
 	public KInduction(final IUltimateServiceProvider services, final ILogger logger, final CfgSmtToolkit csToolkit,
 			final INestedWordAutomaton<LETTER, STATE> abstraction,
 			final PcTransitionSystemFactory.Result<STATE> encoding,
 			final IInvariantSupplier<CallNode<STATE>> invariantSupplier, final boolean restartSolverAfterInterrupt,
-			final boolean waypointsFromModel, final ILiveAbstraction<STATE> liveAbstraction, final BmcSchedule bmc)
-			throws AutomataLibraryException {
+			final boolean waypointsFromModel, final ILiveAbstraction<STATE> liveAbstraction, final BmcSchedule bmc,
+			final IErrorStateFilter<STATE> errorStateFilter) throws AutomataLibraryException {
+		mErrorStateFilter = errorStateFilter;
 		mBmc = bmc;
 		mLiveAbstraction = liveAbstraction;
 		mAbstraction = abstraction;
@@ -381,7 +399,9 @@ public class KInduction<LETTER extends IAction, STATE> {
 		try {
 			mConstants = new IndexedConstantVars(mWorkerMgdScript.getScript(), mIndexedConstantsWorkerScript, "ki",
 					mSystem.getCounterSort());
-			mQuery = new KInductionQuery<>(mSystem, mWorkerMgdScript, mKILock, mConstants, true);
+			mErrorMarker = new ErrorMarker<>(mWorkerMgdScript, mKILock, ERROR_MARKER_NAME, mSystem.getCounterSort(),
+					mSystem.getTargetStates(PcTransitionSystem.FINAL), CallNode::getState);
+			mQuery = new KInductionQuery<>(mSystem, mWorkerMgdScript, mKILock, mConstants, true, "", mErrorMarker);
 			if (mProbation) {
 				final Script script = mWorkerMgdScript.getScript();
 				// Throws unless the solver is an external process, the only kind that can be interrupted.
@@ -394,20 +414,15 @@ public class KInduction<LETTER extends IAction, STATE> {
 			final Verdict verdict = kInduction();
 			mSafe = verdict == Verdict.SAFE;
 			mSolverReturnedUnknown = verdict == Verdict.UNKNOWN;
-			if (verdict == Verdict.UNSAFE && mWaypointsFromModel) {
-				mWaypoints = new KInductionWaypoints<>(mAbstraction, mChains, mChainFailure, mComposedEdges,
-						mStackPointer != null);
+			if (verdict == Verdict.UNSAFE && mWaypointsFromModel && mErrorState == null) {
+				mLogger.warn("KInduction: the program is incorrect, but it is not known which of these %d error states "
+						+ "is reachable: %s", mErrorMarker.getRemaining().size(), mErrorMarker.getRemaining());
+			} else if (verdict == Verdict.UNSAFE && mWaypointsFromModel) {
+				mWaypoints = new KInductionWaypoints<>(mAbstraction, mErrorState, mChains, mChainFailure,
+						mComposedEdges, mStackPointer != null);
 				if (mWaypoints.getLevel() != KInductionWaypoints.Level.FULL) {
 					mLogger.warn("KInduction: the waypoints of the model are only good for a witness at level %s (%s)",
 							mWaypoints.getLevel(), mWaypoints.getDegradeCause());
-				}
-				if (mWaypoints.isErrorStateGuessed()) {
-					mLogger.warn("KInduction: the model does not say which error state it reaches, reporting %s",
-							mWaypoints.getErrorState());
-				}
-				if (mWaypoints.isTargetGuessed()) {
-					mLogger.warn("KInduction: the model does not name the letter into the error state, the target "
-							+ "is %s", mWaypoints.getTargetLetter());
 				}
 				mLogger.info("KInduction: %d waypoint letter(s) from the model, %d state(s) without one",
 						mWaypoints.getLetters().size(), mWaypoints.getNumSuppressedStates());
@@ -416,6 +431,12 @@ public class KInduction<LETTER extends IAction, STATE> {
 				// invalidate the model we are working from. mWitness already holds everything we need from it.
 				mCounterexample = new KInductionCounterexampleBuilder<>(mServices, mLogger, mWorkerMgdScript, mKILock,
 						mCsToolkit, mAbstraction, mSystem, mWitness, mSealedStates).build();
+				// The builder looks for a run to any error state.
+				final STATE last = mCounterexample.getStateAtPosition(mCounterexample.getLength() - 1);
+				if (!mErrorStateFilter.isViolation(last)) {
+					throw new KInductionCounterexampleException("k-induction refuted the program, but the rebuilt run "
+							+ "ends in " + last + ", which is no violation");
+				}
 			}
 		} finally {
 			mWorkerMgdScript.unlock(mKILock);
@@ -439,7 +460,7 @@ public class KInduction<LETTER extends IAction, STATE> {
 				collectInvariants();
 			}
 			final long baseStart = System.nanoTime();
-			final LBool base = bmc ? askBmcBase(k) : answer(Kind.BASE, k);
+			final LBool base = askBase(k);
 			final long baseMillis = (System.nanoTime() - baseStart) / 1_000_000;
 			mLogger.info("KInduction: k=%d - base case: %s", k, base);
 			if (base == LBool.SAT) {
@@ -447,6 +468,9 @@ public class KInduction<LETTER extends IAction, STATE> {
 			}
 			if (base == LBool.UNKNOWN) {
 				mInconclusive = Inconclusive.solverUnknown(k, "base");
+				return Verdict.UNKNOWN;
+			}
+			if (mInconclusive != null) {
 				return Verdict.UNKNOWN;
 			}
 			if (k > 1) {
@@ -497,6 +521,50 @@ public class KInduction<LETTER extends IAction, STATE> {
 	}
 
 	/**
+	 * Asks the base case for {@code k} until it is unsat or finds a violation: an error state that is none is left out
+	 * and the same {@code k} asked again. The base cases before {@code k} hold without it as well, and so does every
+	 * other query.
+	 * <p>
+	 * If the model does not say which error state it reaches, it could be one that is no violation. Then all of these
+	 * are left out at once. If the base case is unsat without them, it is not known which of them is reachable, so nothing
+	 * can be said about them and k-induction ends without a verdict, see {@link #mInconclusive}.
+	 */
+	private LBool askBase(final int k) {
+		boolean leftOutUnknown = false;
+		while (true) {
+			final LBool base = mBmc.isBmc(k) ? askBmcBase(k) : answer(Kind.BASE, k);
+			if (base != LBool.SAT) {
+				if (leftOutUnknown && base == LBool.UNSAT) {
+					mInconclusive = Inconclusive.reachableStateUnknown(k);
+				}
+				return base;
+			}
+			if (mErrorState != null) {
+				if (mErrorStateFilter.isViolation(mErrorState)) {
+					return base;
+				}
+				mLogger.info("KInduction: k=%d - %s is reachable, which is no violation, asking again without it", k,
+						mErrorState);
+				mErrorMarker.leaveOut(mErrorState);
+				if (!leftOutUnknown) {
+					mErrorStateFilter.reached(mErrorState);
+				}
+			} else {
+				final List<STATE> noViolations = mErrorMarker.getRemaining().stream()
+						.filter(state -> !mErrorStateFilter.isViolation(state)).toList();
+				if (noViolations.isEmpty()) {
+					return base;
+				}
+				mLogger.warn("KInduction: k=%d - the error state that is reachable is not known and may be no "
+						+ "violation, asking again without %s", k, noViolations);
+				noViolations.forEach(mErrorMarker::leaveOut);
+				leftOutUnknown = true;
+			}
+			mQuery.errorStatesChanged();
+		}
+	}
+
+	/**
 	 * Restricts the transition system to the edges the latest live letters leave, if they leave fewer than before, see
 	 * the class javadoc. The steps in the solver are those of the larger system, so they go, and a new query sends the
 	 * steps of the smaller one at the next {@link KInductionQuery#prepare}. Never waits.
@@ -519,7 +587,8 @@ public class KInduction<LETTER extends IAction, STATE> {
 		}
 		mQuery.retire();
 		mNumShrinks++;
-		mQuery = new KInductionQuery<>(mSystem, mWorkerMgdScript, mKILock, mConstants, true, "_shrunk" + mNumShrinks);
+		mQuery = new KInductionQuery<>(mSystem, mWorkerMgdScript, mKILock, mConstants, true, "_shrunk" + mNumShrinks,
+				mErrorMarker);
 		mLogger.info("KInduction: k=%d - goes on with %d of %d edge(s) of the transition system (shrunk %d time(s))", k,
 				mSystem.getNumEdges() - mSystem.getNumDisabledEdges(), mSystem.getNumEdges(), mNumShrinks);
 	}
@@ -606,15 +675,41 @@ public class KInduction<LETTER extends IAction, STATE> {
 		if (result == LBool.SAT && kind == Kind.BASE) {
 			// The model dies with this scope, so it has to be read now. The constants themselves were declared by
 			// prepare(k), i.e. outside the push, and survive the pop.
-			if (mWaypointsFromModel) {
-				mChains = readChains(k);
+			mModelReadFailed = false;
+			mErrorState = readErrorState();
+			if (mErrorState != null && !mErrorStateFilter.isViolation(mErrorState)) {
+				mLogger.info("KInduction: no violation found, but %s is reachable", mErrorState);
+			} else if (mWaypointsFromModel) {
+				mChains = mErrorState == null ? null : readChains(k);
 			} else {
 				mWitness = extractWitness(k);
 				mLogger.info("KInduction: violation found, model says %s", mWitness);
 			}
+			popModel();
+			return result;
 		}
 		mWorkerMgdScript.pop(mKILock, 1);
 		return result;
+	}
+
+	/**
+	 * Leaves the scope of a satisfiable base case. If its model could not be read, the solver may have died. This does
+	 * not matter if a violation is certain, since then there is no further query.
+	 */
+	private void popModel() {
+		try {
+			mWorkerMgdScript.pop(mKILock, 1);
+		} catch (final ToolchainCanceledException e) {
+			throw e;
+		} catch (final RuntimeException e) {
+			final boolean isViolation = mErrorState != null ? mErrorStateFilter.isViolation(mErrorState)
+					: mErrorMarker.getRemaining().stream().allMatch(mErrorStateFilter::isViolation);
+			if (!mModelReadFailed || !mWaypointsFromModel || !isViolation) {
+				throw e;
+			}
+			mLogger.warn("KInduction: the solver is gone, but the base case was satisfiable, so the violation stays "
+					+ "(%s)", e);
+		}
 	}
 
 	/**
@@ -681,6 +776,35 @@ public class KInduction<LETTER extends IAction, STATE> {
 	}
 
 	/**
+	 * Asks the model of a satisfiable base case which error state it reaches, before and apart from everything else.
+	 *
+	 * @return the error state, null if the solver cannot give the value, e.g. because it died: the base case is
+	 *         satisfiable all the same
+	 */
+	private STATE readErrorState() {
+		final Script script = mWorkerMgdScript.getScript();
+		try {
+			return mErrorMarker.read(marker -> getValues(script, List.of(marker)).get(marker));
+		} catch (final ToolchainCanceledException e) {
+			throw e;
+		} catch (final RuntimeException e) {
+			logReadFailure("which error state the model reaches", e);
+			return null;
+		}
+	}
+
+	/**
+	 * Logs why a value of the model cannot be read, with all causes: the solver bridge hides a parser's behind its own.
+	 */
+	private void logReadFailure(final String what, final RuntimeException failure) {
+		mModelReadFailed = true;
+		mLogger.warn("KInduction: a base case is satisfiable, but the solver does not say %s", what);
+		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+			mLogger.warn("KInduction:   because of %s", cause);
+		}
+	}
+
+	/**
 	 * Reads the chain of cut-graph states that the model of a satisfiable base case takes in every step. Must be called
 	 * after {@code checkSat} returned {@code sat} and before the {@code pop} of that query. FINAL only stutters, so a
 	 * step that starts there has no chain.
@@ -691,14 +815,14 @@ public class KInduction<LETTER extends IAction, STATE> {
 	 */
 	private List<List<CallNode<STATE>>> readChains(final int k) {
 		final Script script = mWorkerMgdScript.getScript();
+		mChainFailure = null;
 		final int[] pcValues;
 		try {
 			pcValues = readPcValues(script, k);
 		} catch (final ToolchainCanceledException e) {
 			throw e;
 		} catch (final RuntimeException e) {
-			mLogger.warn("KInduction: violation found, but the pc values of the model cannot be read (%s), the witness "
-					+ "names no waypoint", e);
+			logReadFailure("the pc values, so the witness names at most the target", e);
 			mChainFailure = e;
 			return null;
 		}
@@ -708,12 +832,12 @@ public class KInduction<LETTER extends IAction, STATE> {
 		for (int j = 0; j < k && pcValues[j] != PcTransitionSystem.FINAL; j++) {
 			try {
 				chains.add(mSystem.getChainOfStep(j, pcValues[j], pcValues[j + 1], declared, mWorkerMgdScript,
-						term -> holdsInModel(script, term), mQuery.disabledEdgesOfBaseCaseStep(j, k)));
+						term -> holdsInModel(script, term), mQuery.disabledEdgesOfBaseCaseStep(j, k),
+						node -> node.getState().equals(mErrorState)));
 			} catch (final ToolchainCanceledException e) {
 				throw e;
 			} catch (final RuntimeException e) {
-				mLogger.warn("KInduction: could not read the chain of step %d (%s), the witness names at most the "
-						+ "target", j, e);
+				logReadFailure("the chain of step " + j + ", so the witness names at most the target", e);
 				if (mChainFailure == null) {
 					mChainFailure = e;
 				}
@@ -1100,6 +1224,12 @@ public class KInduction<LETTER extends IAction, STATE> {
 	public Optional<WitnessInvariants<STATE>> computeWitnessInvariants(final IUltimateServiceProvider services,
 			final SimplificationTechnique simplificationTechnique, final BiPredicate<STATE, TermVariable> inScope) {
 		if (!mSafe) {
+			return Optional.empty();
+		}
+		if (!mErrorMarker.getLeftOut().isEmpty()) {
+			// Everything below is about the whole system, which does reach FINAL.
+			mLogger.info("KInduction witness: none, since %s, which are no violations, are reachable",
+					mErrorMarker.getLeftOut());
 			return Optional.empty();
 		}
 		final long start = System.nanoTime();
@@ -1693,21 +1823,25 @@ public class KInduction<LETTER extends IAction, STATE> {
 	}
 
 	/**
-	 * Why k-induction stopped without proving or refuting the program: the solver answered {@code unknown}, and it will
-	 * keep doing so until the query itself changes (fewer variables, a different encoding, an injected invariant, or a
-	 * higher resource limit).
+	 * Why k-induction stopped without proving or refuting the program. Mostly the solver answered {@code unknown}, and
+	 * it will keep doing so until the query itself changes (fewer variables, a different encoding, an injected
+	 * invariant, or a higher resource limit).
 	 */
 	public static final class Inconclusive {
 		private final int mK;
-		private final String mCase;
+		private final String mReason;
 
-		private Inconclusive(final int k, final String theCase) {
+		private Inconclusive(final int k, final String reason) {
 			mK = k;
-			mCase = theCase;
+			mReason = reason;
 		}
 
 		static Inconclusive solverUnknown(final int k, final String theCase) {
-			return new Inconclusive(k, theCase);
+			return new Inconclusive(k, "the solver returned unknown for the " + theCase + " case");
+		}
+
+		static Inconclusive reachableStateUnknown(final int k) {
+			return new Inconclusive(k, "the solver did not say which error state is reachable, and it is no violation");
 		}
 
 		public int getK() {
@@ -1716,14 +1850,32 @@ public class KInduction<LETTER extends IAction, STATE> {
 
 		@Override
 		public String toString() {
-			return "k-induction is inconclusive: the solver returned unknown for the " + mCase + " case at k=" + mK
+			return "k-induction is inconclusive: " + mReason + " at k=" + mK
 					+ ", so the program is neither proved safe nor refuted";
 		}
 	}
 
 	/**
+	 * @return whether k-induction refuted the program with waypoints from the model, but does not know which error
+	 *         state is reachable. It is one of {@link #getPossibleErrorStates()}, and there are no {@link #getWaypoints()}.
+	 */
+	public boolean isViolatedCheckUnknown() {
+		return !mSafe && !mSolverReturnedUnknown && mWaypointsFromModel && mWaypoints == null;
+	}
+
+	/**
+	 * @return the error states, all of them violations, of which one is reachable if {@link #isViolatedCheckUnknown()}
+	 */
+	public Set<STATE> getPossibleErrorStates() {
+		if (!isViolatedCheckUnknown()) {
+			throw new IllegalStateException("k-induction did not end with an unknown error state");
+		}
+		return mErrorMarker.getRemaining();
+	}
+
+	/**
 	 * @return the letters a violation witness can name. Only defined if k-induction refuted the program with waypoints
-	 *         from the model.
+	 *         from the model, and {@link #isViolatedCheckUnknown()} is false.
 	 */
 	public KInductionWaypoints<LETTER, STATE> getWaypoints() {
 		if (mWaypoints == null) {

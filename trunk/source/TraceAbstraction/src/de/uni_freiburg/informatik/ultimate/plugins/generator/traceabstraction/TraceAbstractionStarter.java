@@ -328,7 +328,8 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 			mResultReporter.reportCegarLoopResult(clres);
 			mArtifact = clres.getArtifact();
 
-			if (mPrefs.stopAfterFirstViolation() && clres.resultStream().anyMatch(a -> a == Result.UNSAFE)) {
+			if (mPrefs.stopAfterFirstViolation() && (!clres.getPossiblyViolated().isEmpty()
+					|| clres.resultStream().anyMatch(a -> a == Result.UNSAFE))) {
 				// TODO: Report for all remaining errorLocs an unknown result
 				break;
 			}
@@ -631,8 +632,8 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 		private final IProof mProof;
 
 		public ProvenCegarLoopResult(final CegarLoopResult<L> result, final IProof proof) {
-			super(result.getResults(), result.getCegarLoopStatisticsGenerator(), result.getArtifact(),
-					result.getFloydHoareAutomata());
+			super(result.getResults(), result.getPossiblyViolated(), result.getCegarLoopStatisticsGenerator(),
+					result.getArtifact(), result.getFloydHoareAutomata());
 			mProof = proof;
 		}
 

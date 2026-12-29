@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -827,23 +828,27 @@ public class PcTransitionSystem<STATE> {
 	 */
 	public List<STATE> getChainOfStep(final int idx, final int fromPc, final int toPc, final StepVars sv,
 			final ManagedScript mgdScript, final Predicate<Term> holdsInModel) {
-		return getChainOfStep(idx, fromPc, toPc, sv, mgdScript, holdsInModel, mDisabledEdges);
+		return getChainOfStep(idx, fromPc, toPc, sv, mgdScript, holdsInModel, mDisabledEdges, state -> true);
 	}
 
 	/**
-	 * Like {@link #getChainOfStep(int, int, int, StepVars, ManagedScript, Predicate)}, for a step that was built while
-	 * {@code disabledEdges} were left out, see {@link #getDisabledEdges()}. A query that keeps the steps it built
+	 * Like {@link #getChainOfStep(int, int, int, StepVars, ManagedScript, Predicate)}, for a chain that has to end in a
+	 * certain error state, and for a step that was built while {@code disabledEdges} were left out, see
+	 * {@link #getDisabledEdges()}. A query that keeps the steps it built
 	 * before the system was restricted further has steps of different restrictions, and the model of such a step may
 	 * take an edge that is left out by now.
 	 *
 	 * @param disabledEdges
 	 *            the edges the step left out
+	 * @param mayEndIn
+	 *            the error states in which the chain of a step to {@link #FINAL} may end
 	 */
 	public List<STATE> getChainOfStep(final int idx, final int fromPc, final int toPc, final StepVars sv,
-			final ManagedScript mgdScript, final Predicate<Term> holdsInModel, final BitSet disabledEdges) {
+			final ManagedScript mgdScript, final Predicate<Term> holdsInModel, final BitSet disabledEdges,
+			final Predicate<STATE> mayEndIn) {
 		final StepVars declared = requireDeclared(sv);
 		final Encoding encoding = queryEncoding();
-		final boolean[] leadsToTarget = nodesThatLeadTo(toPc, encoding, disabledEdges);
+		final boolean[] leadsToTarget = nodesThatLeadTo(toPc, encoding, disabledEdges, mayEndIn);
 		final Set<DagNode> dead = new HashSet<>();
 		for (int position = 0; position < leadsToTarget.length; position++) {
 			if (!leadsToTarget[position]) {
@@ -855,7 +860,8 @@ public class PcTransitionSystem<STATE> {
 				continue;
 			}
 			final List<DagNode> chain =
-					walkFrom(source, encoding, idx, toPc, declared, mgdScript, holdsInModel, dead, disabledEdges);
+					walkFrom(source, encoding, idx, toPc, declared, mgdScript, holdsInModel, dead, disabledEdges,
+							mayEndIn);
 			if (chain != null) {
 				final List<STATE> states = new ArrayList<>(chain.size());
 				for (final DagNode node : chain) {
@@ -877,12 +883,13 @@ public class PcTransitionSystem<STATE> {
 	 *         {@link #encode} leaves out what leads only to pc values the step cannot end in, so that the constants of
 	 *         its edges do not exist.
 	 */
-	private boolean[] nodesThatLeadTo(final int toPc, final Encoding encoding, final BitSet disabledEdges) {
+	private boolean[] nodesThatLeadTo(final int toPc, final Encoding encoding, final BitSet disabledEdges,
+			final Predicate<STATE> mayEndIn) {
 		final boolean[] result = new boolean[mDagNodes.size()];
 		for (int position = mDagNodes.size() - 1; position >= 0; position--) {
 			final DagNode node = mDagNodes.get(position);
 			for (final TargetCode target : encoding.targetCode().getOrDefault(node, Collections.emptyList())) {
-				result[position] |= target.pc() == toPc;
+				result[position] |= target.pc() == toPc && mayEndAt(node, toPc, mayEndIn);
 			}
 			for (final DagEdge edge : node.mOutgoing) {
 				result[position] |= !isDisabled(edge, disabledEdges) && result[edge.mTarget.mPosition];
@@ -891,10 +898,14 @@ public class PcTransitionSystem<STATE> {
 		return result;
 	}
 
+	private boolean mayEndAt(final DagNode node, final int toPc, final Predicate<STATE> mayEndIn) {
+		return toPc != FINAL || mayEndIn.test(mStateOfNode.get(node));
+	}
+
 	/** @return the nodes of a chain from {@code source} that ends in a target of {@code toPc}, or null */
 	private List<DagNode> walkFrom(final DagNode source, final Encoding encoding, final int idx, final int toPc,
 			final StepVars sv, final ManagedScript mgdScript, final Predicate<Term> holdsInModel,
-			final Set<DagNode> dead, final BitSet disabledEdges) {
+			final Set<DagNode> dead, final BitSet disabledEdges, final Predicate<STATE> mayEndIn) {
 		if (dead.contains(source)) {
 			return null;
 		}
@@ -915,7 +926,8 @@ public class PcTransitionSystem<STATE> {
 				continue;
 			}
 			chain.add(edge.mTarget);
-			if (endsAt(edge.mTarget, encoding, idx, toPc, sv, mgdScript, holdsInModel)) {
+			if (mayEndAt(edge.mTarget, toPc, mayEndIn)
+					&& endsAt(edge.mTarget, encoding, idx, toPc, sv, mgdScript, holdsInModel)) {
 				return chain;
 			}
 			pending.addLast(edge.mTarget.mOutgoing.iterator());
@@ -1129,7 +1141,7 @@ public class PcTransitionSystem<STATE> {
 			mFullFrameEncoding = new EncodingBuilder().build(true);
 		}
 		final Script script = mgdScript.getScript();
-		return or(script, List.of(encode(mFullFrameEncoding, idx, sv, mgdScript, pc -> true, pc -> true, false),
+		return or(script, List.of(encode(mFullFrameEncoding, idx, sv, mgdScript, pc -> true, pc -> true, false, null),
 				stutter(idx, sv, script)));
 	}
 
@@ -1157,8 +1169,20 @@ public class PcTransitionSystem<STATE> {
 	 */
 	public Term step(final int idx, final StepVars sv, final ManagedScript mgdScript, final boolean fromInit,
 			final boolean intoFinal) {
+		return step(idx, sv, mgdScript, fromInit, intoFinal, null);
+	}
+
+	/**
+	 * Like {@link #step(int, StepVars, ManagedScript, boolean, boolean)}, where a path into {@link #FINAL} also has to
+	 * satisfy what {@code errorCondition} says about the error state it ends in, see {@link ErrorMarker}.
+	 *
+	 * @param errorCondition
+	 *            a closed formula for every error state, {@code false} if no path may end there; null for no condition
+	 */
+	public Term step(final int idx, final StepVars sv, final ManagedScript mgdScript, final boolean fromInit,
+			final boolean intoFinal, final Function<STATE, Term> errorCondition) {
 		return encode(queryEncoding(), idx, sv, mgdScript, pc -> (pc == INIT) == fromInit,
-				pc -> (pc == FINAL) == intoFinal, true);
+				pc -> (pc == FINAL) == intoFinal, true, errorCondition);
 	}
 
 	private Encoding queryEncoding() {
@@ -1171,9 +1195,12 @@ public class PcTransitionSystem<STATE> {
 	/**
 	 * @param restricted
 	 *            whether the edges of {@link #restrictTo} are left out
+	 * @param errorCondition
+	 *            what a path into {@link #FINAL} has to satisfy, by the state it ends in; null for nothing
 	 */
 	private Term encode(final Encoding encoding, final int idx, final StepVars sv, final ManagedScript mgdScript,
-			final IntPredicate fromPc, final IntPredicate toPc, final boolean restricted) {
+			final IntPredicate fromPc, final IntPredicate toPc, final boolean restricted,
+			final Function<STATE, Term> errorCondition) {
 		final Script script = mgdScript.getScript();
 		final Term falseTerm = script.term("false");
 
@@ -1220,8 +1247,14 @@ public class PcTransitionSystem<STATE> {
 				if (isPc == falseTerm) {
 					continue;
 				}
+				final Term condition = errorCondition == null || target.pc() != FINAL ? script.term("true")
+						: errorCondition.apply(mStateOfNode.get(node));
+				if (condition == falseTerm) {
+					continue;
+				}
 				final List<Term> conjuncts = new ArrayList<>();
 				conjuncts.add(isPc);
+				conjuncts.add(condition);
 				for (final Version output : target.outputs()) {
 					conjuncts.add(
 							SmtUtils.binaryEquality(script, sv.var(output.var(), idx + 1), termOf(output, sv, idx)));

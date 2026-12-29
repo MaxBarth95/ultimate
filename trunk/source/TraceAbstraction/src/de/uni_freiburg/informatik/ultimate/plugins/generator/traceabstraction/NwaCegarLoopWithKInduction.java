@@ -60,6 +60,7 @@ import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IProgressMonitorService;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
 import de.uni_freiburg.informatik.ultimate.core.model.translation.IProgramExecution;
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.BmcSchedule;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.IInvariantSupplier;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInduction;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInduction.WitnessInvariants;
@@ -95,6 +96,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pa
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantMessage;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantMessage.InterpolantSequence;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.invariants.InvariantSupplier;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.ErrorLocationFilter;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel.kinduction.KInductionWorkerThread;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TAPreferences.InterpolantAutomatonEnhancement;
@@ -140,6 +142,8 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 	// Whether k-induction runs on the initial abstraction, because the time limit of trace abstraction ended it with
 	// an abstraction of at least as many states as the initial one
 	private boolean mKInductionOnInitialAbstraction;
+	// The error locations that are no violations and that k-induction found reachable, so they have a result
+	private Set<IcfgLocation> mReachedByKInduction = Set.of();
 
 	// The ICFG as it was before k-induction's copy of the abstraction attached copies of its edges, see finish()
 	private final Set<IcfgLocation> mOriginalLocations;
@@ -442,11 +446,14 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 			final IInvariantSupplier<CallNode<IPredicate>> invariants) throws AutomataLibraryException {
 		final HashRelation<String, ILocation> overapproximations =
 				KInductionWorkerThread.overapproximations(kiAbstraction);
+		final ErrorLocationFilter errorLocationFilter = new ErrorLocationFilter(mResultBuilder, overapproximations);
+		mReachedByKInduction = errorLocationFilter.getReached();
 		final KInduction<L, IPredicate> kInduction;
 		try {
 			// The waypoints of the model, never a rebuilt run: an overapproximated violation is no verdict here anyway.
 			kInduction = new KInduction<>(services, mLogger, kiToolkit, kiAbstraction, system, invariants,
-					mPref.restartKInductionSolverAfterInterrupt(), true);
+					mPref.restartKInductionSolverAfterInterrupt(), true, null, BmcSchedule.never(),
+					errorLocationFilter);
 		} catch (final ToolchainCanceledException e) {
 			if (!mServices.getProgressMonitorService().continueProcessing()) {
 				throw e;
@@ -490,14 +497,19 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 			return;
 		}
 		mLogger.info("NwaCegarLoopWithKInduction: phase KI refuted the program");
+		if (kInduction.isViolatedCheckUnknown()) {
+			KInductionWorkerThread.reportUnknownCheck(kInduction.getPossibleErrorStates(), mResultBuilder, mLogger);
+			return;
+		}
 		KInductionWorkerThread.reportWaypoints(kInduction.getWaypoints(), mResultBuilder, services,
 				kiToolkit.getManagedScript(), mPref.stopAfterFirstViolation(), mLogger);
 		mResultBuilder.addResultForAllRemaining(Result.UNKNOWN);
 	}
 
 	/**
-	 * Registers {@code result} for every error location that trace abstraction did not refute. A location whose
-	 * iteration trace abstraction ended at its time limit has TIMEOUT already, which a verdict overrides.
+	 * Registers {@code result} for every error location that trace abstraction did not refute and k-induction did not
+	 * find reachable. A location whose iteration trace abstraction ended at its time limit has TIMEOUT already, which a
+	 * verdict overrides.
 	 *
 	 * @param limit
 	 *            the limit that was reached, only for a limit result
@@ -507,7 +519,7 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 	private void addResultForUndecided(final Result result, final ToolchainCanceledException limit,
 			final UnprovabilityReason reasonUnknown) {
 		for (final IcfgLocation errorLoc : mErrorLocs) {
-			if (!mTaRefutedLocations.contains(errorLoc)) {
+			if (!mTaRefutedLocations.contains(errorLoc) && !mReachedByKInduction.contains(errorLoc)) {
 				mResultBuilder.addResult(errorLoc, result, null, result.isLimit() ? limit : null, reasonUnknown);
 			}
 		}
