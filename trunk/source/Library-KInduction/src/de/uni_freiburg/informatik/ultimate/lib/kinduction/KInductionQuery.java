@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.ErrorMarker;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem.StepVars;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramVar;
@@ -160,6 +161,10 @@ public final class KInductionQuery<STATE> {
 	/** The transitions of a query's last step, from anywhere but INIT into FINAL, at {@link #mLastStepIndex}. */
 	private StepTerm mLastStep;
 	private int mLastStepIndex = -1;
+	/** {@link #mLastStep} as the base case asks it: the same unless it has to say which error state it reaches. */
+	private StepTerm mBaseCaseLastStep;
+	/** Which error states a query looks for and how a model names one, null for all of them, unnamed. */
+	private final ErrorMarker<STATE, ?> mErrorMarker;
 	/** The transitions from INIT into FINAL: the base case for {@code k = 1}. */
 	private StepTerm mOnlyStep;
 	private long mAssertedDagSize;
@@ -176,16 +181,22 @@ public final class KInductionQuery<STATE> {
 	 */
 	public KInductionQuery(final PcTransitionSystem<STATE> system, final ManagedScript mgdScript, final Object lock,
 			final StepVars constants, final boolean keepStepsInSolver) {
-		this(system, mgdScript, lock, constants, keepStepsInSolver, "");
+		this(system, mgdScript, lock, constants, keepStepsInSolver, "", null);
 	}
 
 	/**
 	 * @param guardSuffix
 	 *            makes the names of the guards of {@code keepStepsInSolver} unique, so that this query can replace
 	 *            another one on the same solver, see {@link #retire}
+	 * @param errorMarker
+	 *            which error states the queries look for, and how the model of a base case names the one it reaches;
+	 *            null for all of them, unnamed. If it leaves one out later, {@link #errorStatesChanged} has to be
+	 *            called.
 	 */
 	public KInductionQuery(final PcTransitionSystem<STATE> system, final ManagedScript mgdScript, final Object lock,
-			final StepVars constants, final boolean keepStepsInSolver, final String guardSuffix) {
+			final StepVars constants, final boolean keepStepsInSolver, final String guardSuffix,
+			final ErrorMarker<STATE, ?> errorMarker) {
+		mErrorMarker = errorMarker;
 		mBaseCaseStart = new StepGroup("ki_guard_base_start" + guardSuffix);
 		mStepCaseStart = new StepGroup("ki_guard_step_start" + guardSuffix);
 		mMiddle = new StepGroup("ki_guard_middle" + guardSuffix);
@@ -249,11 +260,14 @@ public final class KInductionQuery<STATE> {
 			mNumMiddleSteps++;
 		}
 		if (mLastStepIndex != k - 1) {
-			mLastStep = stepTerm(k - 1, false, true);
+			mLastStep = lastStepTerm(k - 1, false, false);
+			mBaseCaseLastStep = k > 1 && mErrorMarker != null && mErrorMarker.isNeeded()
+					? lastStepTerm(k - 1, false, true)
+					: mLastStep;
 			mLastStepIndex = k - 1;
 		}
 		if (k == 1 && mOnlyStep == null) {
-			mOnlyStep = stepTerm(0, true, true);
+			mOnlyStep = lastStepTerm(0, true, true);
 		}
 		if (k > 1) {
 			mOnlyStep = null;
@@ -316,13 +330,32 @@ public final class KInductionQuery<STATE> {
 		return new StepTerm(term, PcTransitionSystem.dagSize(term), mSystem.getDisabledEdges());
 	}
 
+	/** A step into FINAL. Only that of a base case says which error state it reaches. */
+	private StepTerm lastStepTerm(final int idx, final boolean fromInit, final boolean baseCase) {
+		if (mErrorMarker == null) {
+			return stepTerm(idx, fromInit, true);
+		}
+		final Term term = mSystem.step(idx, mConstants, mMgdScript, fromInit, true,
+				baseCase ? mErrorMarker::baseCondition : mErrorMarker::stepCondition);
+		return new StepTerm(term, PcTransitionSystem.dagSize(term), mSystem.getDisabledEdges());
+	}
+
+	/**
+	 * The error marker leaves out more error states than before, so the next {@link #prepare} builds the steps into
+	 * FINAL again. They are never kept in the solver, and no other step ends in an error state.
+	 */
+	public void errorStatesChanged() {
+		mLastStepIndex = -1;
+		mOnlyStep = null;
+	}
+
 	/**
 	 * The edges step {@code j} of the base case for {@code k} left out when it was built. The system may have been
 	 * restricted further since, see {@link PcTransitionSystem#restrictTo}, so a step built before has fewer, and its
 	 * model may take an edge that is left out by now. Only defined right after {@link #prepare} for {@code k}.
 	 *
 	 * @return the edges to pass to
-	 *         {@link PcTransitionSystem#getChainOfStep(int, int, int, StepVars, ManagedScript, java.util.function.Predicate, BitSet)}
+	 *         {@link PcTransitionSystem#getChainOfStep(int, int, int, StepVars, ManagedScript, java.util.function.Predicate, BitSet, java.util.function.Predicate)}
 	 */
 	public BitSet disabledEdgesOfBaseCaseStep(final int j, final int k) {
 		if (j < 0 || j >= k || mLastStepIndex != k - 1) {
@@ -331,7 +364,7 @@ public final class KInductionQuery<STATE> {
 							+ (mLastStepIndex + 1));
 		}
 		if (j == k - 1) {
-			return (k == 1 ? mOnlyStep : mLastStep).disabledEdges();
+			return (k == 1 ? mOnlyStep : mBaseCaseLastStep).disabledEdges();
 		}
 		return j == 0 ? mBaseCaseStartDisabledEdges : mMiddleDisabledEdges.get(j);
 	}
@@ -400,7 +433,7 @@ public final class KInductionQuery<STATE> {
 				(kind == Kind.BASE ? mBaseCaseStart : mStepCaseStart).assertSteps(1);
 				mMiddle.assertSteps(k - 2);
 			}
-			assertStep(mLastStep);
+			assertStep(kind == Kind.BASE ? mBaseCaseLastStep : mLastStep);
 		}
 		mMgdScript.assertTerm(mLock, SmtUtils.binaryEquality(script, mConstants.pc(k), fin));
 		for (final Term invariant : invariantAssertions) {

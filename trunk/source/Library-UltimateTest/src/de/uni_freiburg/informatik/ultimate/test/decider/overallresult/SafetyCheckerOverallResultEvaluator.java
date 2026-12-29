@@ -44,6 +44,7 @@ import de.uni_freiburg.informatik.ultimate.core.lib.results.SyntaxErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.TypeErrorResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.UnprovableResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.UnsupportedSyntaxResult;
+import de.uni_freiburg.informatik.ultimate.core.lib.results.ViolationOfUnknownCheckResult;
 import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
 import de.uni_freiburg.informatik.ultimate.core.model.results.IResult;
 import de.uni_freiburg.informatik.ultimate.core.model.results.ITimeoutResult;
@@ -106,23 +107,28 @@ public class SafetyCheckerOverallResultEvaluator implements IOverallResultEvalua
 		}
 	}
 
+	private static SafetyCheckerOverallResult unsafeCategory(final Set<Spec> spec) {
+		// TODO: This should change to take into account multiple specs
+		if (spec.contains(Spec.ARRAY_INDEX) || spec.contains(Spec.MEMORY_DEREFERENCE)) {
+			return SafetyCheckerOverallResult.UNSAFE_DEREF;
+		} else if (spec.contains(Spec.MEMORY_FREE)) {
+			return SafetyCheckerOverallResult.UNSAFE_FREE;
+		} else if (spec.contains(Spec.MEMORY_NEUTRAL)) {
+			return SafetyCheckerOverallResult.UNSAFE_MEMTRACK;
+		} else {
+			return SafetyCheckerOverallResult.UNSAFE;
+		}
+	}
+
 	protected SafetyCheckerOverallResult detectResultCategory(final IResult result) {
 		if (result instanceof AllSpecificationsHoldResult) {
 			return SafetyCheckerOverallResult.SAFE;
 		} else if (result instanceof CounterExampleResult) {
 			final CounterExampleResult<?, ?, ?> cer = (CounterExampleResult<?, ?, ?>) result;
 
-			// TODO: This should change to take into account multiple specs
-			final Set<Spec> spec = cer.getCheckedSpecification().getSpec();
-			if (spec.contains(Spec.ARRAY_INDEX) || spec.contains(Spec.MEMORY_DEREFERENCE)) {
-				return SafetyCheckerOverallResult.UNSAFE_DEREF;
-			} else if (spec.contains(Spec.MEMORY_FREE)) {
-				return SafetyCheckerOverallResult.UNSAFE_FREE;
-			} else if (spec.contains(Spec.MEMORY_NEUTRAL)) {
-				return SafetyCheckerOverallResult.UNSAFE_MEMTRACK;
-			} else {
-				return SafetyCheckerOverallResult.UNSAFE;
-			}
+			return unsafeCategory(cer.getCheckedSpecification().getSpec());
+		} else if (result instanceof ViolationOfUnknownCheckResult) {
+			return unsafeCategory(((ViolationOfUnknownCheckResult) result).getCommonSpec());
 		} else if (result instanceof DataRaceFoundResult<?, ?, ?>) {
 			return SafetyCheckerOverallResult.UNSAFE;
 		} else if (result instanceof UnprovableResult) {

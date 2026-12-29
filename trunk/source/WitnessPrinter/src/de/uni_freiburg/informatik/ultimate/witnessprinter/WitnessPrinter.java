@@ -42,6 +42,7 @@ import de.uni_freiburg.informatik.ultimate.core.lib.results.DataRaceFoundResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.LassoShapedNonTerminationArgument;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.ResultUtil;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.TerminationAnalysisResult;
+import de.uni_freiburg.informatik.ultimate.core.lib.results.ViolationOfUnknownCheckResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.translation.BacktranslatedCFG;
 import de.uni_freiburg.informatik.ultimate.core.model.IOutput;
 import de.uni_freiburg.informatik.ultimate.core.model.models.IElement;
@@ -145,6 +146,10 @@ public class WitnessPrinter implements IOutput {
 				|| results.stream().anyMatch(a -> a instanceof DataRaceFoundResult<?, ?, ?>)) {
 			mLogger.info("Generating witness for reachability counterexample");
 			witnesses = generateReachabilityCounterexampleWitness(results, createGraphML, createYaml);
+		} else if (results.stream().anyMatch(ViolationOfUnknownCheckResult.class::isInstance)) {
+			// A violation witness needs a target, and nothing is known about the violation.
+			mLogger.warn("It is not known which check is violated, writing no violation witness");
+			witnesses = List.of();
 		} else if (results.stream().anyMatch(a -> a instanceof LassoShapedNonTerminationArgument<?, ?>)) {
 			mLogger.info("Generating witness for non-termination counterexample", createGraphML, createYaml);
 			witnesses = generateNonTerminationWitness(results, createGraphML, createYaml);

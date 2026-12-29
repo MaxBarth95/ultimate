@@ -29,6 +29,7 @@ package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import de.uni_freiburg.informatik.ultimate.core.model.models.IElement;
@@ -47,13 +48,20 @@ import de.uni_freiburg.informatik.ultimate.util.statistics.IStatisticsDataProvid
  */
 public class CegarLoopResult<L> {
 	private final Map<IcfgLocation, CegarLoopLocalResult<L>> mLocalResults;
+	private final Set<IcfgLocation> mPossiblyViolated;
 	private final IStatisticsDataProvider mCegarLoopStatisticsGenerator;
 	private final IElement mArtifact;
 	private final List<Pair<AbstractInterpolantAutomaton<L>, IPredicateUnifier>> mFloydHoareAutomata;
 
+	/**
+	 * @param possiblyViolated
+	 *            see {@link #getPossiblyViolated()}
+	 */
 	public CegarLoopResult(final Map<IcfgLocation, CegarLoopLocalResult<L>> localResults,
+			final Set<IcfgLocation> possiblyViolated,
 			final IStatisticsDataProvider cegarLoopStatisticsGenerator, final IElement artifact,
 			final List<Pair<AbstractInterpolantAutomaton<L>, IPredicateUnifier>> floydHoareAutomata) {
+		mPossiblyViolated = possiblyViolated;
 		mLocalResults = Collections.unmodifiableMap(localResults);
 		mCegarLoopStatisticsGenerator = cegarLoopStatisticsGenerator;
 		mArtifact = artifact;
@@ -66,6 +74,14 @@ public class CegarLoopResult<L> {
 
 	public Map<IcfgLocation, CegarLoopLocalResult<L>> getResults() {
 		return mLocalResults;
+	}
+
+	/**
+	 * @return error locations of which at least one violates the specification, although it is not known which one;
+	 *         empty if there is no such violation
+	 */
+	public Set<IcfgLocation> getPossiblyViolated() {
+		return mPossiblyViolated;
 	}
 
 	public IStatisticsDataProvider getCegarLoopStatisticsGenerator() {
