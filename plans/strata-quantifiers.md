@@ -146,7 +146,8 @@ Sample, one Ultimate at a time, 180 s; stopped after 240 of 260 programs:
 - Timeouts (70 of 90 run): 3 UNSAFE, 2 SAFE, 39 UNKNOWN, 22 TIMEOUT, 4 exceptions; 640 checks proved, 4 violated, 3 cover locations reached, in 33 programs;
   none was decided before. The second round decided none of these checks.
 - 4 exceptions, all in code not changed here:
-  - 2 Python programs: `AssertOrderSmallConstantsFirst` compares every constant with 10 and throws on a string literal.
+  - 2 Python programs: `AssertOrderSmallConstantsFirst` compares every constant with 10 and throws on a string literal. Fixed afterwards: both programs now run
+    into the timeout, with 7 checks UNKNOWN each and none decided.
   - `laurel/e_d6184e6bf1`: the preprocessing of the quantifier elimination (`QuantifierPushUtils`) restarts after each change of the formula and throws
     "Probably an infinite loop!" at a fixed number of rounds. Not known: whether the formula really cycles or only needs more rounds.
   - `laurel/e_2829e2283a`: the main z3 answers a `push` of the Hoare triple checker with "Resource limits hit in push". That exception is hidden: the
