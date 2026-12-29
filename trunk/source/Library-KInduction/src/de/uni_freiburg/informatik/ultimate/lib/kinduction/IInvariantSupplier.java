@@ -126,6 +126,15 @@ public interface IInvariantSupplier<STATE> {
 	}
 
 	/**
+	 * Called by k-induction once, when it asks no more step cases, see {@link BmcSchedule}. It then takes no more
+	 * invariants and reports no more queries, but may still ask for {@link #getWitnessCandidates}. A supplier that works
+	 * only for this k-induction may stop.
+	 */
+	default void stepCasesOver() {
+		// nothing to stop
+	}
+
+	/**
 	 * @return whether the supplier may interrupt the queries of k-induction; then k-induction registers an interrupter
 	 *         with {@link #setInterrupter}
 	 */

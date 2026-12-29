@@ -93,6 +93,8 @@ public final class InvariantSubscription implements IInvariantSupplier<CallNode<
 	}
 
 	private volatile ProbeAnswer mAnswer;
+	// Set by k-induction once it asks no more step cases, read by the main thread
+	private volatile boolean mStepCasesOver;
 	private final boolean mMayInterrupt;
 	// the invariants taken so far, as terms of mSource
 	private final Map<IcfgLocation, Term> mInvariants = new HashMap<>();
@@ -199,6 +201,21 @@ public final class InvariantSubscription implements IInvariantSupplier<CallNode<
 	@Override
 	public void setInterrupter(final BooleanSupplier interrupter) {
 		mInterrupter = interrupter;
+	}
+
+	@Override
+	public void stepCasesOver() {
+		mStepCasesOver = true;
+	}
+
+	/**
+	 * Called by the main thread.
+	 *
+	 * @return whether k-induction asks no more step cases and thus takes no more invariants, see
+	 *         {@link #stepCasesOver()}
+	 */
+	public boolean areStepCasesOver() {
+		return mStepCasesOver;
 	}
 
 	/**

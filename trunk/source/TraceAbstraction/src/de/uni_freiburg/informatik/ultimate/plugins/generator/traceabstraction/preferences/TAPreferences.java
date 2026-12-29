@@ -113,9 +113,13 @@ public final class TAPreferences {
 	private final boolean mInvariantProbation;
 	private final int mProbationFactor;
 	private final int mProbationMinimum;
+	private final boolean mInvariantAbduction;
+	private final int mAbductionTimeLimit;
 	private final boolean mKInductionSolverRestart;
 	private final TraceAbstractionPreferenceInitializer.KInductionCounterexample mKInductionCounterexample;
 	private final boolean mInterpolantInvariants;
+	private final boolean mKInductionShrink;
+	private final int mKInductionLastStepCaseK;
 	private final boolean mSequentialKInductionCegarLoop;
 	private final int mSequentialTaTimeLimit;
 	private final int mSequentialInvariantTimeLimit;
@@ -252,11 +256,16 @@ public final class TAPreferences {
 		mInvariantProbation = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_INVARIANT_PROBATION);
 		mProbationFactor = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_PROBATION_FACTOR);
 		mProbationMinimum = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_PROBATION_MINIMUM);
+		mInvariantAbduction = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_INVARIANT_ABDUCTION);
+		mAbductionTimeLimit = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_ABDUCTION_TIME_LIMIT);
 		mKInductionSolverRestart =
 				mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_SOLVER_RESTART);
 		mKInductionCounterexample = mPrefs.getEnum(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_COUNTEREXAMPLE,
 				TraceAbstractionPreferenceInitializer.KInductionCounterexample.class);
 		mInterpolantInvariants = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_INTERPOLANT_INVARIANTS);
+		mKInductionShrink = mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_SHRINK);
+		mKInductionLastStepCaseK =
+				mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_KINDUCTION_LAST_STEP_CASE_K);
 		mSequentialKInductionCegarLoop =
 				mPrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_SEQUENTIAL_KINDUCTION_CEGAR_LOOP);
 		mSequentialTaTimeLimit = mPrefs.getInt(TraceAbstractionPreferenceInitializer.LABEL_SEQUENTIAL_TA_TIME_LIMIT);
@@ -762,6 +771,20 @@ public final class TAPreferences {
 	}
 
 	/**
+	 * @return whether the invariant supplier proposes candidates of its own by abduction
+	 */
+	public boolean useInvariantAbduction() {
+		return mInvariantAbduction;
+	}
+
+	/**
+	 * @return how long one abduction of the invariant supplier may take, in milliseconds
+	 */
+	public int getAbductionTimeLimit() {
+		return mAbductionTimeLimit;
+	}
+
+	/**
 	 * @return whether k-induction restarts its solver if an interrupt of the invariant supplier killed it
 	 */
 	public boolean restartKInductionSolverAfterInterrupt() {
@@ -780,6 +803,22 @@ public final class TAPreferences {
 	 */
 	public boolean submitInterpolantInvariants() {
 		return mInterpolantInvariants;
+	}
+
+	/**
+	 * @return whether the k-induction workers shrink their transition systems to the letters the abstraction of the
+	 *         parallel CEGAR loop still uses
+	 */
+	public boolean shrinkKInductionWithAbstraction() {
+		return mKInductionShrink;
+	}
+
+	/**
+	 * @return the last k for which the k-induction workers of the parallel CEGAR loop ask the step case, after which
+	 *         they only do bounded model checking; 0 for a step case at every k
+	 */
+	public int kInductionLastStepCaseK() {
+		return mKInductionLastStepCaseK;
 	}
 
 	/**

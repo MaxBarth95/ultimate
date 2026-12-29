@@ -55,7 +55,9 @@ import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceP
 import de.uni_freiburg.informatik.ultimate.core.model.translation.IProgramExecution;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.StatementSequence;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.util.IcfgEdgeVisitor;
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.BmcSchedule;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.IInvariantSupplier;
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.ILiveAbstraction;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInduction;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInduction.WitnessInvariants;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInductionCounterexampleException;
@@ -117,6 +119,8 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 	private final BlockingQueue<WorkerThreadResult<L, A>> mBlockingQueueForResults;
 	private final TransferBetweenMainAndWorker<L, IPredicate> mNwaCexTransferrer;
 	private final IInvariantSupplier<CallNode<IPredicate>> mInvariantSupplier;
+	// The refined abstractions of the main thread, null if k-induction does not shrink its transition system
+	private final ILiveAbstraction<IPredicate> mLiveAbstraction;
 	// k-induction has no memory limit: when the heap fills up, the other workers retire (see HeapWatchdog).
 	private final IUltimateServiceProvider mKInductionServices;
 	// The invariants of a proof for the main thread's correctness witness, see computeWitnessInvariants
@@ -134,7 +138,8 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 			final BlockingQueue<WorkerThreadResult<L, A>> blockingQueueForResults,
 			final BlockingQueue<WorkerThreadTask<L>> workerTaskQueue,
 			final TransferBetweenMainAndWorker<L, IPredicate> transferWorkerUtils,
-			final IInvariantSupplier<CallNode<IPredicate>> invariantSupplier) {
+			final IInvariantSupplier<CallNode<IPredicate>> invariantSupplier,
+			final LiveAbstractionPublisher<L> liveAbstractionPublisher) {
 		mLogger = logger;
 		mPref = pref;
 		mResultBuilder = resultBuilder;
@@ -145,6 +150,8 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 		mBlockingQueueForResults = blockingQueueForResults;
 		mNwaCexTransferrer = transferWorkerUtils;
 		mAbstraction = (INestedWordAutomaton<L, IPredicate>) getAndTransferAbstraction();
+		mLiveAbstraction =
+				liveAbstractionPublisher == null ? null : liveAbstractionPublisher.subscribe(mAbstraction.getStates());
 		mInvariantSupplier = invariantSupplier;
 		mKInductionServices = services;
 	}
@@ -233,7 +240,8 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 		final boolean waypointsFromModel =
 				mPref.kInductionWaypointsFromModel() && !hasOverapproximation(mAbstraction, mLogger);
 		final KInduction<L, IPredicate> kInduction = new KInduction<>(mKInductionServices, mLogger, mCfgSmtToolkit,
-				mAbstraction, mInvariantSupplier, mPref.restartKInductionSolverAfterInterrupt(), waypointsFromModel);
+				mAbstraction, null, mInvariantSupplier, mPref.restartKInductionSolverAfterInterrupt(), waypointsFromModel,
+				mLiveAbstraction, new BmcSchedule(mPref.kInductionLastStepCaseK()));
 		if (kInduction.wasUnkown()) {
 			// Not a crash: the encoding is fine, the query was just not decided. Retiring this worker leaves the
 			// other workers - and, if there are none, the main thread's UNKNOWN result - to speak for the program.

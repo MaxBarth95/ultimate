@@ -130,6 +130,22 @@ final class InductivenessChecker {
 		return new IndexedConstantVars(mMgdScript.getScript(), mConstantCache, prefix, mSystem.getCounterSort());
 	}
 
+	/** @return the pc nodes of {@code location}, one per calling context; empty if it has none */
+	List<Integer> nodesOf(final IcfgLocation location) {
+		final List<Integer> result = new ArrayList<>();
+		for (final Map.Entry<Integer, IcfgLocation> entry : mLocationOfNode.entrySet()) {
+			if (entry.getValue().equals(location)) {
+				result.add(entry.getKey());
+			}
+		}
+		return result;
+	}
+
+	/** @return the location of the pc node {@code node}, or null for INIT and FINAL, which have none */
+	IcfgLocation locationOf(final int node) {
+		return mLocationOfNode.get(node);
+	}
+
 	/** @return true if {@code location} has a pc node, i.e. a candidate there can be checked */
 	boolean hasNode(final IcfgLocation location) {
 		return mLocationOfNode.containsValue(location);
