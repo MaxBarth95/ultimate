@@ -99,6 +99,8 @@ public final class ResultSummarizer {
 					}
 				} else if (result instanceof CounterExampleResult) {
 					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.INCORRECT);
+				} else if (result instanceof ViolationOfUnknownCheckResult) {
+					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.INCORRECT);
 				} else if (result instanceof DataRaceFoundResult<?, ?, ?>) {
 					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.INCORRECT);
 				} else if (result instanceof CoverResult) {

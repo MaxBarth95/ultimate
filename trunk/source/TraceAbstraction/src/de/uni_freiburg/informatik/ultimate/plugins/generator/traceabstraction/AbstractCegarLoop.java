@@ -806,18 +806,33 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 
 	}
 
+	/**
+	 * Collects the results of the error locations. Worker threads may register a result while others are still running,
+	 * hence the methods are synchronized.
+	 */
 	public final class CegarLoopResultBuilder {
 		private final Map<IcfgLocation, CegarLoopLocalResult<L>> mResults = new LinkedHashMap<>();
+		private Set<IcfgLocation> mPossiblyViolated = Set.of();
 
 		public CegarLoopResultBuilder addResultForAllRemaining(final Result result) {
 			return addResultForAllRemaining(result, null, null, null);
 		}
 
-		public CegarLoopResultBuilder addResultForAllRemaining(final Result result,
+		public synchronized CegarLoopResultBuilder addResultForAllRemaining(final Result result,
 				final IProgramExecution<L, Term> rcfgProgramExecution, final IRunningTaskStackProvider rtsp,
 				final UnprovabilityReason reasonUnknown) {
 			mErrorLocs.stream().filter(elem -> !mResults.containsKey(elem))
 					.forEachOrdered(a -> addResult(a, result, rcfgProgramExecution, rtsp, reasonUnknown));
+			return this;
+		}
+
+		/**
+		 * Registers that at least one of {@code locations} is reachable, which violates the specification, but that it
+		 * is not known which one. None of them gets a result by this.
+		 */
+		public synchronized CegarLoopResultBuilder addViolationOfUnknownCheck(final Set<IcfgLocation> locations) {
+			mLogger.info("Registering that one of %s location(s) is UNSAFE, not known which", locations.size());
+			mPossiblyViolated = Set.copyOf(locations);
 			return this;
 		}
 
@@ -830,7 +845,7 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 
 		}
 
-		public CegarLoopResultBuilder addResult(final IcfgLocation loc, final Result result,
+		public synchronized CegarLoopResultBuilder addResult(final IcfgLocation loc, final Result result,
 				final IProgramExecution<L, Term> rcfgProgramExecution, final IRunningTaskStackProvider rtsp,
 				final UnprovabilityReason reasonUnknown) {
 			mLogger.info("Registering result %s for location %s (%s of %s remaining)", result, loc,
@@ -886,7 +901,7 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 
 		}
 
-		public CegarLoopResult<L> getResult() {
+		public synchronized CegarLoopResult<L> getResult() {
 			final IStatisticsDataProvider cegarLoopBenchmarkGenerator = getCegarLoopBenchmark();
 
 			final List<Pair<AbstractInterpolantAutomaton<L>, IPredicateUnifier>> floydHoareAutomata;
@@ -896,10 +911,11 @@ public abstract class AbstractCegarLoop<L extends IIcfgTransition<?>, A extends 
 				floydHoareAutomata = null;
 			}
 
-			return new CegarLoopResult<>(mResults, cegarLoopBenchmarkGenerator, getArtifact(), floydHoareAutomata);
+			return new CegarLoopResult<>(new LinkedHashMap<>(mResults), mPossiblyViolated, cegarLoopBenchmarkGenerator,
+					getArtifact(), floydHoareAutomata);
 		}
 
-		public int remainingErrorLocs() {
+		public synchronized int remainingErrorLocs() {
 			return mErrorLocs.size() - mResults.size();
 		}
 	}

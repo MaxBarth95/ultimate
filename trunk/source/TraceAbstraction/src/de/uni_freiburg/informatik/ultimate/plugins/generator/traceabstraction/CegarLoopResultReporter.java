@@ -26,6 +26,7 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -43,6 +44,7 @@ import de.uni_freiburg.informatik.ultimate.core.lib.results.TimeoutResultAtEleme
 import de.uni_freiburg.informatik.ultimate.core.lib.results.UnprovabilityReason;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.UnprovableResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.UserSpecifiedLimitReachedResultAtElement;
+import de.uni_freiburg.informatik.ultimate.core.lib.results.ViolationOfUnknownCheckResult;
 import de.uni_freiburg.informatik.ultimate.core.model.models.IElement;
 import de.uni_freiburg.informatik.ultimate.core.model.models.ILocation;
 import de.uni_freiburg.informatik.ultimate.core.model.models.annotation.Spec;
@@ -98,6 +100,12 @@ public final class CegarLoopResultReporter<L extends IIcfgTransition<?>> {
 	}
 
 	public void reportCegarLoopResult(final CegarLoopResult<L> clres) {
+		if (!clres.getPossiblyViolated().isEmpty()) {
+			// Not by the report function, which is for the result of one location.
+			final List<Check> checks = new ArrayList<>();
+			clres.getPossiblyViolated().forEach(errorLoc -> checks.add(Check.getAnnotation(errorLoc)));
+			reportResult(new ViolationOfUnknownCheckResult(mPluginName, checks));
+		}
 		for (final Entry<IcfgLocation, CegarLoopLocalResult<L>> entry : clres.getResults().entrySet()) {
 			final CegarLoopLocalResult<L> localResult = entry.getValue();
 			final IcfgLocation errorLoc = entry.getKey();

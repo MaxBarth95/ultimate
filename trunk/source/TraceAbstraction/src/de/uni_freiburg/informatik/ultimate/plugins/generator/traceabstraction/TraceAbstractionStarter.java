@@ -313,7 +313,7 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 
 		final Map<IcfgLocation, CegarLoopLocalResult<L>> decided = MbqiRound.getDecided(secondRound);
 		mLogger.info("Second round with MBQI decided %s of %s error locations", decided.size(), undecided.size());
-		if (decided.isEmpty()) {
+		if (decided.isEmpty() && secondRound.getPossiblyViolated().isEmpty()) {
 			return firstRound;
 		}
 		final List<ProvenCegarLoopResult<L>> results = new ArrayList<>();
@@ -644,12 +644,13 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 
 	/**
 	 * @return true iff the result has a violation: a counterexample that passes no overapproximation (one that does is
-	 *         reported as unprovable)
+	 *         reported as unprovable), or the knowledge that one of several checks is violated
 	 */
 	private static <L extends IIcfgTransition<?>> boolean hasViolation(final CegarLoopResult<L> clres) {
-		return clres.getResults().values().stream().anyMatch(a -> a.getResult() == Result.UNSAFE
-				&& (a.getProgramExecution() == null
-						|| UnprovabilityReason.getUnprovabilityReasons(a.getProgramExecution()).isEmpty()));
+		return !clres.getPossiblyViolated().isEmpty()
+				|| clres.getResults().values().stream().anyMatch(a -> a.getResult() == Result.UNSAFE
+						&& (a.getProgramExecution() == null
+								|| UnprovabilityReason.getUnprovabilityReasons(a.getProgramExecution()).isEmpty()));
 	}
 
 	private static <L extends IIcfgTransition<?>> boolean hasSufficientThreadInstances(final CegarLoopResult<L> clres) {
@@ -714,8 +715,8 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 		private final IProof mProof;
 
 		public ProvenCegarLoopResult(final CegarLoopResult<L> result, final IProof proof) {
-			super(result.getResults(), result.getCegarLoopStatisticsGenerator(), result.getArtifact(),
-					result.getFloydHoareAutomata());
+			super(result.getResults(), result.getPossiblyViolated(), result.getCegarLoopStatisticsGenerator(),
+					result.getArtifact(), result.getFloydHoareAutomata());
 			mProof = proof;
 		}
 
@@ -726,8 +727,8 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 		public ProvenCegarLoopResult<L> restrictTo(final Predicate<IcfgLocation> locations) {
 			final Map<IcfgLocation, CegarLoopLocalResult<L>> results = new LinkedHashMap<>(getResults());
 			results.keySet().removeIf(locations.negate());
-			return new ProvenCegarLoopResult<>(new CegarLoopResult<>(results, getCegarLoopStatisticsGenerator(),
-					getArtifact(), getFloydHoareAutomata()), mProof);
+			return new ProvenCegarLoopResult<>(new CegarLoopResult<>(results, getPossiblyViolated(),
+					getCegarLoopStatisticsGenerator(), getArtifact(), getFloydHoareAutomata()), mProof);
 		}
 
 		public IProof getProof() {

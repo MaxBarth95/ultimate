@@ -50,7 +50,7 @@ public class MbqiRoundTest {
 			results.put(location(result), new CegarLoopLocalResult<>(result, null, Collections.emptyList(), null));
 		}
 		final Map<IcfgLocation, CegarLoopLocalResult<Object>> decided =
-				MbqiRound.getDecided(new CegarLoopResult<>(results, null, null, null));
+				MbqiRound.getDecided(new CegarLoopResult<>(results, Set.of(), null, null, null));
 		Assert.assertEquals(Set.of(location(Result.SAFE), location(Result.UNSAFE)), decided.keySet());
 		decided.forEach((loc, result) -> Assert.assertEquals(loc, location(result.getResult())));
 	}

@@ -29,6 +29,7 @@ package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.p
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -241,7 +242,8 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 				mPref.kInductionWaypointsFromModel() && !hasOverapproximation(mAbstraction, mLogger);
 		final KInduction<L, IPredicate> kInduction = new KInduction<>(mKInductionServices, mLogger, mCfgSmtToolkit,
 				mAbstraction, null, mInvariantSupplier, mPref.restartKInductionSolverAfterInterrupt(), waypointsFromModel,
-				mLiveAbstraction, new BmcSchedule(mPref.kInductionLastStepCaseK()));
+				mLiveAbstraction, new BmcSchedule(mPref.kInductionLastStepCaseK()),
+				new ErrorLocationFilter(mResultBuilder, overapproximations(mAbstraction)));
 		if (kInduction.wasUnkown()) {
 			// Not a crash: the encoding is fine, the query was just not decided. Retiring this worker leaves the
 			// other workers - and, if there are none, the main thread's UNKNOWN result - to speak for the program.
@@ -254,6 +256,10 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 						mMainThread::isShuttingDown, mLogger);
 			}
 			return Verdict.SAFE;
+		}
+		if (kInduction.isViolatedCheckUnknown()) {
+			reportUnknownCheck(kInduction.getPossibleErrorStates(), mResultBuilder, mLogger);
+			return Verdict.UNSAFE;
 		}
 		if (waypointsFromModel) {
 			reportWaypoints(kInduction.getWaypoints(), mResultBuilder, mKInductionServices,
@@ -462,6 +468,20 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 	}
 
 	/**
+	 * Registers that one of {@code possible} is reachable, but not known which one. No location gets UNSAFE, and there
+	 * is no witness. All locations without a result are UNKNOWN.
+	 */
+	public static void reportUnknownCheck(final Set<IPredicate> possible, final CegarLoopResultBuilder resultBuilder,
+			final ILogger logger) {
+		final Set<IcfgLocation> locations = new LinkedHashSet<>();
+		possible.forEach(state -> locations.add(programPoint(state)));
+		resultBuilder.addViolationOfUnknownCheck(locations);
+		resultBuilder.addResultForAllRemaining(Result.UNKNOWN);
+		logger.warn("KInduction: reported that one of %d error location(s) is reachable, without a witness",
+				locations.size());
+	}
+
+	/**
 	 * @return the letters as a program execution without values, which the backtranslation has been tried on: the main
 	 *         thread backtranslates it again for the result and the witness, and a failure there would cost the verdict
 	 */
@@ -477,11 +497,11 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 
 	/** An execution of no letters, as Sifa reports one: the backtranslation accepts only an IcfgProgramExecution. */
 	@SuppressWarnings("unchecked")
-	private static <L extends IIcfgTransition<?>> IProgramExecution<L, Term> emptyExecution() {
+	static <L extends IIcfgTransition<?>> IProgramExecution<L, Term> emptyExecution() {
 		return (IProgramExecution<L, Term>) (IProgramExecution<?, Term>) IcfgProgramExecution.create(IcfgEdge.class);
 	}
 
-	private static IcfgLocation programPoint(final IPredicate state) {
+	static IcfgLocation programPoint(final IPredicate state) {
 		if (!(state instanceof ISLPredicate)) {
 			throw new KInductionCounterexampleException("abstraction state " + state + " is a "
 					+ state.getClass().getSimpleName() + ", not an ISLPredicate, so it has no program point");

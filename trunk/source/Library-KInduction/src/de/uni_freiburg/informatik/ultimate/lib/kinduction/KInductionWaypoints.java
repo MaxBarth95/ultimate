@@ -86,15 +86,11 @@ public final class KInductionWaypoints<LETTER extends IAction, STATE> {
 	public enum Level {
 		/** The letters as the rules above give them. */
 		FULL,
-		/**
-		 * Only the target: a chain could not be read or its letters not be named, so no other letter is known to be
-		 * safe. If the model does not name the target either, it is any letter into {@link #getErrorState()}, see
-		 * {@link #isTargetGuessed()}.
-		 */
+		/** Only the target: a chain could not be read or its letters not be named, so no other letter is known. */
 		TARGET_ONLY,
 		/**
-		 * No letter: no letter leads into {@link #getErrorState()}. The violation is reported there without a witness,
-		 * since a violation witness needs a target.
+		 * No letter: it is not known which one leads into {@link #getErrorState()}, or none does. The violation is
+		 * reported there without a witness, since a violation witness needs a target.
 		 */
 		EMPTY
 	}
@@ -104,61 +100,47 @@ public final class KInductionWaypoints<LETTER extends IAction, STATE> {
 	private final List<LETTER> mLetters;
 	private final LETTER mTarget;
 	private final STATE mErrorState;
-	private final boolean mErrorStateGuessed;
-	private final boolean mTargetGuessed;
 	private final Level mLevel;
 	private final RuntimeException mDegradeCause;
 	private int mNumSuppressedStates;
 
 	/**
+	 * @param errorState
+	 *            the error state the violation reaches
 	 * @param chains
 	 *            the chain of every step of the violation, in order, null for a step whose chain could not be read;
-	 *            null if no chain could be read. The last state of the last one is the error state.
+	 *            null if no chain could be read. The last state of the last one is {@code errorState}.
 	 * @param chainFailure
 	 *            why a chain could not be read, null if all could
 	 * @param composedEdges
 	 *            see {@link ProcedureSummaries#getComposedEdges()}
 	 * @param onlyTarget
 	 *            whether only the letter into the error state is to be kept
-	 * @throws KInductionCounterexampleException
-	 *             if the abstraction has no error state at all
 	 */
-	KInductionWaypoints(final INestedWordAutomaton<LETTER, STATE> abstraction, final List<List<CallNode<STATE>>> chains,
-			final RuntimeException chainFailure, final Map<STATE, Set<STATE>> composedEdges, final boolean onlyTarget) {
+	KInductionWaypoints(final INestedWordAutomaton<LETTER, STATE> abstraction, final STATE errorState,
+			final List<List<CallNode<STATE>>> chains, final RuntimeException chainFailure,
+			final Map<STATE, Set<STATE>> composedEdges, final boolean onlyTarget) {
 		mAbstraction = abstraction;
 		mComposedEdges = composedEdges;
+		mErrorState = errorState;
 
 		RuntimeException cause = chainFailure;
 		final List<CallNode<STATE>> lastChain = chains == null ? null : lastNonEmpty(chains);
 		CallNode<STATE> error = null;
-		LETTER target = null;
-		if (lastChain == null) {
-			if (cause == null) {
-				cause = new KInductionCounterexampleException(
-						"k-induction refuted the program, but the model has no " + "chain");
-			}
-		} else {
+		if (lastChain != null) {
 			error = lastChain.get(lastChain.size() - 1);
-			try {
-				target = targetLetter(lastChain, error);
-			} catch (final KInductionCounterexampleException e) {
-				cause = e;
+			if (!error.getState().equals(errorState)) {
+				throw new AssertionError("the model reaches " + errorState + ", but its last chain ends in " + error);
 			}
+		} else if (cause == null) {
+			cause = new KInductionCounterexampleException(
+					"k-induction refuted the program, but the model has no chain");
 		}
-		if (error != null && mAbstraction.isFinal(error.getState())) {
-			mErrorState = error.getState();
-			mErrorStateGuessed = false;
-		} else {
-			mErrorState = someErrorState();
-			mErrorStateGuessed = true;
-		}
-		// A violation witness needs a target. If the model does not name it, any letter into the error state is better
-		// than no witness at all.
-		if (target == null) {
-			target = anyLetterInto(mErrorState);
-			mTargetGuessed = target != null;
-		} else {
-			mTargetGuessed = false;
+		LETTER target = null;
+		try {
+			target = targetLetter(lastChain, error);
+		} catch (final KInductionCounterexampleException e) {
+			cause = e;
 		}
 		mTarget = target;
 
@@ -211,15 +193,6 @@ public final class KInductionWaypoints<LETTER extends IAction, STATE> {
 		return letters;
 	}
 
-	/** Any error state, for a violation whose model does not say which one it reaches. */
-	private STATE someErrorState() {
-		for (final STATE state : mAbstraction.getFinalStates()) {
-			return state;
-		}
-		throw new KInductionCounterexampleException(
-				"k-induction refuted the program, but its abstraction has no error " + "state");
-	}
-
 	private record StateAndLetter<LETTER, STATE>(STATE state, LETTER letter) {
 	}
 
@@ -261,15 +234,14 @@ public final class KInductionWaypoints<LETTER extends IAction, STATE> {
 
 	/**
 	 * The letter that names the error: the one the last step took, or, if that is not known (an error inside a
-	 * summarized callee, say), any letter into the error state, as long as all of them have the same location.
+	 * summarized callee, say, or an unreadable chain), any letter into the error state, as long as all of them have the
+	 * same location, so that they make the same target.
+	 *
+	 * @param lastChain
+	 *            null if it is not known
 	 */
 	private LETTER targetLetter(final List<CallNode<STATE>> lastChain, final CallNode<STATE> error) {
-		if (!mAbstraction.isFinal(error.getState())) {
-			throw new KInductionCounterexampleException(
-					"k-induction refuted the program, but the model's last chain ends in " + error
-							+ ", which is no error state");
-		}
-		if (lastChain.size() > 1) {
+		if (lastChain != null && lastChain.size() > 1) {
 			final LETTER unique = uniqueLetter(lastChain.get(lastChain.size() - 2), error);
 			if (unique != null) {
 				return unique;
@@ -277,28 +249,20 @@ public final class KInductionWaypoints<LETTER extends IAction, STATE> {
 		}
 		final Set<String> locations = new LinkedHashSet<>();
 		LETTER result = null;
-		for (final IncomingInternalTransition<LETTER, STATE> in : mAbstraction.internalPredecessors(error.getState())) {
+		for (final IncomingInternalTransition<LETTER, STATE> in : mAbstraction.internalPredecessors(mErrorState)) {
 			result = in.getLetter();
 			locations.add(locationOf(result));
 		}
 		if (result == null) {
 			throw new KInductionCounterexampleException(
-					"k-induction refuted the program, but no internal letter leads to the error state " + error);
+					"k-induction refuted the program, but no internal letter leads to the error state " + mErrorState);
 		}
 		if (locations.size() != 1) {
 			throw new KInductionCounterexampleException(
-					"k-induction refuted the program, but the letters into the error " + "state " + error
+					"k-induction refuted the program, but the letters into the error " + "state " + mErrorState
 							+ " have the locations " + locations + ", so a target cannot be named");
 		}
 		return result;
-	}
-
-	/** @return the letter of some internal transition into {@code state}, null if there is none */
-	private LETTER anyLetterInto(final STATE state) {
-		for (final IncomingInternalTransition<LETTER, STATE> in : mAbstraction.internalPredecessors(state)) {
-			return in.getLetter();
-		}
-		return null;
 	}
 
 	private String locationOf(final LETTER letter) {
@@ -319,31 +283,14 @@ public final class KInductionWaypoints<LETTER extends IAction, STATE> {
 		return mLetters;
 	}
 
-	/** @return the letter into the error state, null at {@link Level#EMPTY}; see {@link #isTargetGuessed()} */
+	/** @return the letter into the error state, null at {@link Level#EMPTY} */
 	public LETTER getTargetLetter() {
 		return mTarget;
 	}
 
-	/** @return the error state of the violation, see {@link #isErrorStateGuessed()} */
+	/** @return the error state of the violation */
 	public STATE getErrorState() {
 		return mErrorState;
-	}
-
-	/**
-	 * @return true if the model did not say which error state it reaches, so that {@link #getErrorState()} is just one
-	 *         of them: the program is incorrect, but maybe at another error state
-	 */
-	public boolean isErrorStateGuessed() {
-		return mErrorStateGuessed;
-	}
-
-	/**
-	 * @return true if the model did not name the letter into the error state, so that {@link #getTargetLetter()} is
-	 *         just one of the letters into {@link #getErrorState()}: a witness with it may name another error than the
-	 *         one the model reaches
-	 */
-	public boolean isTargetGuessed() {
-		return mTargetGuessed;
 	}
 
 	public Level getLevel() {
