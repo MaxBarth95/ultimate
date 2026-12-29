@@ -66,6 +66,7 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils.SimplificationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.TermClassifier;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.SolverBuilder.ExternalSolver;
 import de.uni_freiburg.informatik.ultimate.logic.Sort;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.InterpolationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracecheck.TraceCheckUtils;
@@ -409,10 +410,13 @@ public class StrategyFactory<L extends IIcfgTransition<?>> {
 
 		public IIpTcStrategyModule<?, L> createIpTcStrategyModuleZ3(final long timeoutInMillis,
 				final InterpolationTechnique technique, final AssertCodeBlockOrder... order) {
+			final ExternalSolver solver = mPrefs.useZ3WithoutMbqiForQuantifiers()
+					&& RefinementStrategyUtils.hasQuantifiers(getContentsOfTraceCheck()) ? ExternalSolver.Z3_NO_MBQI
+							: ExternalSolver.Z3;
 			return createModuleWrapperIfNecessary(
 					new IpTcStrategyModuleZ3<>(mTaskIdentifier, mServices, mPrefs, mCounterexample, mPrecondition,
 							mPostcondition, new AssertionOrderModulation<>(mPathProgramCache, mLogger, order),
-							mPredicateUnifier, mPredicateFactory, timeoutInMillis, technique));
+							mPredicateUnifier, mPredicateFactory, solver, timeoutInMillis, technique));
 		}
 
 		public IIpTcStrategyModule<?, L> createIpTcStrategyModuleMathsat(final InterpolationTechnique technique,

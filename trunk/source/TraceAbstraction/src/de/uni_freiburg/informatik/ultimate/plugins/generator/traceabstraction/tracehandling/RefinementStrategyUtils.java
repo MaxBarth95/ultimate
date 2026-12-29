@@ -63,6 +63,13 @@ public class RefinementStrategyUtils {
 	}
 
 	/**
+	 * @return true iff the trace, an axiom or the definition of a function has a quantifier.
+	 */
+	public static boolean hasQuantifiers(final TraceCheckContents contents) {
+		return !contents.terms().getOccuringQuantifiers().isEmpty();
+	}
+
+	/**
 	 * What the solver of a trace check meets.
 	 *
 	 * @param terms

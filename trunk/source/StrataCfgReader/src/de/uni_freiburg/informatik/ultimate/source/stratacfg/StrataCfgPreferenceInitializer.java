@@ -44,6 +44,19 @@ public class StrataCfgPreferenceInitializer extends UltimatePreferenceInitialize
 			+ "example strataLaurel), used to read .core.st files. A path, or a name to look up on the PATH. "
 			+ "Not needed for .cfg.json files.";
 
+	/**
+	 * On the command line: {@code --stratacfg.command.for.external.solver.for.files.with.quantifiers <command>}.
+	 */
+	public static final String LABEL_EXT_SOLVER_COMMAND_QUANTIFIERS =
+			"Command for external solver for files with quantifiers";
+	private static final String DEF_EXT_SOLVER_COMMAND_QUANTIFIERS = "";
+	private static final String DESC_EXT_SOLVER_COMMAND_QUANTIFIERS = "Used instead of the command of the ICFG "
+			+ "builder if the file has a quantifier and the SMT solver is external. The solver of the ICFG does the "
+			+ "Hoare triple checks, simplifications and predicate comparisons, each with all axioms. On a "
+			+ "satisfiable query Z3 often reaches its time limit; without model-based quantifier instantiation it "
+			+ "answers unknown soon. A file with regular expressions keeps the solver chosen for these. Empty: no "
+			+ "special command.";
+
 	public StrataCfgPreferenceInitializer() {
 		super(Activator.PLUGIN_ID, Activator.PLUGIN_NAME);
 	}
@@ -51,6 +64,8 @@ public class StrataCfgPreferenceInitializer extends UltimatePreferenceInitialize
 	@Override
 	protected UltimatePreferenceItem<?>[] initDefaultPreferences() {
 		return new UltimatePreferenceItem<?>[] { new UltimatePreferenceItem<>(LABEL_STRATA_EXECUTABLE,
-				DEF_STRATA_EXECUTABLE, DESC_STRATA_EXECUTABLE, PreferenceType.String, (String[]) null) };
+				DEF_STRATA_EXECUTABLE, DESC_STRATA_EXECUTABLE, PreferenceType.String, (String[]) null),
+				new UltimatePreferenceItem<>(LABEL_EXT_SOLVER_COMMAND_QUANTIFIERS, DEF_EXT_SOLVER_COMMAND_QUANTIFIERS,
+						DESC_EXT_SOLVER_COMMAND_QUANTIFIERS, PreferenceType.String) };
 	}
 }

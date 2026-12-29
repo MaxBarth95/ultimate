@@ -1,0 +1,10 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: StrataCfgReaderTest
+Bundle-SymbolicName: de.uni_freiburg.informatik.ultimate.source.stratacfg.test
+Bundle-Vendor: Ultimate Program Analysis Team
+Bundle-Version: 0.3.2
+Fragment-Host: de.uni_freiburg.informatik.ultimate.source.stratacfg
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Require-Bundle: org.junit, de.uni_freiburg.informatik.ultimate.lib.test
+Automatic-Module-Name: de.uni.freiburg.informatik.ultimate.source.stratacfg.test

@@ -323,6 +323,28 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "implement: (bvudiv x 0) is all ones and (bvurem x 0) is x. Otherwise MathSAT leaves the result "
 					+ "unspecified (mode 1), which is enough for C, where division by zero is undefined.";
 
+	public static final String LABEL_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS = "Trace checks with quantifiers use Z3 without MBQI";
+	private static final boolean DEF_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS = false;
+	private static final String DESC_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS =
+			"Run the Z3 of a refinement strategy without model-based quantifier instantiation if the trace, an axiom or "
+					+ "the definition of a function has a quantifier. Z3 then answers unknown soon where it would "
+					+ "otherwise search for a model without end, but it finds fewer violations.";
+
+	public static final String LABEL_SECOND_ROUND_WITH_MBQI = "Second CEGAR round with MBQI for unknown error locations";
+	private static final boolean DEF_SECOND_ROUND_WITH_MBQI = false;
+	private static final String DESC_SECOND_ROUND_WITH_MBQI =
+			"After the analysis of all error locations, check those again whose error trace Z3 could not decide without "
+					+ "model-based quantifier instantiation, now with it. This may go on until the timeout; the "
+					+ "results of the first round are kept then. Requires the setting '"
+					+ LABEL_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS + "' and a sequential program.";
+
+	public static final String LABEL_CHECK_UNKNOWN_TRACES_WITH_Z3_SEQUENCES =
+			"Check undecided traces with the sequences of Z3";
+	private static final boolean DEF_CHECK_UNKNOWN_TRACES_WITH_Z3_SEQUENCES = false;
+	private static final String DESC_CHECK_UNKNOWN_TRACES_WITH_Z3_SEQUENCES =
+			"If no solver can decide an error trace of a Strata program with sequences, look for an execution in which "
+					+ "Strata's axiomatized sequences are the built-in sequences of Z3. Finds violations only.";
+
 	public static final String LABEL_USE_MINIMAL_UNSAT_CORE_ENUMERATION_FOR_SMTINTERPOL =
 			"Use minimal unsat core enumeration";
 	private static final boolean DEF_USE_MINIMAL_UNSAT_CORE_ENUMERATION_FOR_SMTINTERPOL = false;
@@ -854,6 +876,14 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 								PreferenceType.KeyValue),
 						new UltimatePreferenceItem<>(LABEL_MATHSAT_SMTLIB_DIVISION_BY_ZERO,
 								DEF_MATHSAT_SMTLIB_DIVISION_BY_ZERO, DESC_MATHSAT_SMTLIB_DIVISION_BY_ZERO,
+								PreferenceType.Boolean),
+						new UltimatePreferenceItem<>(LABEL_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS,
+								DEF_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS, DESC_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS,
+								PreferenceType.Boolean),
+						new UltimatePreferenceItem<>(LABEL_SECOND_ROUND_WITH_MBQI, DEF_SECOND_ROUND_WITH_MBQI,
+								DESC_SECOND_ROUND_WITH_MBQI, PreferenceType.Boolean),
+						new UltimatePreferenceItem<>(LABEL_CHECK_UNKNOWN_TRACES_WITH_Z3_SEQUENCES,
+								DEF_CHECK_UNKNOWN_TRACES_WITH_Z3_SEQUENCES, DESC_CHECK_UNKNOWN_TRACES_WITH_Z3_SEQUENCES,
 								PreferenceType.Boolean)),
 
 				new UltimatePreferenceItem<>(LABEL_INTERPOLATED_LOCS, DEF_INTERPOLANTS, PreferenceType.Combo,

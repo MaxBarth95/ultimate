@@ -107,8 +107,7 @@ public class Scriptor extends NoopScript {
 	@Override
 	public void declareSort(final String sort, final int arity) throws SMTLIBException {
 		super.declareSort(sort, arity);
-		mExecutor.input(SmtCommandUtils.DeclareSortCommand.buildString(sort, arity));
-		mExecutor.parseSuccess();
+		send(buildDeclareSort(sort, arity));
 	}
 
 	@Override
@@ -138,8 +137,25 @@ public class Scriptor extends NoopScript {
 	@Override
 	public void declareFun(final String fun, final Sort[] paramSorts, final Sort resultSort) throws SMTLIBException {
 		super.declareFun(fun, paramSorts, resultSort);
+		send(buildDeclareFun(fun, paramSorts, resultSort));
+	}
 
-		mExecutor.input(SmtCommandUtils.DeclareFunCommand.buildString(fun, paramSorts, resultSort));
+	/**
+	 * @return the command that makes the sort known to the solver. A subclass may define the sort instead.
+	 */
+	protected String buildDeclareSort(final String sort, final int arity) {
+		return SmtCommandUtils.DeclareSortCommand.buildString(sort, arity);
+	}
+
+	/**
+	 * @return the command that makes the function known to the solver. A subclass may define the function instead.
+	 */
+	protected String buildDeclareFun(final String fun, final Sort[] paramSorts, final Sort resultSort) {
+		return SmtCommandUtils.DeclareFunCommand.buildString(fun, paramSorts, resultSort);
+	}
+
+	private void send(final String command) {
+		mExecutor.input(command);
 		mExecutor.parseSuccess();
 	}
 

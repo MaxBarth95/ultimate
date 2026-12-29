@@ -43,7 +43,8 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
  * {@code re.*}). The file uses regular expressions if a symbol is the sort {@code RegLan} or a function of the theory
  * of strings on regular expressions. The sort {@code RegLan} is only written where a symbol or bound variable gets
  * that sort (a declaration, a variable or a binder), so a file that mentions it is taken to have a symbol of that sort.
- * This errs only towards "has a symbol", which keeps the normal solver.
+ * This errs only towards "has a symbol", which keeps the normal solver. In the same pass it finds out whether the file
+ * has a quantifier.
  *
  * Parts of the file that do not have the shape of the format are skipped here: the reader rejects them right after,
  * with a message that names them.
@@ -57,14 +58,17 @@ public final class CfgSmtRegexUsage {
 
 	private final boolean mUsesRegularExpressions;
 	private final boolean mMentionsRegLan;
+	private final boolean mUsesQuantifiers;
 
-	private CfgSmtRegexUsage(final boolean usesRegularExpressions, final boolean mentionsRegLan) {
+	private CfgSmtRegexUsage(final boolean usesRegularExpressions, final boolean mentionsRegLan,
+			final boolean usesQuantifiers) {
 		mUsesRegularExpressions = usesRegularExpressions;
 		mMentionsRegLan = mentionsRegLan;
+		mUsesQuantifiers = usesQuantifiers;
 	}
 
 	public static CfgSmtRegexUsage of(final JsonObject root) {
-		final boolean[] found = new boolean[2];
+		final boolean[] found = new boolean[3];
 		for (final JsonElement declaration : array(root, "declarations")) {
 			scanString(declaration, found);
 		}
@@ -93,7 +97,7 @@ public final class CfgSmtRegexUsage {
 				}
 			}
 		}
-		return new CfgSmtRegexUsage(found[0], found[1]);
+		return new CfgSmtRegexUsage(found[0], found[1], found[2]);
 	}
 
 	public boolean usesRegularExpressions() {
@@ -103,6 +107,11 @@ public final class CfgSmtRegexUsage {
 	/** @return whether the file mentions the sort {@code RegLan}, i.e., may have a symbol of that sort */
 	public boolean mentionsRegLan() {
 		return mMentionsRegLan;
+	}
+
+	/** @return whether a declaration, an axiom or an edge has a quantifier */
+	public boolean usesQuantifiers() {
+		return mUsesQuantifiers;
 	}
 
 	/** The elements of the array {@code field} of {@code object}, or none if it is no array. */
@@ -167,11 +176,14 @@ public final class CfgSmtRegexUsage {
 			found[1] = true;
 		} else if (REGEX_FUNCTIONS.contains(symbol)) {
 			found[0] = true;
+		} else if ("forall".equals(symbol) || "exists".equals(symbol)) {
+			found[2] = true;
 		}
 	}
 
 	@Override
 	public String toString() {
-		return "regular expressions " + mUsesRegularExpressions + ", RegLan mentioned " + mMentionsRegLan;
+		return "regular expressions " + mUsesRegularExpressions + ", RegLan mentioned " + mMentionsRegLan + ", quantifiers "
+				+ mUsesQuantifiers;
 	}
 }

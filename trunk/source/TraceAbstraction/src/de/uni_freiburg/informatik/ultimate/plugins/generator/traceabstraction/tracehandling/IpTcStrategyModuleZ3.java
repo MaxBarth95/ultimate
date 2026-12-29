@@ -47,23 +47,28 @@ import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.singletracechec
  */
 public class IpTcStrategyModuleZ3<LETTER extends IIcfgTransition<?>> extends IpTcStrategyModuleSpWp<LETTER> {
 
+	private final ExternalSolver mSolver;
 	private final long mTimeoutInMillis;
 
 	public IpTcStrategyModuleZ3(final TaskIdentifier taskIdentifier, final IUltimateServiceProvider services,
 			final TaCheckAndRefinementPreferences<LETTER> prefs, final Counterexample<LETTER> counterexample,
 			final IPredicate precondition, final IPredicate postcondition,
 			final AssertionOrderModulation<LETTER> assertionOrderModulation, final IPredicateUnifier predicateUnifier,
-			final PredicateFactory predicateFactory, final long timeoutInMillis,
+			final PredicateFactory predicateFactory, final ExternalSolver solver, final long timeoutInMillis,
 			final InterpolationTechnique interpolationTechnique) {
 		super(taskIdentifier, services, prefs, counterexample, precondition, postcondition, assertionOrderModulation,
 				predicateUnifier, predicateFactory, interpolationTechnique);
+		if (solver != ExternalSolver.Z3 && solver != ExternalSolver.Z3_NO_MBQI) {
+			throw new IllegalArgumentException("Not a configuration of Z3: " + solver);
+		}
+		mSolver = solver;
 		mTimeoutInMillis = timeoutInMillis;
 	}
 
 	@Override
 	protected SolverSettings getSolverSettings() {
 		final long timeout = computeTimeout(mTimeoutInMillis);
-		return mPrefs.constructSolverSettings(mTaskIdentifier).setUseExternalSolver(ExternalSolver.Z3, timeout)
+		return mPrefs.constructSolverSettings(mTaskIdentifier).setUseExternalSolver(mSolver, timeout)
 				.setSolverMode(SolverMode.External_ModelsAndUnsatCoreMode);
 	}
 }

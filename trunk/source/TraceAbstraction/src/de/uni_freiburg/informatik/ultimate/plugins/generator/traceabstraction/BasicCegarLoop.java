@@ -116,6 +116,7 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pr
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer.FloydHoareAutomataReuse;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.preferences.TraceAbstractionPreferenceInitializer.RelevanceAnalysisMode;
+import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.SequenceTraceCheck;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.StrategyFactory;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.TaCheckAndRefinementPreferences;
 import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.tracehandling.TraceAbstractionRefinementEngine;
@@ -149,6 +150,7 @@ public abstract class BasicCegarLoop<L extends IIcfgTransition<?>, A extends IAu
 
 	protected final RelevanceAnalysisMode mFaultLocalizationMode;
 	private final boolean mFaultLocalizationAngelic;
+	private final boolean mCheckUnknownTracesWithZ3Sequences;
 	private final StrategyFactory<L> mStrategyFactory;
 	private final PathProgramDumpController<L> mPathProgramDumpController;
 	private final boolean mStoreFloydHoareAutomata;
@@ -190,6 +192,8 @@ public abstract class BasicCegarLoop<L extends IIcfgTransition<?>, A extends IAu
 						RelevanceAnalysisMode.class);
 		mFaultLocalizationAngelic =
 				prefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_ERROR_TRACE_ANGELIC_VERIFICATION_ACTIVE);
+		mCheckUnknownTracesWithZ3Sequences =
+				prefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_CHECK_UNKNOWN_TRACES_WITH_Z3_SEQUENCES);
 
 		final TaCheckAndRefinementPreferences<L> taCheckAndRefinementPrefs = new TaCheckAndRefinementPreferences<>(
 				getServices(), mPref, interpolation, mSimplificationTechnique, mCsToolkit, mPredicateFactory, mIcfg);
@@ -326,8 +330,18 @@ public abstract class BasicCegarLoop<L extends IIcfgTransition<?>, A extends IAu
 			throw tce;
 		}
 
-		final LBool feasibility = mRefinementResult.getCounterexampleFeasibility();
+		LBool feasibility = mRefinementResult.getCounterexampleFeasibility();
 		IProgramExecution<L, Term> rcfgProgramExecution = null;
+		if (feasibility == LBool.UNKNOWN && mCheckUnknownTracesWithZ3Sequences
+				&& SequenceTraceCheck.isApplicable(mCsToolkit)) {
+			rcfgProgramExecution = SequenceTraceCheck.findExecution(
+					getPreconditionProvider().constructPrecondition(mRefinementResult.getPredicateUnifier()),
+					getPostconditionProvider().constructPostcondition(mRefinementResult.getPredicateUnifier()),
+					counterexample, getServices(), mCsToolkit, mLogger);
+			if (rcfgProgramExecution != null) {
+				feasibility = LBool.SAT;
+			}
+		}
 		if (feasibility != LBool.SAT) {
 			// dump path program if necessary
 			mPathProgramDumpController.reportPathProgram(mCounterexample, mRefinementResult.somePerfectSequenceFound(),
@@ -335,7 +349,9 @@ public abstract class BasicCegarLoop<L extends IIcfgTransition<?>, A extends IAu
 		}
 		if (feasibility != LBool.UNSAT) {
 			mLogger.info("Counterexample %s feasible", feasibility == LBool.SAT ? "is" : "might be");
-			if (mRefinementResult.providesIcfgProgramExecution()) {
+			if (rcfgProgramExecution != null) {
+				mLogger.info("Using the execution with sequences of Z3");
+			} else if (mRefinementResult.providesIcfgProgramExecution()) {
 				rcfgProgramExecution = mRefinementResult.getIcfgProgramExecution();
 			} else {
 				rcfgProgramExecution =

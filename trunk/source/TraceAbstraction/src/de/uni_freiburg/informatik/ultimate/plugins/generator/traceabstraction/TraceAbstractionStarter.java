@@ -41,6 +41,7 @@ import java.util.stream.Stream;
 
 import de.uni_freiburg.informatik.ultimate.automata.nestedword.INestedWordAutomaton;
 import de.uni_freiburg.informatik.ultimate.boogie.ast.BoogieASTNode;
+import de.uni_freiburg.informatik.ultimate.core.lib.exceptions.ToolchainCanceledException;
 import de.uni_freiburg.informatik.ultimate.core.lib.models.annotation.Check;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.AllSpecificationsHoldResult;
 import de.uni_freiburg.informatik.ultimate.core.lib.results.PositiveResult;
@@ -97,6 +98,7 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 	private final TAPreferences mPrefs;
 	private final boolean mIsConcurrent;
 	private final CegarLoopFactory<L> mCegarFactory;
+	private final MbqiRound<L> mMbqiRound;
 
 	/**
 	 * Root Node of this Ultimate model. I use this to store information that should be passed to the next plugin. The
@@ -133,6 +135,9 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 				this::recordLocationResult);
 		mCegarFactory =
 				new CegarLoopFactory<>(services, transitionClazz, mPrefs, createCompositionFactory, copyFactory);
+		mMbqiRound = MbqiRound.isEnabled(services) ? new MbqiRound<>(services, mIsConcurrent,
+				prefs -> new CegarLoopFactory<>(services, transitionClazz, prefs, createCompositionFactory, copyFactory))
+				: null;
 
 		try {
 			runCegarLoops(icfg);
@@ -274,7 +279,54 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 	 * @return
 	 */
 	private List<ProvenCegarLoopResult<L>> analyseSequentialProgram(final IIcfg<IcfgLocation> icfg) {
-		return analyseProgram(icfg, x -> true);
+		final List<ProvenCegarLoopResult<L>> results = analyseProgram(icfg, x -> true);
+		if (mMbqiRound == null || mPrefs.stopAfterFirstViolation() && results.stream().anyMatch(r -> hasViolation(r))) {
+			return results;
+		}
+		return runMbqiRound(icfg, results);
+	}
+
+	/**
+	 * Checks the error locations again that the first round could not decide because of quantifiers (see
+	 * {@link MbqiRound}).
+	 *
+	 * @return the results of both rounds. Each error location occurs in one of them only.
+	 */
+	private List<ProvenCegarLoopResult<L>> runMbqiRound(final IIcfg<IcfgLocation> icfg,
+			final List<ProvenCegarLoopResult<L>> firstRound) {
+		final Set<IcfgLocation> undecided = mMbqiRound.getUndecidedLocations(icfg, firstRound);
+		if (undecided.isEmpty() || !mServices.getProgressMonitorService().continueProcessing()) {
+			return firstRound;
+		}
+		mLogger.info("Second round with MBQI for %s error locations: %s", undecided.size(), undecided);
+		final DebugIdentifier name = MbqiRoundDebugIdentifier.INSTANCE;
+		final ProvenCegarLoopResult<L> secondRound;
+		try {
+			secondRound = executeCegarLoop(mMbqiRound.getServices(), mMbqiRound.getCegarLoopFactory(), name, icfg,
+					createNewBenchmark(name, icfg), undecided);
+		} catch (final ToolchainCanceledException e) {
+			// Outside of the CEGAR loop, e.g., in the construction of the initial abstraction. The results of the first
+			// round are complete, so they are not lost.
+			mLogger.warn("Second round with MBQI canceled: %s", e.printRunningTaskMessage());
+			return firstRound;
+		}
+
+		final Map<IcfgLocation, CegarLoopLocalResult<L>> decided = MbqiRound.getDecided(secondRound);
+		mLogger.info("Second round with MBQI decided %s of %s error locations", decided.size(), undecided.size());
+		if (decided.isEmpty()) {
+			return firstRound;
+		}
+		final List<ProvenCegarLoopResult<L>> results = new ArrayList<>();
+		for (final ProvenCegarLoopResult<L> first : firstRound) {
+			results.add(first.restrictTo(loc -> !decided.containsKey(loc)));
+		}
+		final ProvenCegarLoopResult<L> second = secondRound.restrictTo(decided::containsKey);
+		results.add(second);
+		// The first round has already recorded these locations as unprovable.
+		decided.keySet().forEach(loc -> mResultsPerLocation.remove(getOriginalLocation(loc)));
+		mResultReporter.reportCegarLoopResult(second);
+		mArtifact = second.getArtifact();
+		return results;
 	}
 
 	/**
@@ -313,7 +365,8 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 			}
 			final TraceAbstractionBenchmarks traceAbstractionBenchmark = createNewBenchmark(name, icfg);
 
-			final var clres = executeCegarLoop(services, name, icfg, traceAbstractionBenchmark, errorLocs);
+			final var clres = executeCegarLoop(services, mCegarFactory, name, icfg, traceAbstractionBenchmark,
+					errorLocs);
 			results.add(clres);
 			finishedErrorSets++;
 
@@ -420,10 +473,10 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 	}
 
 	private ProvenCegarLoopResult<L> executeCegarLoop(final IUltimateServiceProvider services,
-			final DebugIdentifier name, final IIcfg<IcfgLocation> icfg, final TraceAbstractionBenchmarks taBenchmark,
+			final CegarLoopFactory<L> cegarFactory, final DebugIdentifier name, final IIcfg<IcfgLocation> icfg, final TraceAbstractionBenchmarks taBenchmark,
 			final Set<IcfgLocation> errorLocs) {
 		// run the CEGAR loop
-		final var cegarAndProofProducer = mCegarFactory.constructCegarLoop(services, name, icfg, errorLocs,
+		final var cegarAndProofProducer = cegarFactory.constructCegarLoop(services, name, icfg, errorLocs,
 				mWitnessTransformer, mRawFloydHoareAutomataFromFile);
 		final CegarLoopResult<L> clres = cegarAndProofProducer.getFirst().runCegar();
 
@@ -445,9 +498,9 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 		cegarStatistics.aggregateBenchmarkData(clres.getCegarLoopStatisticsGenerator());
 		if (clres.getCegarLoopStatisticsGenerator().getBenchmarkType() instanceof PetriCegarStatisticsType) {
 			cegarStatistics
-					.aggregateBenchmarkData(new PetriCegarLoopStatisticsGenerator(mCegarFactory.getStatistics()));
+					.aggregateBenchmarkData(new PetriCegarLoopStatisticsGenerator(cegarFactory.getStatistics()));
 		} else {
-			cegarStatistics.aggregateBenchmarkData(mCegarFactory.getStatistics());
+			cegarStatistics.aggregateBenchmarkData(cegarFactory.getStatistics());
 		}
 		taBenchmark.aggregateBenchmarkData(cegarStatistics);
 
@@ -568,6 +621,8 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 			description = "Ultimate Automizer benchmark data for errors in thread instance: " + ident;
 		} else if (ident instanceof InUseDebugIdentifier) {
 			description = "Ultimate Automizer benchmark data for thread instance sufficiency";
+		} else if (ident instanceof MbqiRoundDebugIdentifier) {
+			description = "Ultimate Automizer benchmark data for the second round with MBQI";
 		} else if (isInsufficientThreadsIdentifier(ident)) {
 			description = "Ultimate Automizer benchmark data for thread instance sufficiency: " + ident;
 		} else {
@@ -641,6 +696,20 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 		}
 	}
 
+	private static final class MbqiRoundDebugIdentifier extends DebugIdentifier {
+
+		private static final MbqiRoundDebugIdentifier INSTANCE = new MbqiRoundDebugIdentifier();
+
+		private MbqiRoundDebugIdentifier() {
+			// singleton constructor
+		}
+
+		@Override
+		public String toString() {
+			return "MbqiRound";
+		}
+	}
+
 	private static final class ProvenCegarLoopResult<L> extends CegarLoopResult<L> {
 		private final IProof mProof;
 
@@ -648,6 +717,17 @@ public class TraceAbstractionStarter<L extends IIcfgTransition<?>> {
 			super(result.getResults(), result.getCegarLoopStatisticsGenerator(), result.getArtifact(),
 					result.getFloydHoareAutomata());
 			mProof = proof;
+		}
+
+		/**
+		 * @return this result with the error locations only that satisfy the predicate. The proof stays: it is about
+		 *         locations of the program, not about error locations.
+		 */
+		public ProvenCegarLoopResult<L> restrictTo(final Predicate<IcfgLocation> locations) {
+			final Map<IcfgLocation, CegarLoopLocalResult<L>> results = new LinkedHashMap<>(getResults());
+			results.keySet().removeIf(locations.negate());
+			return new ProvenCegarLoopResult<>(new CegarLoopResult<>(results, getCegarLoopStatisticsGenerator(),
+					getArtifact(), getFloydHoareAutomata()), mProof);
 		}
 
 		public IProof getProof() {
