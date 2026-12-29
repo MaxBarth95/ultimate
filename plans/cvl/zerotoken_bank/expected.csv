@@ -1,0 +1,85 @@
+spec,version,expected,label,reason
+always-bal-to-max,v1,incorrect,incorrect,e.msg.value is free and deposit is not payable; contract_balance may overflow
+always-bal-to-max,v2,incorrect,incorrect,e.msg.value is free and deposit is not payable; contract_balance may overflow
+always-bal-to-max,v3,incorrect,incorrect,e.msg.value is free and deposit is not payable; contract_balance may overflow
+always-bal-to-max,v4,incorrect,incorrect,e.msg.value is free and deposit is not payable; contract_balance may overflow
+always-bal-to-max,v5,incorrect,incorrect,e.msg.value is free and deposit is not payable; contract_balance may overflow
+always-bal-to-max,v6,incorrect,incorrect,e.msg.value is free and deposit is not payable; contract_balance may overflow
+always-bal-to-max,v7,incorrect,incorrect,e.msg.value is free and deposit is not payable; contract_balance may overflow
+always-wd-all-one,v1,incorrect,correct,balance 0: withdraw requires amount > 0
+always-wd-all-one,v2,incorrect,correct,balance 0: withdraw requires amount > 0
+always-wd-all-one,v3,incorrect,correct,balance 0: withdraw requires amount > 0
+always-wd-all-one,v4,incorrect,correct,balance 0: withdraw requires amount > 0
+always-wd-all-one,v5,incorrect,incorrect,balance 0: withdraw requires amount > 0
+always-wd-all-one,v6,incorrect,incorrect,balance 0: withdraw requires amount > 0
+always-wd-all-one,v7,incorrect,incorrect,balance 0: withdraw requires amount > 0
+bal-dec-onlyif-wd,v1,correct,correct,"only withdraw lowers a balance, and only that of the sender"
+bal-dec-onlyif-wd,v2,correct,correct,"only withdraw lowers a balance, and only that of the sender"
+bal-dec-onlyif-wd,v3,correct,correct,"only withdraw lowers a balance, and only that of the sender"
+bal-dec-onlyif-wd,v4,correct,correct,"only withdraw lowers a balance, and only that of the sender"
+bal-dec-onlyif-wd,v5,correct,correct,"only withdraw lowers a balance, and only that of the sender"
+bal-dec-onlyif-wd,v6,correct,correct,"only withdraw lowers a balance, and only that of the sender"
+bal-dec-onlyif-wd,v7,correct,correct,"only withdraw lowers a balance, and only that of the sender"
+bal-inc-onlyif-dep,v1,correct,correct,"only deposit raises a balance, and only that of the sender"
+bal-inc-onlyif-dep,v2,correct,correct,"only deposit raises a balance, and only that of the sender"
+bal-inc-onlyif-dep,v3,correct,correct,"only deposit raises a balance, and only that of the sender"
+bal-inc-onlyif-dep,v4,correct,correct,"only deposit raises a balance, and only that of the sender"
+bal-inc-onlyif-dep,v5,correct,correct,"only deposit raises a balance, and only that of the sender"
+bal-inc-onlyif-dep,v6,correct,correct,"only deposit raises a balance, and only that of the sender"
+bal-inc-onlyif-dep,v7,correct,correct,"only deposit raises a balance, and only that of the sender"
+bal-nonneg,v1,correct,correct,uint
+bal-nonneg,v2,correct,correct,uint
+bal-nonneg,v3,correct,correct,uint
+bal-nonneg,v4,correct,correct,uint
+bal-nonneg,v5,correct,correct,uint
+bal-nonneg,v6,correct,correct,uint
+bal-nonneg,v7,correct,correct,uint
+cbal-ge-bal,v1,incorrect,correct,true but not inductive: another user withdraws and nothing relates the two balances
+cbal-ge-bal,v2,incorrect,correct,true but not inductive: another user withdraws and nothing relates the two balances
+cbal-ge-bal,v3,incorrect,incorrect,true but not inductive: another user withdraws and nothing relates the two balances
+cbal-ge-bal,v4,incorrect,correct,true but not inductive: another user withdraws and nothing relates the two balances
+cbal-ge-bal,v5,incorrect,correct,true but not inductive: another user withdraws and nothing relates the two balances
+cbal-ge-bal,v6,incorrect,correct,true but not inductive: another user withdraws and nothing relates the two balances
+cbal-ge-bal,v7,incorrect,correct,true but not inductive: another user withdraws and nothing relates the two balances
+cbal-nonneg,v1,correct,correct,uint
+cbal-nonneg,v2,correct,correct,uint
+cbal-nonneg,v3,correct,correct,uint
+cbal-nonneg,v4,correct,correct,uint
+cbal-nonneg,v5,correct,correct,uint
+cbal-nonneg,v6,correct,correct,uint
+cbal-nonneg,v7,correct,correct,uint
+dep-inc-snd-bal,v1,correct,correct,checked addition
+dep-inc-snd-bal,v2,correct,correct,checked addition
+dep-inc-snd-bal,v3,correct,correct,checked addition
+dep-inc-snd-bal,v4,correct,correct,checked addition
+dep-inc-snd-bal,v5,correct,correct,checked addition
+dep-inc-snd-bal,v6,correct,correct,checked addition
+dep-inc-snd-bal,v7,correct,correct,checked addition
+dep-not-revert,v1,incorrect,incorrect,e.msg.value is free and deposit is not payable; also overflow or cap
+dep-not-revert,v2,incorrect,incorrect,e.msg.value is free and deposit is not payable; also overflow or cap
+dep-not-revert,v3,incorrect,incorrect,e.msg.value is free and deposit is not payable; also overflow or cap
+dep-not-revert,v4,incorrect,incorrect,e.msg.value is free and deposit is not payable; also overflow or cap
+dep-not-revert,v5,incorrect,incorrect,e.msg.value is free and deposit is not payable; also overflow or cap
+dep-not-revert,v6,incorrect,incorrect,e.msg.value is free and deposit is not payable; also overflow or cap
+dep-not-revert,v7,incorrect,correct,e.msg.value is free and deposit is not payable; also overflow or cap
+frontrun-one,v1,incorrect,correct,"g changes contract_balance, so f overflows or underflows (reverts) only the second time"
+frontrun-one,v2,incorrect,correct,"g changes contract_balance, so f overflows or underflows (reverts) only the second time"
+frontrun-one,v3,incorrect,incorrect,"g changes contract_balance, so f overflows or underflows (reverts) only the second time"
+frontrun-one,v4,incorrect,correct,"g changes contract_balance, so f overflows or underflows (reverts) only the second time"
+frontrun-one,v5,incorrect,correct,"g changes contract_balance, so f overflows or underflows (reverts) only the second time"
+frontrun-one,v6,incorrect,incorrect,"g changes contract_balance, so f overflows or underflows (reverts) only the second time"
+frontrun-one,v7,incorrect,correct,"g changes contract_balance, so f overflows or underflows (reverts) only the second time"
+wd-dec-snd-bal,v1,correct,correct,checked subtraction
+wd-dec-snd-bal,v2,correct,correct,checked subtraction
+wd-dec-snd-bal,v3,incorrect,incorrect,deducts amount - 1
+wd-dec-snd-bal,v4,correct,correct,checked subtraction
+wd-dec-snd-bal,v5,correct,correct,checked subtraction
+wd-dec-snd-bal,v6,correct,correct,checked subtraction
+wd-dec-snd-bal,v7,correct,correct,checked subtraction
+wd-not-revert,v1,incorrect,correct,amount 0 is allowed by the rule; e.msg.value is free
+wd-not-revert,v2,incorrect,correct,amount 0 is allowed by the rule; e.msg.value is free
+wd-not-revert,v3,incorrect,correct,amount 0 is allowed by the rule; e.msg.value is free
+wd-not-revert,v4,incorrect,correct,amount 0 is allowed by the rule; e.msg.value is free
+wd-not-revert,v5,incorrect,correct,amount 0 is allowed by the rule; e.msg.value is free
+wd-not-revert,v6,incorrect,incorrect,amount 0 is allowed by the rule; e.msg.value is free
+wd-not-revert,v7,incorrect,incorrect,amount 0 is allowed by the rule; e.msg.value is free
