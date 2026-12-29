@@ -40,7 +40,7 @@ public class SerialProvider {
 		mSerial = 0;
 	}
 
-	public int getFreshSerial() {
+	public synchronized int getFreshSerial() {
 		assert mSerial < Integer.MAX_VALUE - 1 : "Overflow";
 		return mSerial++;
 	}

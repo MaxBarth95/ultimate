@@ -62,6 +62,7 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.DefaultIcfg
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.IIcfgSymbolTable;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ILocalProgramVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramConst;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramFunction;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramNonOldVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.LocalProgramVar;
@@ -320,6 +321,11 @@ public class Boogie2SmtSymbolTable
 	@Override
 	public ProgramFunction getProgramFun(final FunctionSymbol smtFunSym) {
 		return (ProgramFunction) mIcfgSymbolTable.getProgramFun(smtFunSym);
+	}
+
+	@Override
+	public Set<IProgramFunction> getFunctions() {
+		return mIcfgSymbolTable.getFunctions();
 	}
 
 	public Map<String, Expression[]> getAttributes(final String boogieFunctionId) {

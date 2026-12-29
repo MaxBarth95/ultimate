@@ -111,6 +111,13 @@ public class DefaultIcfgSymbolTable implements IIcfgSymbolTable {
 	}
 
 	@Override
+	public Set<IProgramFunction> getFunctions() {
+		final Set<IProgramFunction> result = new HashSet<>(mFunSym2ProgramFunction.values());
+		result.removeAll(mConstants);
+		return result;
+	}
+
+	@Override
 	public Set<ILocalProgramVar> getLocals(final String proc) {
 		final Set<ILocalProgramVar> locals = mLocals.getImage(proc);
 		if (locals == null) {

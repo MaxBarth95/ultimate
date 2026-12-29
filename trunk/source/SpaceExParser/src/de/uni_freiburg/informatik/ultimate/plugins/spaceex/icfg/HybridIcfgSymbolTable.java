@@ -35,6 +35,7 @@ import java.util.Set;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.IIcfgSymbolTable;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ILocalProgramVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramConst;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramFunction;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramNonOldVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramVar;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
@@ -113,6 +114,11 @@ public class HybridIcfgSymbolTable implements IIcfgSymbolTable {
 	@Override
 	public IProgramVar getProgramVar(final TermVariable tv) {
 		return mTVtoProgVar.get(tv);
+	}
+
+	@Override
+	public Set<IProgramFunction> getFunctions() {
+		throw new UnsupportedOperationException("Not yet implemented");
 	}
 
 	@Override

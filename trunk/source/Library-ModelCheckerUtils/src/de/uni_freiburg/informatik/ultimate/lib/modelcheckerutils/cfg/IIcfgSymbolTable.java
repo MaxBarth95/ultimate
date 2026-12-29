@@ -80,6 +80,12 @@ public interface IIcfgSymbolTable {
 	Set<IProgramConst> getConstants();
 
 	/**
+	 * @return all functions with parameters that {@link #getProgramFun(FunctionSymbol)} knows, i.e., without the
+	 *         constants of {@link #getConstants()}
+	 */
+	Set<IProgramFunction> getFunctions();
+
+	/**
 	 * TODO 20220401 Matthias: Generic auxiliary methods should not be required by an interface.
 	 *
 	 * @return a Set containing the default constants of all {@link IProgramVar}s saved in this {@link IIcfgSymbolTable}

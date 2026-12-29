@@ -27,6 +27,9 @@
  */
 package de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.parallel;
 
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgInternalTransition;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.ProgramFunction;
+import de.uni_freiburg.informatik.ultimate.logic.FunctionSymbol;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -169,6 +172,7 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 			case final SequentialComposition seqComp -> nestingOperation = NestedWord.INTERNAL_POSITION;
 			case final Summary sum -> nestingOperation = NestedWord.INTERNAL_POSITION;
 			case final GotoEdge gotoEdge -> nestingOperation = NestedWord.INTERNAL_POSITION;
+			case final IcfgInternalTransition internal -> nestingOperation = NestedWord.INTERNAL_POSITION;
 			default -> throw new UnsupportedOperationException(
 					"Cannot transfer the letter " + letter + ", which is a " + letter.getClass().getSimpleName());
 			}
@@ -195,11 +199,12 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 			case final SequentialComposition seqComp -> transferredLetter = (LETTER) getTransferSeqComp(seqComp);
 			case final Summary sum -> transferredLetter = (LETTER) getTransferSummary(sum);
 			case final GotoEdge gotoEdge -> transferredLetter = (LETTER) getTransferGoto(gotoEdge);
+			case final IcfgInternalTransition internal -> transferredLetter = (LETTER) getTransferInternal(internal);
 			default -> throw new UnsupportedOperationException("Cannot transfer the letter " + letter + ", which is a "
 					+ letter.getClass().getSimpleName() + "; this transferrer knows Call, Return, StatementSequence, "
-					+ "SequentialComposition, Summary and GotoEdge");
+					+ "SequentialComposition, Summary, GotoEdge and IcfgInternalTransition");
 			}
-			if (transferredLetter != null) {
+			if (letter instanceof CodeBlock && transferredLetter != null) {
 				// The copy learns its procedures from its source and target, which the inner CodeBlocks of a
 				// composition no longer have. Without them the program execution of a worker counterexample cannot be
 				// backtranslated.
@@ -275,6 +280,21 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 		newGoto.setTransitionFormula(transferTransFormulaWithMode(gotoEdge.getTransformula()));
 		newGoto.setPayload(gotoEdge.getPayload());
 		return newGoto;
+	}
+
+	/**
+	 * An edge of an ICFG that was not built from Boogie, e.g. by the StrataCfgReader. The copy gets a new id: these
+	 * edges are equal if their ids are, and {@link #mEdgeCache} has to tell the copy from its original. Its procedures
+	 * are those of its source and target.
+	 */
+	private IcfgInternalTransition getTransferInternal(final IcfgInternalTransition internal) {
+		final UnmodifiableTransFormula tf = internal.getTransformula();
+		final UnmodifiableTransFormula tfWithBranchEncoders = internal.getTransitionFormulaWithBranchEncoders();
+		final UnmodifiableTransFormula newTf = transferTransFormulaWithMode(tf);
+		final UnmodifiableTransFormula newTfWithBranchEncoders =
+				tfWithBranchEncoders == tf ? newTf : transferTransFormulaWithMode(tfWithBranchEncoders);
+		return mMainCsToolkit.getIcfgEdgeFactory().createInternalTransition(internal.getSource(), internal.getTarget(),
+				internal.getPayload(), newTf, newTfWithBranchEncoders);
 	}
 
 	private Summary getTransferSummary(final Summary sum) {
@@ -538,7 +558,7 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 				constructNewProc2Globals(mMainCsToolkit.getModifiableGlobalsTable().getProcToGlobals(), mVarTransfer);
 		final ModifiableGlobalsTable modifiableGlobalsTable = new ModifiableGlobalsTable(proc2globals);
 		final IIcfgSymbolTable symbolTable =
-				constructNewSymbolTable(mMainCsToolkit.getSymbolTable(), mMainCsToolkit.getProcedures(), mVarTransfer);
+				constructNewSymbolTable(mMainCsToolkit.getSymbolTable(), mMainCsToolkit.getProcedures());
 		final Map<String, List<ILocalProgramVar>> inParams =
 				constructNewParams(mMainCsToolkit.getInParams(), mVarTransfer);
 		final Map<String, List<ILocalProgramVar>> outParams =
@@ -551,8 +571,7 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 		}
 		final Set<IProgramFunction> funs = new HashSet<>();
 		for (final IProgramFunction fun : mainAxioms.getFuns()) {
-			// TODO what is a IProgramFunction? Does this do the trick?
-			funs.add(mVarTransfer.getOrConstruct((IProgramConst) fun));
+			funs.add(transferFunction(fun));
 		}
 		final IPredicate newAxiomsPred = new BasicPredicate(0, mMain2worker.transform(mainAxioms.getFormula()), vars,
 				funs, mMain2worker.transform(mainAxioms.getClosedFormula()));
@@ -560,6 +579,19 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 		return new CfgSmtToolkit(modifiableGlobalsTable, mWorkerScript, symbolTable, mMainCsToolkit.getProcedures(),
 				inParams, outParams, mMainCsToolkit.getIcfgEdgeFactory(), mMainCsToolkit.getConcurrencyInformation(),
 				smtFunctionsAndAxioms);
+	}
+
+	/** A constant, or a function with parameters, which the worker script declared when it got the history of the main one. */
+	private IProgramFunction transferFunction(final IProgramFunction fun) {
+		if (fun instanceof final IProgramConst constant) {
+			return mVarTransfer.getOrConstruct(constant);
+		}
+		final String name = fun.getFunctionSymbol().getName();
+		final FunctionSymbol workerSymbol = mWorkerScript.getScript().getFunctionSymbol(name);
+		if (workerSymbol == null) {
+			throw new IllegalStateException("The worker script does not know the function " + name);
+		}
+		return new ProgramFunction(workerSymbol);
 	}
 
 	private static Map<String, List<ILocalProgramVar>> constructNewParams(
@@ -573,9 +605,13 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 		return result;
 	}
 
-	private static IIcfgSymbolTable constructNewSymbolTable(final IIcfgSymbolTable symbolTable,
-			final Set<String> procedures, final ProgramVariableTransferrer varTrans) {
+	private IIcfgSymbolTable constructNewSymbolTable(final IIcfgSymbolTable symbolTable,
+			final Set<String> procedures) {
+		final ProgramVariableTransferrer varTrans = mVarTransfer;
 		final DefaultIcfgSymbolTable result = new DefaultIcfgSymbolTable();
+		for (final IProgramFunction fun : symbolTable.getFunctions()) {
+			result.addFun(transferFunction(fun));
+		}
 		for (final IProgramConst c : symbolTable.getConstants()) {
 			result.add(varTrans.getOrConstruct(c));
 		}
