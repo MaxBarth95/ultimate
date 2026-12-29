@@ -13,3 +13,11 @@ file_export_version=3.0
 @de.uni_freiburg.informatik.ultimate.plugins.blockencoding=0.0.1
 #keeps error locations whose edges are infeasible, so that they still get a verdict of their own
 /instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding/Remove\ infeasible\ edges=false
+\!/instance/de.uni_freiburg.informatik.ultimate.source.stratacfg=
+@de.uni_freiburg.informatik.ultimate.source.stratacfg=0.0.1
+#programs with quantifiers (axioms of sequences, recursive functions, ...): z3 without model-based quantifier instantiation answers unknown soon
+#instead of searching for a model until its time limit, both for the solver of the ICFG (the default command otherwise) and for the trace checks
+/instance/de.uni_freiburg.informatik.ultimate.source.stratacfg/Command\ for\ external\ solver\ for\ files\ with\ quantifiers=z3 SMTLIB2_COMPLIANT\=true -memory\:2048 memory_high_watermark_mb\=1024 -smt2 -in -t\:12000 smt.auto_config\=false smt.mbqi\=false
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ checks\ with\ quantifiers\ use\ Z3\ without\ MBQI=true
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Second\ CEGAR\ round\ with\ MBQI\ for\ unknown\ error\ locations=true
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Check\ undecided\ traces\ with\ the\ sequences\ of\ Z3=true

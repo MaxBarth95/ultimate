@@ -812,6 +812,13 @@ public final class SolverBuilder {
 	public enum ExternalSolver {
 		Z3("z3 -smt2 -in SMTLIB2_COMPLIANT=true", "z3 -smt2 -in SMTLIB2_COMPLIANT=true" + " -t:%d", Logics.ALL),
 
+		/**
+		 * Z3 without model-based quantifier instantiation, i.e., only with E-matching: on a satisfiable formula with
+		 * quantifiers it answers unknown soon, where {@link #Z3} may search for a model without end.
+		 */
+		Z3_NO_MBQI("z3 -smt2 -in SMTLIB2_COMPLIANT=true smt.auto_config=false smt.mbqi=false",
+				"z3 -smt2 -in SMTLIB2_COMPLIANT=true smt.auto_config=false smt.mbqi=false" + " -t:%d", Logics.ALL),
+
 		CVC5("cvc5 --incremental --print-success --lang smt",
 				"cvc5 --incremental --print-success --lang smt" + " --tlimit-per=%d", Logics.ALL),
 

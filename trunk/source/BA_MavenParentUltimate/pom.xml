@@ -367,6 +367,8 @@
 		<module>../Library-SifaTest</module>
 		<module>../SMTInterpolTest</module>
 		<module>../SMTSolverBridgeTest</module>
+		<module>../TraceAbstractionTest</module>
+		<module>../StrataCfgReaderTest</module>
 		<module>../SpaceExParserTest</module>
 		<module>../PEAtoBoogieTest</module>
 

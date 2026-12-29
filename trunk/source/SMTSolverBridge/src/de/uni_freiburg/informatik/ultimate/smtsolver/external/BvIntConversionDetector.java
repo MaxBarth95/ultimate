@@ -99,7 +99,7 @@ public final class BvIntConversionDetector {
 		return contains(BvIntConversionDetector::isTester, terms);
 	}
 
-	private static boolean contains(final Predicate<Term> wanted, final Term... terms) {
+	static boolean contains(final Predicate<Term> wanted, final Term... terms) {
 		final Set<Term> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		final ArrayDeque<Object> todo = new ArrayDeque<>();
 		for (final Term term : terms) {

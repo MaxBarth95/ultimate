@@ -93,6 +93,7 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 	private final boolean mCompressDumpedScript;
 	private final Map<String, String> mAdditionalSolverOptions;
 	private final boolean mMathsatSmtLibDivisionByZero;
+	private final boolean mZ3WithoutMbqiForQuantifiers;
 	private final boolean mUseMinimalUnsatCoreEnumerationForSmtInterpol;
 	private final RefinementStrategy mAcceleratedInterpolationRefinementStrategy;
 
@@ -175,6 +176,8 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 				ultimatePrefs.getKeyValueMap(TraceAbstractionPreferenceInitializer.LABEL_ADDITIONAL_SMT_OPTIONS);
 		mMathsatSmtLibDivisionByZero =
 				ultimatePrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_MATHSAT_SMTLIB_DIVISION_BY_ZERO);
+		mZ3WithoutMbqiForQuantifiers =
+				ultimatePrefs.getBoolean(TraceAbstractionPreferenceInitializer.LABEL_Z3_WITHOUT_MBQI_FOR_QUANTIFIERS);
 	}
 
 	private String getFeatureVectorsDumpPath() {
@@ -340,6 +343,14 @@ public class TaCheckAndRefinementPreferences<LETTER extends IIcfgTransition<?>> 
 	 */
 	public boolean getMathsatSmtLibDivisionByZero() {
 		return mMathsatSmtLibDivisionByZero;
+	}
+
+	/**
+	 * @return true iff the Z3 of a refinement strategy is to run without model-based quantifier instantiation in trace
+	 *         checks that contain quantifiers.
+	 */
+	public boolean useZ3WithoutMbqiForQuantifiers() {
+		return mZ3WithoutMbqiForQuantifiers;
 	}
 
 	public static class TaAssertCodeBlockOrder extends AssertCodeBlockOrder {

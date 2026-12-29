@@ -287,27 +287,38 @@ public class StrataCfgSource implements ISource {
 	/**
 	 * The command of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND_REGEX} if the file uses regular
 	 * expressions but does not mention the sort RegLan (cvc5 rejects free symbols of that sort), that command is not
-	 * empty and the solver is external; otherwise the command of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND}
-	 * (as {@code CfgBuilder} does for Boogie).
+	 * empty and the solver is external (as {@code CfgBuilder} does for Boogie). Otherwise the command of
+	 * {@link StrataCfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND_QUANTIFIERS} if the file has quantifiers and that
+	 * command is not empty, and else the command of {@link IcfgPreferenceInitializer#LABEL_EXT_SOLVER_COMMAND}.
 	 */
 	private String chooseExternalSolverCommand(final IPreferenceProvider prefs, final SolverMode solverMode,
 			final JsonObject root) {
 		final String command = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND);
-		final String commandForRegex = prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND_REGEX);
-		if (commandForRegex.isEmpty() || solverMode == SolverMode.Internal_SMTInterpol) {
+		if (solverMode == SolverMode.Internal_SMTInterpol) {
 			return command;
 		}
-		final CfgSmtRegexUsage usage = CfgSmtRegexUsage.of(root);
-		if (!usage.usesRegularExpressions()) {
-			return command;
+		return chooseExternalSolverCommand(CfgSmtRegexUsage.of(root), command,
+				prefs.getString(IcfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND_REGEX),
+				mServices.getPreferenceProvider(Activator.PLUGIN_ID)
+						.getString(StrataCfgPreferenceInitializer.LABEL_EXT_SOLVER_COMMAND_QUANTIFIERS),
+				mLogger);
+	}
+
+	static String chooseExternalSolverCommand(final CfgSmtRegexUsage usage, final String command,
+			final String commandForRegex, final String commandForQuantifiers, final ILogger logger) {
+		if (!commandForRegex.isEmpty() && usage.usesRegularExpressions()) {
+			if (!usage.mentionsRegLan()) {
+				logger.info("The file uses regular expressions, the solver of the ICFG is: " + commandForRegex);
+				return commandForRegex;
+			}
+			logger.info("The file uses regular expressions, but mentions the sort RegLan (a symbol of that sort, which "
+					+ "cvc5 rejects when free), so it does not get the solver for regular expressions");
 		}
-		if (usage.mentionsRegLan()) {
-			mLogger.info("The file uses regular expressions, but mentions the sort RegLan (a symbol of that sort, which "
-					+ "cvc5 rejects when free); the solver of the ICFG stays: " + command);
-			return command;
+		if (!commandForQuantifiers.isEmpty() && usage.usesQuantifiers()) {
+			logger.info("The file has quantifiers, the solver of the ICFG is: " + commandForQuantifiers);
+			return commandForQuantifiers;
 		}
-		mLogger.info("The file uses regular expressions, the solver of the ICFG is: " + commandForRegex);
-		return commandForRegex;
+		return command;
 	}
 
 	private static ILocation fileLocation(final File file) {
