@@ -33,8 +33,10 @@ import java.util.Set;
 import de.uni_freiburg.informatik.ultimate.automata.nestedword.NestedWord;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IAction;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtSortUtils;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
 import de.uni_freiburg.informatik.ultimate.logic.ConstantTerm;
+import de.uni_freiburg.informatik.ultimate.logic.QuotedObject;
 import de.uni_freiburg.informatik.ultimate.logic.Rational;
 import de.uni_freiburg.informatik.ultimate.logic.Term;
 
@@ -53,7 +55,7 @@ public class AssertOrderSmallConstantsFirst<L extends IAction> implements IAsser
 	 * Determines whether the given term 't' contains a constant (a (real/natural) number) that is greater than the
 	 * given size 'constantSize'.
 	 */
-	private static boolean termHasConstantGreaterThan(final Term t, final int constantSize) {
+	static boolean termHasConstantGreaterThan(final Term t, final int constantSize) {
 		if (t instanceof ApplicationTerm) {
 			final Term[] args = ((ApplicationTerm) t).getParameters();
 			for (final Term arg : args) {
@@ -69,6 +71,9 @@ public class AssertOrderSmallConstantsFirst<L extends IAction> implements IAsser
 				return ((BigDecimal) val).compareTo(BigDecimal.valueOf(constantSize)) > 0;
 			} else if (val instanceof Rational) {
 				return ((Rational) val).compareTo(Rational.valueOf(constantSize, 1)) > 0;
+			} else if (val instanceof QuotedObject && SmtSortUtils.isStringSort(t.getSort())) {
+				// a string literal is not a number
+				return false;
 			} else {
 				throw new UnsupportedOperationException(
 						"ConstantTerm is neither BigInter nor BigDecimal, therefore comparison is not possible!");
