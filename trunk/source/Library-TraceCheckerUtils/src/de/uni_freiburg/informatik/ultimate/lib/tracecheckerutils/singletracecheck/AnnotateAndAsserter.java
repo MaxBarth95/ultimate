@@ -48,7 +48,13 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.Counterexample;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.TraceCheckerUtils;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderConstantsLast;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderConstantsLastConjuncts;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderErrorSlice;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderGrowingSuffix;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderGuardsLast;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderInsideLoopFirst1;
+import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderLoopByLoop;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderMixInsideOutside;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderNotIncrementally;
 import de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders.AssertOrderOutsideLoopFirst1;
@@ -154,8 +160,7 @@ public class AnnotateAndAsserter<L extends IAction> {
 		final Counterexample<L> counterexample = mSSA.getCounterexample();
 		final AssertCodeBlockOrderType type = mAssertCodeBlocksOrder.getAssertCodeBlockOrderType();
 		if (!type.isOracleOrder()) {
-			return new OrderDecision(getAssertOrder(mAssertCodeBlocksOrder).partition(counterexample),
-					mAssertCodeBlocksOrder.toString(), null);
+			return decideFixedOrder(mAssertCodeBlocksOrder, mAssertCodeBlocksOrder.toString(), null);
 		}
 		if (!(mAssertCodeBlocksOrder instanceof final OracleAssertCodeBlockOrder oracleOrder)) {
 			return fallback(type, AssertCodeBlockOrder.NOT_INCREMENTALLY, "no assertion order oracle configured", null);
@@ -188,8 +193,7 @@ public class AnnotateAndAsserter<L extends IAction> {
 						answer.reason());
 			}
 			final AssertCodeBlockOrder chosenOrder = new AssertCodeBlockOrder(chosen);
-			return new OrderDecision(getAssertOrder(chosenOrder).partition(counterexample),
-					type + "->" + chosenOrder, answer.reason());
+			return decideFixedOrder(chosenOrder, type + "->" + chosenOrder, answer.reason());
 		}
 		case LETTER: {
 			final Repaired<Integer> repaired = OracleAnswerRepair.repairLetterBatches(answer.batches(), length);
@@ -197,30 +201,61 @@ public class AnnotateAndAsserter<L extends IAction> {
 			logRepairs(type, repaired);
 			return new OrderDecision(repaired.batches(), type.toString(), answer.reason());
 		}
-		case CONJUNCT: {
-			if (mAnnotateAndAssertCodeBlocks instanceof AnnotateAndAssertConjunctsOfCodeBlocks) {
-				final Repaired<ConjunctId> repaired =
-						OracleAnswerRepair.repairConjunctBatches(answer.conjunctBatches(), conjunctsPerPosition());
-				mTcbg.reportAssertOrderOracleRepairs(repaired.repairs(), repaired.completed());
-				logRepairs(type, repaired);
-				final List<Set<Integer>> positions = new ArrayList<>();
-				for (final Set<ConjunctId> batch : repaired.batches()) {
-					final Set<Integer> batchPositions = new TreeSet<>();
-					batch.forEach(id -> batchPositions.add(id.pos()));
-					positions.add(batchPositions);
-				}
-				return new OrderDecision(positions, type.toString(), answer.reason(), repaired.batches());
-			}
-			// This trace check asserts whole positions (e.g., Craig interpolation): assert each position in the
-			// batch of its first named conjunct.
-			final Repaired<Integer> repaired = OracleAnswerRepair.repairLetterBatches(
-					OracleAnswerRepair.projectToPositions(answer.conjunctBatches()), length);
-			mTcbg.reportAssertOrderOracleRepairs(repaired.repairs(), repaired.completed());
-			logRepairs(type, repaired);
-			return new OrderDecision(repaired.batches(), type + " (projected to positions)", answer.reason());
-		}
+		case CONJUNCT:
+			return decideConjunctOrder(answer.conjunctBatches(), type.toString(), answer.reason(), type);
 		default:
 			throw new AssertionError("unknown oracle mode " + mode);
+		}
+	}
+
+	/**
+	 * The decision for a non-oracle order, which is given directly, picked by an oracle, or used as fallback. A
+	 * conjunct-level order ({@link AssertCodeBlockOrderType#CONSTANTS_LAST_CONJUNCTS}) takes the same path as an
+	 * answer for {@link AssertCodeBlockOrderType#LLM_CONJUNCT_ORDER}; all other orders partition the positions.
+	 */
+	private OrderDecision decideFixedOrder(final AssertCodeBlockOrder order, final String usedOrder,
+			final String reason) {
+		if (order.getAssertCodeBlockOrderType() == AssertCodeBlockOrderType.CONSTANTS_LAST_CONJUNCTS) {
+			return decideConjunctOrder(
+					AssertOrderConstantsLastConjuncts.conjunctBatches(mSSA.getTrace(), mSSA::getFormulaFromNonCallPos),
+					usedOrder, reason, null);
+		}
+		return new OrderDecision(getAssertOrder(order).partition(mSSA.getCounterexample()), usedOrder, reason);
+	}
+
+	/**
+	 * Repair and complete raw conjunct batches. If this trace check asserts conjuncts, they are asserted conjunct by
+	 * conjunct; otherwise (e.g., Craig interpolation, which asserts whole positions) each position is asserted in the
+	 * batch of its first named conjunct.
+	 *
+	 * @param oracleType
+	 *            the oracle order whose answer the batches are (its repairs are reported), or null if the batches
+	 *            come from a deterministic order
+	 */
+	private OrderDecision decideConjunctOrder(final List<List<ConjunctId>> rawBatches, final String usedOrder,
+			final String reason, final AssertCodeBlockOrderType oracleType) {
+		if (mAnnotateAndAssertCodeBlocks instanceof AnnotateAndAssertConjunctsOfCodeBlocks) {
+			final Repaired<ConjunctId> repaired =
+					OracleAnswerRepair.repairConjunctBatches(rawBatches, conjunctsPerPosition());
+			reportRepairs(oracleType, repaired);
+			final List<Set<Integer>> positions = new ArrayList<>();
+			for (final Set<ConjunctId> batch : repaired.batches()) {
+				final Set<Integer> batchPositions = new TreeSet<>();
+				batch.forEach(id -> batchPositions.add(id.pos()));
+				positions.add(batchPositions);
+			}
+			return new OrderDecision(positions, usedOrder, reason, repaired.batches());
+		}
+		final Repaired<Integer> repaired = OracleAnswerRepair.repairLetterBatches(
+				OracleAnswerRepair.projectToPositions(rawBatches), mSSA.getCounterexample().length());
+		reportRepairs(oracleType, repaired);
+		return new OrderDecision(repaired.batches(), usedOrder + " (projected to positions)", reason);
+	}
+
+	private void reportRepairs(final AssertCodeBlockOrderType oracleType, final Repaired<?> repaired) {
+		if (oracleType != null) {
+			mTcbg.reportAssertOrderOracleRepairs(repaired.repairs(), repaired.completed());
+			logRepairs(oracleType, repaired);
 		}
 	}
 
@@ -229,8 +264,7 @@ public class AnnotateAndAsserter<L extends IAction> {
 		mLogger.warn(String.format("Assertion order oracle gave no usable answer for %s (%s); using %s", requested,
 				why, fallback));
 		mTcbg.reportAssertOrderOracleFallback();
-		return new OrderDecision(getAssertOrder(fallback).partition(mSSA.getCounterexample()),
-				requested + "->fallback " + fallback, reason == null ? why : reason);
+		return decideFixedOrder(fallback, requested + "->fallback " + fallback, reason == null ? why : reason);
 	}
 
 	private void logRepairs(final AssertCodeBlockOrderType type, final Repaired<?> repaired) {
@@ -274,8 +308,9 @@ public class AnnotateAndAsserter<L extends IAction> {
 
 	private IAssertOrder<L> getAssertOrder(final AssertCodeBlockOrder order) {
 		return switch (order.getAssertCodeBlockOrderType()) {
-		case LLM_PICK_EXISTING, LLM_LETTER_ORDER, LLM_CONJUNCT_ORDER -> throw new AssertionError(
-				"oracle orders are handled by decideOrder: " + order.getAssertCodeBlockOrderType());
+		case LLM_PICK_EXISTING, LLM_LETTER_ORDER, LLM_CONJUNCT_ORDER, CONSTANTS_LAST_CONJUNCTS ->
+			throw new AssertionError("oracle and conjunct-level orders are handled by decideOrder: "
+					+ order.getAssertCodeBlockOrderType());
 		case NOT_INCREMENTALLY -> new AssertOrderNotIncrementally<>();
 		case OUTSIDE_LOOP_FIRST1 -> new AssertOrderOutsideLoopFirst1<>();
 		case OUTSIDE_LOOP_FIRST2 -> new AssertOrderOutsideLoopFirst2<>();
@@ -288,6 +323,11 @@ public class AnnotateAndAsserter<L extends IAction> {
 		case SHUFFLED_SINGLETONS -> new AssertOrderShuffledSingletons<>();
 		case RELATIONAL_CORE -> new AssertOrderRelationalCore<>();
 		case SUFFIX -> new AssertOrderSuffix<>();
+		case CONSTANTS_LAST -> new AssertOrderConstantsLast<>();
+		case ERROR_SLICE -> new AssertOrderErrorSlice<>();
+		case GUARDS_LAST -> new AssertOrderGuardsLast<>();
+		case GROWING_SUFFIX -> new AssertOrderGrowingSuffix<>();
+		case LOOP_BY_LOOP -> new AssertOrderLoopByLoop<>();
 		};
 	}
 

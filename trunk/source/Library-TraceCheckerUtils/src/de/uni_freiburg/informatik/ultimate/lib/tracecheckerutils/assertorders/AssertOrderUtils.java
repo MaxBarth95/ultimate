@@ -24,11 +24,15 @@
 
 package de.uni_freiburg.informatik.ultimate.lib.tracecheckerutils.assertorders;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -49,6 +53,38 @@ public class AssertOrderUtils {
 	public static Set<Integer> getTraceDifference(final NestedWord<?> trace, final Set<Integer> statementIndices) {
 		return IntStream.range(0, trace.length()).boxed().filter(x -> !statementIndices.contains(x))
 				.collect(Collectors.toSet());
+	}
+
+	/**
+	 * Turn batches of positions into a partition of the trace: a position is kept only in the first batch that names
+	 * it, positions outside the trace are dropped, empty batches are dropped, and all positions that no batch names
+	 * are appended as the last batch (as for the answers of assertion order oracles). Every batch is sorted.
+	 */
+	public static List<Set<Integer>> completeBatches(final int traceLength,
+			final List<? extends Collection<Integer>> batches) {
+		final Set<Integer> seen = new HashSet<>();
+		final List<Set<Integer>> result = new ArrayList<>();
+		for (final Collection<Integer> batch : batches) {
+			final Set<Integer> clean = new LinkedHashSet<>();
+			for (final Integer pos : new TreeSet<>(batch)) {
+				if (pos >= 0 && pos < traceLength && seen.add(pos)) {
+					clean.add(pos);
+				}
+			}
+			if (!clean.isEmpty()) {
+				result.add(clean);
+			}
+		}
+		final Set<Integer> rest = new LinkedHashSet<>();
+		for (int i = 0; i < traceLength; i++) {
+			if (!seen.contains(i)) {
+				rest.add(i);
+			}
+		}
+		if (!rest.isEmpty()) {
+			result.add(rest);
+		}
+		return result;
 	}
 
 	/**

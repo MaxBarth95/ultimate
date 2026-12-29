@@ -114,6 +114,67 @@ public interface ITraceCheckPreferences {
 		SUFFIX,
 
 		/**
+		 * Assert first every statement that does not fix a variable to a literal value (e.g. {@code i := 0}) and is not
+		 * part of the initialization procedure, then the rest. Unlike {@link #RELATIONAL_CORE} it keeps the guards in
+		 * the first batch, so a bound argument that relates a counter to its guard stays possible while the counting
+		 * reason (which needs the start values) is not available. Found from an LLM answer on {@code sum_10x0-1}. It
+		 * works on whole positions: a position that holds both a guard and a literal assignment goes to the last
+		 * batch with its guard, so it is not perfect on {@code nested_5}/{@code nested_6}; see
+		 * {@link #CONSTANTS_LAST_CONJUNCTS}. See AssertOrderConstantsLast.
+		 */
+		CONSTANTS_LAST,
+
+		/**
+		 * Conjunct-level variant of {@link #CONSTANTS_LAST}: assert first every conjunct of the SSA that is not an
+		 * equality between a variable and an integer literal (e.g. {@code x = 5}, {@code 5 = x}, {@code x = -5}) and
+		 * is not part of the initialization procedure, then the rest. CONSTANTS_LAST moves whole positions, so a
+		 * position such as {@code assume a < 6; b := 0} goes last together with its guard; this order keeps the guard
+		 * {@code a < 6} in the first batch and moves only {@code b = 0}. If the first batch would be empty, all
+		 * conjuncts are asserted in one batch. It is asserted like an answer for {@link #LLM_CONJUNCT_ORDER} (conjunct
+		 * by conjunct where the trace check asserts conjuncts, projected to positions for Craig interpolation) and
+		 * gives the batches of the Python oracle constants_last_oracle.py run with LLM_CONJUNCT_ORDER, which proved
+		 * {@code nested_5} and {@code nested_6} in 6 and 7 iterations. See AssertOrderConstantsLastConjuncts.
+		 */
+		CONSTANTS_LAST_CONJUNCTS,
+
+		/**
+		 * Assert first the thin data-dependence slice of the error condition (the assignments the error variables
+		 * depend on, and the guards on relevant variables only), then the wide slice (plus the guards of sliced
+		 * positions and the guards that mention relevant variables), then the rest. A counter that only controls how
+		 * often a loop runs is not in the thin slice, so its counting reason is asserted only if the slice is
+		 * satisfiable. Ported from the Python prototype error_slice_oracle.py (designed for tworeasons.c). See
+		 * AssertOrderErrorSlice.
+		 */
+		ERROR_SLICE,
+
+		/**
+		 * Assert first the positions without a guard, the error check and the guards outside loops, then the guards
+		 * inside loop runs, then the guards of loop exit edges. A counting reason always needs a guard that compares
+		 * the counter with its bound, a relational reason often needs none, so every guard-free reason is exposed
+		 * before any counting reason. Ported from the Python prototype guards_last_oracle.py. See
+		 * AssertOrderGuardsLast.
+		 */
+		GUARDS_LAST,
+
+		/**
+		 * Assert suffixes of the trace that double in length (in loop-head visits) from the error backward: first the
+		 * last loop iteration with the exit and the error check (as {@link #SUFFIX}), then 1, 2, 4, ... more
+		 * iterations, at most 10 batches, the initialization last. Finds a local reason that spans several iterations
+		 * with O(log n) check-sat calls, without the initialization that a counting reason needs. Ported from the
+		 * Python prototype growing_suffix_oracle.py. See AssertOrderGrowingSuffix.
+		 */
+		GROWING_SUFFIX,
+
+		/**
+		 * Assert one top-level loop at a time from the last loop backward (first the last loop with the error check,
+		 * then the code before it, then the previous loop, ...; at most 10 batches), the initialization last. Exposes
+		 * the reason that needs the fewest earlier phases, so the counting reasons of earlier loops and of the
+		 * initialization stay out. For a single loop this is "initialization last". Ported from the Python prototype
+		 * loop_by_loop_oracle.py. See AssertOrderLoopByLoop.
+		 */
+		LOOP_BY_LOOP,
+
+		/**
 		 * Ask an assertion order oracle (e.g. an LLM) to pick one of the other orders (the candidates are configured
 		 * in the settings).
 		 */
