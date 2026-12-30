@@ -28,8 +28,10 @@
  */
 package de.uni_freiburg.informatik.ultimate.core.lib.results;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import de.uni_freiburg.informatik.ultimate.core.lib.results.AutomataScriptInterpreterOverallResult.OverallResult;
 import de.uni_freiburg.informatik.ultimate.core.model.results.IResult;
@@ -66,6 +68,8 @@ public final class ResultSummarizer {
 		}
 	}
 
+	private static final String UNKNOWN_FEASIBILITY = "unable to determine feasibility of some traces";
+
 	private ToolchainResult mSummary;
 	private String mDescription;
 
@@ -80,6 +84,7 @@ public final class ResultSummarizer {
 	private void processResults(final Map<String, List<IResult>> results) {
 		ToolchainResult toolchainResult = ToolchainResult.NORESULT;
 		String description = "Toolchain returned no result.";
+		final Set<String> unprovabilityReasons = new LinkedHashSet<>();
 
 		for (final List<IResult> PluginResults : results.values()) {
 			for (final IResult result : PluginResults) {
@@ -93,9 +98,11 @@ public final class ResultSummarizer {
 						description = result.getShortDescription() + ": " + result.getLongDescription();
 					}
 				} else if (result instanceof UnprovableResult) {
+					((UnprovableResult<?, ?, ?>) result).getUnprovabilityReasons()
+							.forEach(r -> unprovabilityReasons.add(r.getDescription()));
 					if (toolchainResult.isLess(ToolchainResult.UNPROVABLE)) {
 						toolchainResult = ToolchainResult.UNPROVABLE;
-						description = "unable to determine feasibility of some traces";
+						description = UNKNOWN_FEASIBILITY;
 					}
 				} else if (result instanceof CounterExampleResult) {
 					toolchainResult = updateIfLess(toolchainResult, ToolchainResult.INCORRECT);
@@ -158,6 +165,10 @@ public final class ResultSummarizer {
 					}
 				}
 			}
+		}
+		if (toolchainResult == ToolchainResult.UNPROVABLE && UNKNOWN_FEASIBILITY.equals(description)
+				&& !unprovabilityReasons.isEmpty()) {
+			description += ". Reason: " + String.join("; ", unprovabilityReasons);
 		}
 		mSummary = toolchainResult;
 		mDescription = description;

@@ -25,8 +25,11 @@ def verdicts(certora_dir):
 
 
 def names(path):
-    """The names that the program of the rule [path] may have: Certora leaves out headings such as 'Induction step: ...'."""
-    return {'-'.join(path[:1] + path[i:]) for i in range(1, len(path) + 1)} - ({path[0]} if len(path) > 1 else set())
+    """The names that the program of the rule [path] may have: Certora leaves out headings such as 'Induction step: ...', and
+    with several contracts, the method 'C.f()' is 'C-C.f()'."""
+    contract = re.match(r'(\w+)\.\w*\(', path[-1]) if len(path) > 1 else None
+    paths = [path] + ([path[:-1] + (contract.group(1), path[-1])] if contract else [])
+    return {'-'.join(p[:1] + p[i:]) for p in paths for i in range(1, len(p) + 1)} - ({path[0]} if len(path) > 1 else set())
 
 
 # Certora splits a rule with `satisfy`, or with the option multi_assert_check, into one program per statement, and one for the rest.
@@ -77,7 +80,7 @@ def finish(out, contract, fork, solc, options, files, entries, more):
         'certoraCommit': output('git', '-C', fork, 'rev-parse', 'HEAD'),
         'certoraChanged': bool(output('git', '-C', fork, 'status', '--porcelain', '--untracked-files=no')),
         'solc': output(solc, '--version').splitlines()[-1],
-        'certoraOptions': options,
+        'certoraOptions': json.load(open(f'{src}/run.conf')) if os.path.exists(f'{src}/run.conf') else options,
     }, open(f'{out}/settings.json', 'w'), indent=1)
 
 
@@ -85,11 +88,17 @@ def main():
     out, rc, contract, fork, solc, *options = sys.argv[1:]
     log = open(f'{out}/certora/run.log', encoding='utf-8', errors='replace').read()
 
+    rules = None
+
     def fail(msg):
-        print(f'cvl2cfg: {msg}; see {out}/certora/run.log', file=sys.stderr)
-        for line in dict.fromkeys(re.findall(r'cfg-smt: .* not written.*', log)):
-            print('  ' + line[:300], file=sys.stderr)
-        sys.exit(1)
+        """Exit code 4 if the exporter refused something, 2 if Certora ran out of time or a file is missing, and else 1,
+        with Certora's errors."""
+        print(f'cvl2cfg: {msg}' + ('' if os.environ.get('CVL_TEMPORARY') else f'; see {out}/certora/run.log'), file=sys.stderr)
+        refused = list(dict.fromkeys(re.findall(r'cfg-smt: .* not written.*', log)))
+        errors = re.findall(r'^.*(?:CRITICAL|ERROR|[Ee]rror:).*(?:\n(?!\S*(?:INFO|WARNING)).+){0,4}', re.sub(r'\x1b\[[0-9;]*m', '', log), re.M)
+        for text in refused or list(dict.fromkeys(errors))[:5]:
+            print('  ' + text[:600], file=sys.stderr)
+        sys.exit(4 if refused else 2 if rc == '124' or rules else 1)
 
     reachable = os.environ.get('CVL_REACHABLE')
     rules = verdicts(f'{out}/certora') if not reachable else {}

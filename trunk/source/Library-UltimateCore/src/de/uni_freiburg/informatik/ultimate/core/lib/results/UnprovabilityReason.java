@@ -56,9 +56,16 @@ public class UnprovabilityReason {
 		mLocation = location;
 	}
 
+	/**
+	 * @return the reason without its location.
+	 */
+	public String getDescription() {
+		return mDescription;
+	}
+
 	@Override
 	public String toString() {
-		if (mLocation == null) {
+		if (mLocation == null || mLocation.getStartLine() < 0) {
 			return mDescription;
 		}
 		return mDescription + " at line " + mLocation.getStartLine();

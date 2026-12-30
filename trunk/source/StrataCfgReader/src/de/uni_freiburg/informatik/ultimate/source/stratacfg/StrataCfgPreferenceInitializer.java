@@ -45,6 +45,17 @@ public class StrataCfgPreferenceInitializer extends UltimatePreferenceInitialize
 			+ "Not needed for .cfg.json files.";
 
 	/**
+	 * The script that translates a Solidity contract with a specification in CVL, given by a {@code .conf} file of the
+	 * Certora Prover, into the {@code cfg-smt} format: {@code scripts/cvl2cfg.sh}. On the command line:
+	 * {@code --stratacfg.path.to.cvl.exporter <path>}.
+	 */
+	public static final String LABEL_CVL_EXPORTER = "Path to CVL exporter";
+	private static final String DEF_CVL_EXPORTER = "";
+	private static final String DESC_CVL_EXPORTER = "The script scripts/cvl2cfg.sh of Ultimate, used to read .conf files "
+			+ "of the Certora Prover (Solidity contracts with a specification in CVL). It needs the fork of the Certora "
+			+ "Prover that writes cfg-smt. A path, or a name to look up on the PATH.";
+
+	/**
 	 * On the command line: {@code --stratacfg.command.for.external.solver.for.files.with.quantifiers <command>}.
 	 */
 	public static final String LABEL_EXT_SOLVER_COMMAND_QUANTIFIERS =
@@ -65,6 +76,8 @@ public class StrataCfgPreferenceInitializer extends UltimatePreferenceInitialize
 	protected UltimatePreferenceItem<?>[] initDefaultPreferences() {
 		return new UltimatePreferenceItem<?>[] { new UltimatePreferenceItem<>(LABEL_STRATA_EXECUTABLE,
 				DEF_STRATA_EXECUTABLE, DESC_STRATA_EXECUTABLE, PreferenceType.String, (String[]) null),
+				new UltimatePreferenceItem<>(LABEL_CVL_EXPORTER, DEF_CVL_EXPORTER, DESC_CVL_EXPORTER,
+						PreferenceType.String, (String[]) null),
 				new UltimatePreferenceItem<>(LABEL_EXT_SOLVER_COMMAND_QUANTIFIERS, DEF_EXT_SOLVER_COMMAND_QUANTIFIERS,
 						DESC_EXT_SOLVER_COMMAND_QUANTIFIERS, PreferenceType.String) };
 	}

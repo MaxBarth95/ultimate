@@ -31,6 +31,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -80,13 +81,18 @@ import de.uni_freiburg.informatik.ultimate.source.stratacfg.CfgSmtException.Kind
  * executable of the setting {@link StrataCfgPreferenceInitializer#LABEL_STRATA_EXECUTABLE}, as
  * {@code <executable> coreToCfg <file> --output <temporary file>}; locations then refer to the {@code .core.st} file.
  *
+ * A {@code .conf} file of the Certora Prover, which names a Solidity contract and its specification in CVL, is translated
+ * by the script of the setting {@link StrataCfgPreferenceInitializer#LABEL_CVL_EXPORTER}, as
+ * {@code <script> <file> --output <temporary file>}; locations then refer to the specification.
+ *
  * The SMT script is built like the IcfgBuilder's, from the IcfgBuilder's solver settings, but always with logic ALL.
  */
 public class StrataCfgSource implements ISource {
 
 	private static final String FILE_TYPE = ".cfg.json";
 	private static final String CORE_FILE_TYPE = ".core.st";
-	/** Exit codes of {@code coreToCfg}. */
+	private static final String CVL_FILE_TYPE = ".conf";
+	/** Exit codes of {@code coreToCfg} and of the CVL exporter. */
 	private static final int EXIT_SYNTAX_ERROR = 1;
 	private static final int EXIT_UNSUPPORTED = 4;
 	private static final Pattern HEADER =
@@ -121,11 +127,15 @@ public class StrataCfgSource implements ISource {
 
 	@Override
 	public File[] parseable(final File[] files) {
-		return Arrays.stream(files).filter(f -> isCfgSmt(f) || isCore(f)).toArray(File[]::new);
+		return Arrays.stream(files).filter(f -> isCfgSmt(f) || isCore(f) || isCvl(f)).toArray(File[]::new);
 	}
 
 	private static boolean isCore(final File file) {
 		return file.isFile() && file.getName().endsWith(CORE_FILE_TYPE);
+	}
+
+	private static boolean isCvl(final File file) {
+		return file.isFile() && file.getName().endsWith(CVL_FILE_TYPE);
 	}
 
 	private static boolean isCfgSmt(final File file) {
@@ -149,6 +159,9 @@ public class StrataCfgSource implements ISource {
 		mFileNames = List.of(file.getAbsolutePath());
 		if (isCore(file)) {
 			return parseCore(file);
+		}
+		if (isCvl(file)) {
+			return parseCvl(file);
 		}
 		return parseCfgSmt(file, file);
 	}
@@ -212,18 +225,41 @@ public class StrataCfgSource implements ISource {
 	 * the file as the {@code source} of all locations.
 	 */
 	private IElement parseCore(final File file) throws IOException, InterruptedException {
-		final String executable = mServices.getPreferenceProvider(Activator.PLUGIN_ID)
-				.getString(StrataCfgPreferenceInitializer.LABEL_STRATA_EXECUTABLE).trim();
+		return parseExported(file, "a Strata Core program (" + CORE_FILE_TYPE + ")", "the Strata executable",
+				StrataCfgPreferenceInitializer.LABEL_STRATA_EXECUTABLE, "--stratacfg.path.to.strata.executable",
+				"coreToCfg");
+	}
+
+	/**
+	 * Translates a Solidity contract and its specification in CVL, given by a {@code .conf} file of the Certora Prover,
+	 * with the CVL exporter, and reads the result: one graph for each rule.
+	 */
+	private IElement parseCvl(final File file) throws IOException, InterruptedException {
+		return parseExported(file, "a file of the Certora Prover (" + CVL_FILE_TYPE + ")", "the CVL exporter",
+				StrataCfgPreferenceInitializer.LABEL_CVL_EXPORTER, "--stratacfg.path.to.cvl.exporter");
+	}
+
+	/**
+	 * Runs {@code <exporter> <arguments> <file> --output <temporary file>} and reads the temporary {@code cfg-smt} file.
+	 *
+	 * @param label
+	 *            the setting that has the exporter; {@code option} is its name on the command line
+	 */
+	private IElement parseExported(final File file, final String fileDescription, final String exporter,
+			final String label, final String option, final String... arguments)
+			throws IOException, InterruptedException {
+		final String executable = mServices.getPreferenceProvider(Activator.PLUGIN_ID).getString(label).trim();
 		if (executable.isEmpty()) {
-			return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID, new StrataException(
-					"Reading a Strata Core program (" + CORE_FILE_TYPE + ") needs the Strata executable: set the "
-							+ "setting \"" + StrataCfgPreferenceInitializer.LABEL_STRATA_EXECUTABLE + "\" of "
-							+ Activator.PLUGIN_NAME + " (on the command line: --stratacfg.path.to.strata.executable)")));
+			return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID,
+					new ExporterException("Reading " + fileDescription + " needs " + exporter + ": set the setting \""
+							+ label + "\" of " + Activator.PLUGIN_NAME + " (on the command line: " + option + ")")));
 		}
 		final Path cfgFile = Files.createTempFile("strata", FILE_TYPE);
 		try {
-			final String[] command = { executable, "coreToCfg", file.getAbsolutePath(), "--output",
-					cfgFile.toAbsolutePath().toString() };
+			final List<String> commandLine = new ArrayList<>(List.of(executable));
+			commandLine.addAll(List.of(arguments));
+			commandLine.addAll(List.of(file.getAbsolutePath(), "--output", cfgFile.toAbsolutePath().toString()));
+			final String[] command = commandLine.toArray(String[]::new);
 			final int exitCode;
 			final String output;
 			final MonitoredProcess started;
@@ -231,25 +267,29 @@ public class StrataCfgSource implements ISource {
 				started = MonitoredProcess.exec(command, null, null, mServices);
 			} catch (final IOException e) {
 				return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID,
-						new StrataException("Cannot run the Strata executable (setting \""
-								+ StrataCfgPreferenceInitializer.LABEL_STRATA_EXECUTABLE + "\"): " + e.getMessage())));
+						new ExporterException("Cannot run " + exporter + " (setting \"" + label + "\"): "
+								+ e.getMessage())));
 			}
 			try (MonitoredProcess process = started) {
 				// read both streams while the process runs, so that it does not block on full pipes
 				final CompletableFuture<String> stdout = readAsync(process.getInputStream());
 				final CompletableFuture<String> stderr = readAsync(process.getErrorStream());
-				final MonitoredProcessState state = process.waitfor();
+				// kills the exporter at the timeout; a grace period of 0 would wait until it ends
+				final MonitoredProcessState state = process.impatientWaitUntilTimeout(1);
+				if (!mServices.getProgressMonitorService().continueProcessing()) {
+					// timeout or cancellation, which Ultimate reports itself
+					return null;
+				}
 				output = (stderr.join() + System.lineSeparator() + stdout.join()).strip();
 				if (state.isRunning() || state.isKilled()) {
 					return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID,
-							new StrataException(String.join(" ", command) + " did not finish. " + output)));
+							new ExporterException(String.join(" ", command) + " did not finish. " + output)));
 				}
 				exitCode = state.getReturnCode();
 			}
-			mLogger.info("%s coreToCfg %s: exit code %d", executable, file.getName(), exitCode);
-			if (!mServices.getProgressMonitorService().continueProcessing()) {
-				// timeout or cancellation, which Ultimate reports itself
-				return null;
+			mLogger.info("%s: exit code %d", String.join(" ", command), exitCode);
+			if (exitCode == 0 && !output.isEmpty()) {
+				mLogger.info(output);
 			}
 			switch (exitCode) {
 			case 0:
@@ -259,7 +299,7 @@ public class StrataCfgSource implements ISource {
 			case EXIT_UNSUPPORTED:
 				return abort(new UnsupportedSyntaxResult<>(Activator.PLUGIN_ID, fileLocation(file), output));
 			default:
-				return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID, new StrataException(
+				return abort(new ExceptionOrErrorResult(Activator.PLUGIN_ID, new ExporterException(
 						String.join(" ", command) + " failed with exit code " + exitCode + ". " + output)));
 			}
 		} finally {
@@ -358,7 +398,7 @@ public class StrataCfgSource implements ISource {
 
 	@Override
 	public String[] getFileTypes() {
-		return new String[] { FILE_TYPE, CORE_FILE_TYPE };
+		return new String[] { FILE_TYPE, CORE_FILE_TYPE, CVL_FILE_TYPE };
 	}
 
 	@Override
@@ -377,12 +417,12 @@ public class StrataCfgSource implements ISource {
 	}
 
 	/**
-	 * A failure of the Strata executable. It has no stack trace: its message says all.
+	 * A failure of the Strata executable or the CVL exporter. It has no stack trace: its message says all.
 	 */
-	private static final class StrataException extends Exception {
+	private static final class ExporterException extends Exception {
 		private static final long serialVersionUID = 1L;
 
-		private StrataException(final String message) {
+		private ExporterException(final String message) {
 			super(message, null, false, false);
 		}
 	}

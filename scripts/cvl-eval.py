@@ -88,7 +88,13 @@ def verdict(rc, log):
     return 'unknown' if m and 'ExceptionOrErrorResult' not in log else 'error'
 
 
-CALL_MARK = 'an unknown external call may change this'
+def reason(log):
+    """Why Ultimate answers "unknown", or None."""
+    m = re.search(r'^RESULT: Ultimate could not prove your program: .*? Reason: (.*)$', log, re.M)
+    return m and m.group(1)
+
+
+CALL_MARK = 'the effect of a call to an unknown contract'
 
 
 def ultimate(job):
@@ -118,7 +124,8 @@ def automizer(cfg, log, tmp):
                      '--core.toolchain.timeout.in.seconds', str(LIMIT), '-i', cfg], log, LIMIT + 20, cwd=d,
                     env=dict(os.environ, PATH=ULT + os.pathsep + os.environ['PATH']))
     shutil.rmtree(d, ignore_errors=True)
-    return {'verdict': verdict(rc, open(log, errors='replace').read()), 'wall': wall, 'exit': rc}
+    text = open(log, errors='replace').read()
+    return {'verdict': verdict(rc, text), 'wall': wall, 'exit': rc, 'reason': reason(text)}
 
 
 def export(job):

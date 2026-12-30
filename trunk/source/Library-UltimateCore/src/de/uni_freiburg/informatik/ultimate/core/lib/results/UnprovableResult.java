@@ -151,15 +151,22 @@ public class UnprovableResult<ELEM extends IElement, TE extends IElement, E> ext
 		return mProgramExecution;
 	}
 
+	public List<UnprovabilityReason> getUnprovabilityReasons() {
+		return Collections.unmodifiableList(mUnprovabilityReasons);
+	}
+
 	/**
 	 * @return a description of the reasons for unprovability.
 	 */
 	public String getReasons() {
 		final StringBuilder sb = new StringBuilder();
 		sb.append(" Reason: ");
-		for (int i = 0; i < mUnprovabilityReasons.size(); i++) {
-			sb.append(mUnprovabilityReasons.get(i));
-			if (i == mUnprovabilityReasons.size() - 1) {
+		// several steps of a trace may have the same reason
+		final List<String> reasons =
+				mUnprovabilityReasons.stream().map(UnprovabilityReason::toString).distinct().toList();
+		for (int i = 0; i < reasons.size(); i++) {
+			sb.append(reasons.get(i));
+			if (i == reasons.size() - 1) {
 				sb.append(". ");
 			} else {
 				sb.append(", ");

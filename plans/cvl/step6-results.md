@@ -46,4 +46,4 @@ Expected verdicts were written down before the runs. Limit 50 s per file.
 ## Limits
 - Proofs assume no reentrancy, as before, unless `CVL_REENTRANCY=1`; the two were not tried together.
 - Only small contracts; one contract at a time.
-- Limits of Certora's model are marked only in this mode. In the usual mode a loop with too many iterations or a long hashed string is still "incorrect", as in Certora.
+- Limits of Certora's model were marked only in this mode; since step 7 in every mode.

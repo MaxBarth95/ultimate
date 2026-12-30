@@ -16,6 +16,12 @@ ev = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ev)
 
 
+def why(runs):
+    """The reasons for an answer "unknown": Ultimate's own, or the timeouts."""
+    return '; '.join(dict.fromkeys(f"{part}: {x.get('reason') or x['verdict']}" for part, x in zip(('loop', 'bounded'), runs)
+                                   if x['verdict'] not in ('correct', 'incorrect')))
+
+
 def answer(loop, bounded, constructor, k):
     if loop == 'correct' and bounded == 'incorrect':
         return 'CONTRADICTION'
@@ -45,7 +51,10 @@ def main():
             files = r['files'] + list(r['checks'].values())
             runs = list(pool.map(lambda f: ev.automizer(f'{d}/{f}', f'{d}/{f[:-9]}.log', tmp), files))
             v = [x['verdict'] for x in runs]
-            results[r['rule'][0]] = {'answer': answer(*v, settings['reachable']), 'loop': runs[0], 'bounded': runs[1], 'constructor': runs[2]}
+            said = answer(*v, settings['reachable'])
+            if said.startswith('unknown') and why(runs):
+                said += f', because {why(runs)}'
+            results[r['rule'][0]] = {'answer': said, 'loop': runs[0], 'bounded': runs[1], 'constructor': runs[2]}
             print(f"{r['rule'][0]}: {results[r['rule'][0]]['answer']}  [loop {v[0]}, bounded {v[1]}, constructor {v[2]}]", flush=True)
     ev.write(d + '/reach.json', results)
 
