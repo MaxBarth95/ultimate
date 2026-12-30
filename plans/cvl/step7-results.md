@@ -5,7 +5,7 @@ Ultimate reads a `.conf` file of the Certora Prover itself, and says why an answ
 ## Use
 From the directory of the built Ultimate, with `SOLC` and `JAVA_HOME` set:
 
-    ./Ultimate -tc config/AutomizerStrata.xml -s config/strata-Reach-Automizer_Default.epf \
+    ./Ultimate -tc config/AutomizerStrata.xml -s config/cvl-Reach-Automizer_Default.epf \
       --stratacfg.path.to.cvl.exporter <repository>/scripts/cvl2cfg.sh -i <file>.conf
 
 - New setting "Path to CVL exporter" of the plug-in StrataCfgReader. Ultimate runs `cvl2cfg.sh <file>.conf --output <temporary file>`.

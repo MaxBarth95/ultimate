@@ -49,7 +49,7 @@ The names of the rules in `plans/cvl/loops` end in the expected verdict, written
   No spec of the earlier evaluations or of `CVLByExample` has such an array.
 
 ## Limits
-- **Invariants:** Ultimate does not find relations such as "total = old total + i" by itself. The strategies CAMEL and PENGUIN also prove `twiceOk`, nothing else;
-  TAIPAN does not support this kind of graph.
+- **Invariants:** Ultimate does not find relations such as "total = old total + i" by itself. See `strategy-results.md`: another strategy
+  finds most of them. The table above is with the strategy WOLF.
 - **Memory that was filled by a block copy** is arbitrary at the start of a round, and marked.
 - **8b** (loops with calls, hooks and summaries) is not done.

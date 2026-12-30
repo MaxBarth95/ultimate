@@ -172,4 +172,4 @@ Not part of steps 0-8.
 - Kotlin unit tests for the writer; each exported file must be accepted by `StrataCfgReader`.
 - Verdicts: Ultimate against Certora and `expected.csv`.
 - End to end, from the Ultimate folder:
-  `./Ultimate -tc config/AutomizerStrata.xml -s config/strata-Reach-Automizer_Default.epf -i <rule>.cfg.json`
+  `./Ultimate -tc config/AutomizerStrata.xml -s config/cvl-Reach-Automizer_Default.epf -i <rule>.cfg.json`

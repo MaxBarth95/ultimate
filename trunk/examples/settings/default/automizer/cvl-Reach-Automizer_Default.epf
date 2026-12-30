@@ -1,0 +1,24 @@
+#Settings for Solidity contracts with CVL specifications, exported by the fork of Certora Prover (toolchain AutomizerStrata.xml).
+#The same as strata-Reach-Automizer_Default.epf but for the strategy
+file_export_version=3.0
+#.conf files need the exporter: set it on the command line with --stratacfg.path.to.cvl.exporter <repository>/scripts/cvl2cfg.sh
+\!/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=
+@de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=0.0.1
+#every error location gets its own verdict
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Stop\ after\ first\ violation\ was\ found=false
+#integer strategy (SMTInterpol, Z3, MathSAT): words are integers here. It finds more loop invariants than the bit-vector strategy WOLF
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ refinement\ strategy=BADGER
+#division by zero as in SMT-LIB 2.6 and Strata: (bvudiv x 0) is all ones, (bvurem x 0) is x
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/MathSAT\ divides\ by\ zero\ as\ SMT-LIB=true
+\!/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding=
+@de.uni_freiburg.informatik.ultimate.plugins.blockencoding=0.0.1
+#keeps error locations whose edges are infeasible, so that they still get a verdict of their own
+/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding/Remove\ infeasible\ edges=false
+\!/instance/de.uni_freiburg.informatik.ultimate.source.stratacfg=
+@de.uni_freiburg.informatik.ultimate.source.stratacfg=0.0.1
+#programs with quantifiers (axioms of sequences, recursive functions, ...): z3 without model-based quantifier instantiation answers unknown soon
+#instead of searching for a model until its time limit, both for the solver of the ICFG (the default command otherwise) and for the trace checks
+/instance/de.uni_freiburg.informatik.ultimate.source.stratacfg/Command\ for\ external\ solver\ for\ files\ with\ quantifiers=z3 SMTLIB2_COMPLIANT\=true -memory\:2048 memory_high_watermark_mb\=1024 -smt2 -in -t\:12000 smt.auto_config\=false smt.mbqi\=false
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ checks\ with\ quantifiers\ use\ Z3\ without\ MBQI=true
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Second\ CEGAR\ round\ with\ MBQI\ for\ unknown\ error\ locations=true
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Check\ undecided\ traces\ with\ the\ sequences\ of\ Z3=true

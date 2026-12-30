@@ -1,0 +1,27 @@
+# Strategy of Ultimate for CVL: results (2026-12-30)
+
+Decision (Max): choose the strategy that proves what Certora cannot, that is, rules about loops with any number of iterations.
+**`BADGER`**, in its own settings file `cvl-Reach-Automizer_Default.epf`. Until now, CVL used `WOLF` from `strata-Reach-Automizer_Default.epf`: a strategy for
+bit-vectors, which stays right for Strata. The exported CVL files have integers.
+
+Same machine, under load from other work, so times are only good for comparing.
+
+| Rules (time limit) | | WOLF | BADGER | SIFA_TAIPAN |
+|---|---|---|---|---|
+| Loops: `loops/L.sol`, `M.sol`, 45 rules (45 s) | decided | 35 | 40 | 35 |
+| Loop-free, earlier evaluations, 45 rules (60 s) | decided | 29 | 31 | - |
+| Certora's official examples, 22 rules, 12 quantified (45 s) | decided | 18 | 15 | - |
+
+- No wrong verdict with any of them.
+- **Loops:** of the 5 correct rules that were open, BADGER proves `nestedOk`, `skipOk` and `twiceOk` in time. `payOk`, which WOLF proves in 17 s, takes 99 s.
+- **Loop-free:** nothing is lost, two rules are gained.
+- **Price, quantified rules:** 3 that WOLF proves in 26-38 s. With more time, BADGER proves 2 of them in about 150 s; the third is still open after 200 s.
+- SIFA_TAIPAN alone proves `storeOk` and `storeTwiceOk` as exported, but it crashes on files with hash functions ("No corresponding IProgramFunction").
+- Weaker on the 5 open rules: CAMEL, PENGUIN and MAMMOTH prove only `twiceOk`; ACCELERATED_INTERPOLATION and the sequential loop with k-induction,
+  also with abduction, prove none.
+
+## Why the loops were hard
+1. **Strategy.** With WOLF, no interpolant of `storeOk` was inductive (0 of 741 checks): it proves 1, 2, 4, 9, 19, ... iterations one by one.
+2. **Wrap-around of the counter.** `i++` is exported as `ite(i+1 < 2^256, i+1, i+1-2^256)`. A hand-written loop is proved without this case, and not with it, even
+   for small numbers. The size of 2^256 and the range assumptions do no harm. In `storeOk` the case is impossible, since i < n.
+   With the case removed by hand, BADGER also proves `storeOk` and `storeTwiceOk` (31 s and 42 s). So the exporter could leave it out where it can show this.
