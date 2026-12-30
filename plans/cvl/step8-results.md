@@ -1,12 +1,13 @@
 # Step 8a: results (2026-12-30)
 
-With `CVL_LOOPS=1`, simple loops of a contract stay loops in the exported file, so Ultimate can prove rules for any number of iterations.
+Simple loops of a contract stay loops in the exported file, so Ultimate can prove rules for any number of iterations.
 Writer: commit `5c26a00` of the Certora fork (branch `cfg-smt`).
 
 ## Use
-    CVL_LOOPS=1 scripts/cvl2cfg.sh <contract.sol> <rules.spec> <outdir>
+    scripts/cvl2cfg.sh <contract.sol> <rules.spec> <outdir>
 
-Also works when Ultimate reads a `.conf`. Without it, nothing changes. It cannot be combined with `CVL_REACHABLE`.
+This is the default since Max decided so on 2026-12-30, also when Ultimate reads a `.conf`. `CVL_LOOPS=0` unrolls all loops, as Certora does.
+It cannot be combined with `CVL_REACHABLE`, where the default is 0.
 `<outdir>/certora/run.log` says for each function which loops were kept, and why others were not.
 
 | Loop | Treatment |

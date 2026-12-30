@@ -20,6 +20,13 @@ Same machine, under load from other work, so times are only good for comparing.
 - Weaker on the 5 open rules: CAMEL, PENGUIN and MAMMOTH prove only `twiceOk`; ACCELERATED_INTERPOLATION and the sequential loop with k-induction,
   also with abduction, prove none.
 
+## Where the wrap-around comes from
+1. **The Solidity compiler.** It checks `i++` for overflow, but not in a `for` loop with a condition `i < n`: there it uses `increment_wrapping`, as `i < n` rules
+   an overflow out (seen in the IR of solc 0.8.39). The fact that justifies it is not written down anywhere.
+2. **Certora** reads the bytecode, which has the EVM instruction ADD, and keeps it as `Add`, which wraps around. It turns additions into exact ones where it
+   can bound the values, as for `total++`, but not here: this needs i < n, not just a range for i.
+3. **Our exporter** has integers, so `WordEncoding.add` writes the wrap-around out as the `ite`. This is correct, just harder than necessary.
+
 ## Why the loops were hard
 1. **Strategy.** With WOLF, no interpolant of `storeOk` was inductive (0 of 741 checks): it proves 1, 2, 4, 9, 19, ... iterations one by one.
 2. **Wrap-around of the counter.** `i++` is exported as `ite(i+1 < 2^256, i+1, i+1-2^256)`. A hand-written loop is proved without this case, and not with it, even
