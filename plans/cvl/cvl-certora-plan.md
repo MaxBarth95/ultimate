@@ -136,7 +136,7 @@ No loop code before the user has decided on 8a. Investigated 2026-12-29 by readi
   `applySummariesAndGhostHooksAndAxiomsTransformations`. Replace the passes that need a graph without cycles: hashing (`simpleSimpleHashing`), initial values of maps and variables.
 - **Size:** about 400-700 lines (estimate), so not a tiny change.
 
-**8a (recommended start): only loops without risk 4.** Accept a loop only if its body has no call into another contract, no hook and no CVL summary. All its variables
+**8a (done 2026-12-30, differently from this section, see `step8-results.md`): only loops without risk 4.** Accept a loop only if its body has no call into another contract, no hook and no CVL summary. All its variables
 then belong to one call and really are carried from iteration to iteration. Everything else is rejected by name, as are loops with several entries,
 Foundry mode and `satisfy` rules with loops.
 

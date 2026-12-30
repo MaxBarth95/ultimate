@@ -29,6 +29,8 @@
 #                 <inv>-loop.cfg.json         any number of calls: "correct" is a proof, "incorrect" is a real violation
 #                 <inv>-bounded.cfg.json      at most k calls: only "incorrect" says something, but it is found more often
 #                 <inv>-constructor-rule_not_vacuous.cfg.json   the constructor can succeed ("incorrect" is the good answer)
+# CVL_LOOPS     if 1, loops of the contract stay loops, instead of being unrolled up to loop_iter iterations. Loops with calls,
+#               and those that hooks or summaries of the spec may be about, are still unrolled; run.log says which and why.
 # CVL_SOLVE     if 1, Certora solves the rules itself and nothing is exported; the verdicts are in <outdir>/certora
 set -euo pipefail
 die() { echo "cvl2cfg: $*" >&2; exit 2; }
@@ -83,6 +85,10 @@ case ${CVL_REACHABLE:-} in
 	*[!0-9]*|0) die "CVL_REACHABLE must be a number greater than 0";;
 	*) args+=" -cfgSmtReachable $CVL_REACHABLE";;
 esac
+if [ "${CVL_LOOPS:-0}" = 1 ]; then
+	[ -z "${CVL_REACHABLE:-}" ] || die "CVL_LOOPS and CVL_REACHABLE cannot be combined"
+	args+=' -cfgSmtLoops true'
+fi
 [ "${CVL_SOLVE:-0}" = 1 ] || args+=' -dumpPostDSARulesMatching .* -dumpCfgSmt true'
 [ -z "$args" ] || cmd+=(--prover_args "${args# }")
 # If this script is killed, as Ultimate does at its timeout, Certora must end too.

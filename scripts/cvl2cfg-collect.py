@@ -76,6 +76,7 @@ def finish(out, contract, fork, solc, options, files, entries, more):
         'rules': entries,
         **more,
         'words': 'mathematical integers',
+        'loops': 'kept where possible' if os.environ.get('CVL_LOOPS') == '1' else 'unrolled',
         'unknownCalls': 'may change everything' if os.environ.get('CVL_REENTRANCY') == '1' else 'no reentrancy, callee balance unchanged',
         'certoraCommit': output('git', '-C', fork, 'rev-parse', 'HEAD'),
         'certoraChanged': bool(output('git', '-C', fork, 'status', '--porcelain', '--untracked-files=no')),
