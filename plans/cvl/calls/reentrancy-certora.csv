@@ -1,0 +1,60 @@
+case,spec,version,label,default,reentrancy
+bank,deposit-revert-if-low-eth,v1,correct,correct,correct
+bank,deposit-revert-if-low-eth,v2,correct,correct,correct
+bank,deposit-user-balance,v1,correct,correct,correct
+bank,deposit-user-balance,v2,correct,correct,correct
+bank,user-balance-dec-onlyif-withdraw,v1,incorrect,correct,incorrect
+bank,user-balance-dec-onlyif-withdraw,v2,incorrect,correct,incorrect
+bank,user-balance-inc-onlyif-deposit,v1,incorrect,correct,incorrect
+bank,user-balance-inc-onlyif-deposit,v2,incorrect,correct,incorrect
+bank,withdraw-revert,v1,correct,correct,correct
+bank,withdraw-user-balance,v1,incorrect,correct,incorrect
+call-wrapper,stor,v1,correct,correct,incorrect
+call-wrapper,stor,v2,correct,correct,incorrect
+call-wrapper,stor,v3,incorrect,correct,incorrect
+call-wrapper,stor,v4,incorrect,correct,incorrect
+call-wrapper,stor,v5,correct,correct,incorrect
+crowdfund,bal-decr-onlyif-wd-reclaim,v1,correct,correct,correct
+crowdfund,donate-not-revert-overflow,v1,correct,correct,correct
+crowdfund,no-donate-after-deadline,v1,correct,correct,correct
+crowdfund,no-wd-if-no-goal,v1,correct,correct,correct
+deposit_erc20,no-deposit-twice,v1,correct,correct,incorrect
+deposit_erc20,no-deposit-twice,v2,correct,correct,incorrect
+escrow,auth-in-agree,v1,correct,correct,correct
+escrow,auth-in-dispute,v1,correct,correct,correct
+escrow,auth-in-dispute,v2,correct,correct,correct
+escrow,dispute-if-agree,v1,correct,correct,correct
+escrow,dispute-if-agree,v2,correct,correct,correct
+escrow,dispute-onlyif-agree,v1,correct,correct,correct
+escrow,dispute-onlyif-agree,v2,correct,correct,correct
+escrow,no-send-in-agree,v1,correct,correct,correct
+htlc,commit-auth-owner,v1,correct,correct,correct
+htlc,commit-auth-owner,v2,correct,correct,correct
+htlc,commit-auth-owner,v3,correct,correct,correct
+htlc,commit-auth-owner,v4,correct,correct,correct
+htlc,commit-auth-owner,v6,correct,correct,correct
+htlc,timeout-deadline,v1,correct,correct,incorrect
+htlc,timeout-deadline,v2,correct,correct,incorrect
+htlc,timeout-deadline,v4,correct,correct,incorrect
+htlc,timeout-deadline,v5,correct,correct,incorrect
+htlc,timeout-deadline,v6,correct,correct,incorrect
+lottery,any-user-can-enter,v1,correct,correct,correct
+vault,canc-revert,v1,correct,correct,correct
+vault,canc-revert,v2,correct,correct,correct
+vault,canc-revert,v3,correct,correct,correct
+vault,fin-canc-twice,v1,correct,correct,incorrect
+vault,fin-canc-twice,v2,correct,correct,incorrect
+vault,fin-canc-twice,v3,correct,correct,incorrect
+vault,okey-neq-rkey,v1,correct,correct,incorrect
+vault,okey-neq-rkey,v3,correct,correct,incorrect
+vault,wd-fin-before,v1,correct,correct,correct
+vault,wd-fin-before,v2,correct,correct,correct
+vault,wd-fin-revert,v1,correct,correct,incorrect
+vault,wd-fin-revert,v2,correct,correct,incorrect
+vault,wd-fin-revert,v3,correct,correct,not run
+vault,wd-twice,v1,correct,correct,not run
+vault,wd-twice,v2,correct,correct,not run
+vault,wd-twice,v3,correct,correct,not run
+vesting_wallet,no-start-no-rel,v1,correct,correct,not run
+vesting_wallet,no-start-no-rel,v2,correct,correct,not run
+vesting_wallet,rel-le-bal,v1,correct,correct,not run

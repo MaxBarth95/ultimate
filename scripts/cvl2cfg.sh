@@ -7,6 +7,7 @@
 #   <rule>-rule_not_vacuous.cfg.json                      the end of the rule can be reached
 #   <rule>-invariant_not_trivial_postcondition.cfg.json   the invariant does not hold already without being assumed first
 #
+# Files imported by the contract must be in directories below that of the contract.
 # <outdir>/settings.json has the versions and options that the verdicts depend on, <outdir>/certora has all of Certora.
 # Fails unless Certora exported every rule. Runs without network access, unless CVL_NETWORK=1.
 #
@@ -14,6 +15,8 @@
 # SOLC          the Solidity compiler                       (default: solc)
 # JAVA_HOME     Java 21 or newer
 # CVL_TIMEOUT   seconds for Certora                         (default: 300)
+# CVL_REENTRANCY  if 1, a call to an unknown contract may also change the storage of the caller and the balance of the
+#               callee, in any way. Certora's default assumes that it does not, so a proof does not cover reentrancy.
 # CVL_SOLVE     if 1, Certora solves the rules itself and nothing is exported; the verdicts are in <outdir>/certora
 set -euo pipefail
 die() { echo "cvl2cfg: $*" >&2; exit 2; }
@@ -34,13 +37,18 @@ if [ -z "$name" ]; then
 fi
 mkdir -p "$out/certora"; out=$(realpath "$out")
 cp "$sol" "$spec" "$out/certora/"
+(cd "$(dirname "$sol")" && find . -mindepth 2 -name '*.sol' -exec cp --parents -t "$out/certora" {} +)
 export CERTORA="$fork/target/installed"
 [ -z "${JAVA_HOME:-}" ] || PATH="$JAVA_HOME/bin:$PATH"
-export PATH="$fork/.venv/bin:$CERTORA:$PATH"
+# certora-tools is last, so that a real tac_optimizer is preferred
+export PATH="$fork/.venv/bin:$CERTORA:$PATH:$here/certora-tools"
 
 cmd=("$fork/.venv/bin/python" "$CERTORA/certoraRun.py" "$(basename "$sol"):$name" --verify "$name:$(basename "$spec")" --solc "$solc"
 	"$@")
-[ "${CVL_SOLVE:-0}" = 1 ] || cmd+=(--prover_args '-dumpPostDSARulesMatching .* -dumpCfgSmt true')
+args=
+[ "${CVL_REENTRANCY:-0}" != 1 ] || args+=' -havocAllByDefault true -havocUnresolvedCalleeBalance true'
+[ "${CVL_SOLVE:-0}" = 1 ] || args+=' -dumpPostDSARulesMatching .* -dumpCfgSmt true'
+[ -z "$args" ] || cmd+=(--prover_args "${args# }")
 run=(timeout "${CVL_TIMEOUT:-300}")
 if [ "${CVL_NETWORK:-0}" != 1 ]; then
 	run=(systemd-run --user --wait --pipe -q -p RestrictAddressFamilies=AF_UNIX -p "WorkingDirectory=$out/certora"

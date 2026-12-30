@@ -70,12 +70,14 @@ def main():
     def output(*cmd):
         return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
 
-    inputs = sorted(glob.glob(f'{glob.escape(out)}/certora/*.sol') + glob.glob(f'{glob.escape(out)}/certora/*.spec'))
+    src = f'{out}/certora'
+    inputs = sorted(f for f in glob.glob(f'{glob.escape(src)}/**/*', recursive=True) if f.endswith(('.sol', '.spec')) and '/emv-' not in f)
     json.dump({
         'contract': contract,
-        'inputs': {os.path.basename(f): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in inputs},
+        'inputs': {os.path.relpath(f, src): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in inputs},
         'rules': entries,
         'words': 'mathematical integers',
+        'unknownCalls': 'may change everything' if os.environ.get('CVL_REENTRANCY') == '1' else 'no reentrancy, callee balance unchanged',
         'certoraCommit': output('git', '-C', fork, 'rev-parse', 'HEAD'),
         'certoraChanged': bool(output('git', '-C', fork, 'status', '--porcelain', '--untracked-files=no')),
         'solc': output(solc, '--version').splitlines()[-1],

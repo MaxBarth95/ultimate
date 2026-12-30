@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in for Certora's Rust program tac_optimizer, which is a quick first try at deciding whether two expressions are equal.
+# This answers "neither proved equal nor proved different" to each query, after which Certora asks Z3.
+while read -r _; do echo "(false false)"; done

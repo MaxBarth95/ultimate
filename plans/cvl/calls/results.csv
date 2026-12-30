@@ -1,0 +1,199 @@
+case,spec,version,expected,certora,ultimate,rules,nothing_to_prove,vacuity_checks,end_reachable
+bank,deposit-contract-balance,v1,incorrect,incorrect,incorrect,1,0,1,1
+bank,deposit-contract-balance,v2,incorrect,incorrect,incorrect,1,0,1,1
+bank,deposit-not-revert,v1,incorrect,incorrect,incorrect,1,0,1,1
+bank,deposit-not-revert,v2,incorrect,incorrect,incorrect,1,0,1,1
+bank,deposit-revert-if-low-eth,v1,correct,correct,correct,1,0,1,1
+bank,deposit-revert-if-low-eth,v2,correct,correct,correct,1,0,1,1
+bank,deposit-user-balance,v1,correct,correct,correct,1,0,1,1
+bank,deposit-user-balance,v2,correct,correct,correct,1,0,1,1
+bank,user-balance-dec-onlyif-withdraw,v1,correct,correct,correct,3,0,3,3
+bank,user-balance-dec-onlyif-withdraw,v2,correct,correct,correct,3,0,3,3
+bank,user-balance-inc-onlyif-deposit,v1,correct,correct,correct,3,0,3,3
+bank,user-balance-inc-onlyif-deposit,v2,correct,correct,correct,3,0,3,3
+bank,withdraw-contract-balance,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+bank,withdraw-contract-balance,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+bank,withdraw-not-revert,v1,incorrect,incorrect,incorrect,1,0,1,1
+bank,withdraw-not-revert,v2,incorrect,incorrect,incorrect,1,0,1,1
+bank,withdraw-revert,v1,correct,correct,correct,1,0,1,1
+bank,withdraw-revert,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+bank,withdraw-sender-rcv,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+bank,withdraw-sender-rcv,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+bank,withdraw-sender-rcv-EOA,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+bank,withdraw-sender-rcv-EOA,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+bank,withdraw-user-balance,v1,correct,correct,correct,1,0,1,1
+bank,withdraw-user-balance,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+call-wrapper,bal,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+call-wrapper,bal,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+call-wrapper,bal,v3,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+call-wrapper,bal,v4,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+call-wrapper,bal,v5,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+call-wrapper,stor,v1,correct,correct,correct,1,1,1,1
+call-wrapper,stor,v2,correct,correct,correct,1,1,1,1
+call-wrapper,stor,v3,correct,correct,correct,1,1,1,1
+call-wrapper,stor,v4,correct,correct,correct,1,1,1,1
+call-wrapper,stor,v5,correct,correct,correct,1,1,1,1
+crowdfund,bal-decr-onlyif-wd-reclaim,v1,correct,correct,correct,10,2,10,9
+crowdfund,donate-not-revert-overflow,v1,correct,correct,correct,1,0,1,1
+crowdfund,donate-not-revert,v1,incorrect,incorrect,incorrect,1,0,1,1
+crowdfund,no-donate-after-deadline,v1,correct,correct,correct,1,0,1,1
+crowdfund,no-wd-if-no-goal,v1,correct,correct,correct,1,0,1,1
+crowdfund,reclaim-not-revert,v1,incorrect,incorrect,incorrect,1,0,1,1
+crowdfund,wd-not-revert-EOA,v1,incorrect,incorrect,incorrect,1,0,1,1
+crowdfund,wd-not-revert,v1,incorrect,incorrect,incorrect,1,0,1,1
+deposit_erc20,no-deposit-twice,v1,correct,correct,correct,6,6,6,5
+deposit_erc20,no-deposit-twice,v2,correct,correct,correct,6,6,6,5
+deposit_erc20,wd-contract-bal,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_erc20,wd-contract-bal,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_erc20,wd-leq-init-bal,v1,incorrect,incorrect,unknown (incorrect without marks),3,1,3,3
+deposit_erc20,wd-leq-init-bal,v2,incorrect,incorrect,unknown (incorrect without marks),3,1,3,3
+deposit_eth,always-depletable,v1,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,always-depletable,v2,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,always-depletable,v3,incorrect,UNKNOWN,not exported,1,0,0,0
+deposit_eth,always-depletable,v4,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,always-depletable,v5,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,always-depletable,v6,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,always-depletable,v7,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,always-depletable,v8,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-contract-bal,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-contract-bal,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-contract-bal,v3,incorrect,UNKNOWN,not exported,1,0,0,0
+deposit_eth,wd-contract-bal,v4,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-contract-bal,v5,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-contract-bal,v6,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-contract-bal,v7,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-contract-bal,v8,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-leq-init-bal,v1,incorrect,incorrect,unknown (incorrect without marks),2,1,2,2
+deposit_eth,wd-leq-init-bal,v2,incorrect,incorrect,unknown (incorrect without marks),2,1,2,2
+deposit_eth,wd-leq-init-bal,v3,incorrect,UNKNOWN,not exported,2,0,0,0
+deposit_eth,wd-leq-init-bal,v4,incorrect,incorrect,unknown (incorrect without marks),2,1,2,2
+deposit_eth,wd-leq-init-bal,v5,incorrect,incorrect,unknown (incorrect without marks),2,1,2,2
+deposit_eth,wd-leq-init-bal,v6,incorrect,incorrect,unknown (incorrect without marks),2,1,2,2
+deposit_eth,wd-leq-init-bal,v7,incorrect,incorrect,unknown (incorrect without marks),2,1,2,2
+deposit_eth,wd-leq-init-bal,v8,incorrect,incorrect,unknown (incorrect without marks),2,1,2,2
+deposit_eth,wd-not-revert,v1,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-not-revert,v2,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-not-revert,v3,incorrect,UNKNOWN,not exported,1,0,0,0
+deposit_eth,wd-not-revert,v4,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-not-revert,v5,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-not-revert,v6,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-not-revert,v7,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-not-revert,v8,incorrect,incorrect,incorrect,1,0,1,1
+deposit_eth,wd-sender-rcv-EOA,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv-EOA,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv-EOA,v3,incorrect,UNKNOWN,not exported,1,0,0,0
+deposit_eth,wd-sender-rcv-EOA,v4,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv-EOA,v5,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv-EOA,v6,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv-EOA,v7,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv-EOA,v8,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv,v3,incorrect,UNKNOWN,not exported,1,0,0,0
+deposit_eth,wd-sender-rcv,v4,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv,v5,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv,v6,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv,v7,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+deposit_eth,wd-sender-rcv,v8,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+escrow,arbitrate-send,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+escrow,arbitrate-send,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+escrow,auth-in-agree,v1,correct,correct,correct,12,9,12,3
+escrow,auth-in-agree,v2,incorrect,incorrect,unknown (incorrect without marks),12,8,12,4
+escrow,auth-in-dispute,v1,correct,correct,correct,12,11,12,1
+escrow,auth-in-dispute,v2,correct,correct,correct,12,11,12,1
+escrow,dispute-if-agree,v1,correct,correct,correct,1,0,1,1
+escrow,dispute-if-agree,v2,correct,correct,correct,1,0,1,1
+escrow,dispute-onlyif-agree,v1,correct,correct,correct,1,1,1,1
+escrow,dispute-onlyif-agree,v2,correct,correct,correct,1,1,1,1
+escrow,no-send-in-agree,v1,correct,correct,correct,12,2,12,10
+escrow,no-send-in-agree,v2,incorrect,incorrect,unknown (incorrect without marks),12,1,12,11
+escrow,recipient-buyer-or-seller,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+escrow,recipient-buyer-or-seller,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+escrow,redeem-send,v1,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+escrow,redeem-send,v2,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+htlc,commit-auth-owner,v1,correct,correct,correct,1,0,1,1
+htlc,commit-auth-owner,v2,correct,correct,correct,1,0,1,1
+htlc,commit-auth-owner,v3,correct,correct,correct,1,0,1,1
+htlc,commit-auth-owner,v4,correct,correct,correct,1,0,1,1
+htlc,commit-auth-owner,v5,incorrect,incorrect,incorrect,1,0,1,1
+htlc,commit-auth-owner,v6,correct,correct,correct,1,0,1,1
+htlc,reveal-auth-owner,v1,correct,incorrect,incorrect,1,0,1,1
+htlc,reveal-auth-owner,v2,correct,incorrect,incorrect,1,0,1,1
+htlc,reveal-auth-owner,v3,correct,incorrect,incorrect,1,0,1,1
+htlc,reveal-auth-owner,v4,correct,incorrect,incorrect,1,0,1,1
+htlc,reveal-auth-owner,v5,correct,incorrect,incorrect,1,0,1,1
+htlc,reveal-auth-owner,v6,incorrect,incorrect,incorrect,1,0,1,1
+htlc,reveal-timeout-after-commit,v1,correct,incorrect,incorrect,11,10,11,11
+htlc,reveal-timeout-after-commit,v2,incorrect,incorrect,incorrect,11,9,11,11
+htlc,reveal-timeout-after-commit,v3,correct,incorrect,incorrect,11,10,11,11
+htlc,reveal-timeout-after-commit,v4,correct,incorrect,incorrect,11,10,11,11
+htlc,reveal-timeout-after-commit,v5,correct,incorrect,incorrect,11,10,11,11
+htlc,reveal-timeout-after-commit,v6,correct,incorrect,incorrect,11,10,11,11
+htlc,timeout-deadline,v1,correct,correct,correct,1,0,1,1
+htlc,timeout-deadline,v2,correct,correct,correct,1,0,1,1
+htlc,timeout-deadline,v3,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+htlc,timeout-deadline,v4,correct,correct,correct,1,0,1,1
+htlc,timeout-deadline,v5,correct,correct,correct,1,0,1,1
+htlc,timeout-deadline,v6,correct,correct,correct,1,0,1,1
+htlc,sent-le-init-bal,v1,incorrect,incorrect,incorrect,4,1,4,4
+htlc,sent-le-init-bal,v2,incorrect,incorrect,incorrect,4,1,4,4
+htlc,sent-le-init-bal,v3,incorrect,incorrect,incorrect,4,1,4,4
+htlc,sent-le-init-bal,v4,incorrect,incorrect,incorrect,4,1,4,4
+htlc,sent-le-init-bal,v5,incorrect,incorrect,incorrect,4,1,4,4
+htlc,sent-le-init-bal,v6,incorrect,incorrect,incorrect,4,1,4,4
+lottery,add-player-only-enter,v1,incorrect,incorrect,incorrect,5,3,5,2
+lottery,any-user-can-enter,v1,incorrect,correct,correct,1,1,1,1
+lottery,any-user-can-picker,v1,incorrect,incorrect,incorrect,1,0,1,1
+lottery,enter-add-player,v1,incorrect,incorrect,incorrect,1,0,1,1
+lottery,enter-closes,v1,incorrect,incorrect,incorrect,1,0,1,1
+lottery,players-permanent,v1,incorrect,incorrect,incorrect,5,3,5,2
+payment_splitter,p1,v1,incorrect,incorrect,incorrect,1,0,1,1
+payment_splitter,p2,v1,incorrect,incorrect,incorrect,1,0,1,1
+payment_splitter,p3,v1,incorrect,incorrect,incorrect,1,0,1,1
+payment_splitter,p4,v1,incorrect,incorrect,timeout,1,0,1,0
+payment_splitter,p5,v1,incorrect,incorrect,timeout,1,0,1,0
+tinyamm,p1,v1,incorrect,incorrect,incorrect,1,0,1,1
+tinyamm,p2,v1,incorrect,incorrect,incorrect,1,0,1,1
+tinyamm,p3,v1,incorrect,incorrect,timeout,10,8,10,9
+vault,canc-revert,v1,correct,correct,correct,1,0,1,1
+vault,canc-revert,v2,correct,correct,correct,1,0,1,1
+vault,canc-revert,v3,correct,correct,correct,1,0,1,1
+vault,fin-canc-twice,v1,correct,correct,correct,1,1,1,1
+vault,fin-canc-twice,v2,correct,correct,correct,1,1,1,1
+vault,fin-canc-twice,v3,correct,correct,correct,1,1,1,1
+vault,okey-neq-rkey,v1,correct,correct,correct,5,5,5,5
+vault,okey-neq-rkey,v2,incorrect,incorrect,incorrect,5,4,5,5
+vault,okey-neq-rkey,v3,correct,correct,correct,5,5,5,5
+vault,wd-fin-before,v1,correct,correct,correct,1,0,1,1
+vault,wd-fin-before,v2,correct,correct,correct,1,0,1,1
+vault,wd-fin-before,v3,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+vault,wd-fin-revert,v1,correct,correct,correct,2,0,2,2
+vault,wd-fin-revert,v2,correct,correct,correct,2,0,2,2
+vault,wd-fin-revert,v3,correct,correct,correct,2,0,2,2
+vault,wd-twice,v1,correct,correct,correct,1,1,1,1
+vault,wd-twice,v2,correct,correct,correct,1,1,1,1
+vault,wd-twice,v3,correct,correct,correct,1,1,1,1
+vesting_wallet,exp-all-rel,v1,incorrect,incorrect,incorrect,1,0,1,1
+vesting_wallet,exp-all-rel,v2,incorrect,incorrect,incorrect,1,0,1,1
+vesting_wallet,no-start-no-rel,v1,correct,correct,correct,1,0,1,1
+vesting_wallet,no-start-no-rel,v2,correct,correct,correct,1,0,1,1
+vesting_wallet,rel-le-bal,v1,correct,correct,timeout,3,0,3,3
+vesting_wallet,rel-le-bal,v2,incorrect,incorrect,unknown (incorrect without marks),3,0,3,3
+vesting_wallet,rel-strict-incr,v1,incorrect,incorrect,incorrect,1,0,1,1
+vesting_wallet,rel-strict-incr,v2,incorrect,incorrect,incorrect,1,0,1,1
+zerotoken_bet,ab-gte0,v1,correct,correct,correct,4,4,4,4
+zerotoken_bet,ab-gte0,v2,correct,correct,correct,4,4,4,4
+zerotoken_bet,ab-lte2,v1,incorrect,incorrect,incorrect,4,2,4,4
+zerotoken_bet,ab-lte2,v2,incorrect,incorrect,incorrect,4,2,4,4
+zerotoken_bet,bb-gte0,v1,correct,correct,correct,4,4,4,4
+zerotoken_bet,bb-gte0,v2,incorrect,incorrect,incorrect,4,3,4,4
+zerotoken_bet,bb-lte2,v1,incorrect,incorrect,incorrect,4,2,4,4
+zerotoken_bet,bb-lte2,v2,incorrect,incorrect,incorrect,4,2,4,4
+zerotoken_bet,candep,v1,correct,correct,correct,1,0,1,1
+zerotoken_bet,candep,v2,correct,correct,correct,1,0,1,1
+zerotoken_bet,cannotdep,v1,incorrect,incorrect,incorrect,1,0,1,1
+zerotoken_bet,cannotdep,v2,incorrect,incorrect,incorrect,1,0,1,1
+zerotoken_bet,cb-gte0,v1,correct,correct,correct,4,4,4,4
+zerotoken_bet,cb-gte0,v2,correct,correct,correct,4,4,4,4
+zerotoken_bet,cb-lte2,v1,incorrect,incorrect,incorrect,4,3,4,4
+zerotoken_bet,cb-lte2,v2,incorrect,incorrect,incorrect,4,3,4,4
