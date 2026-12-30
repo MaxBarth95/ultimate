@@ -114,7 +114,7 @@ Each step ends with tests, a short report and a wait for go-ahead. One step, one
 
 ### Step 6: invariants over reachable states
 - One graph: constructor, then a loop that calls any contract function, with the invariant checked each round. Built by joining the exported graphs.
-- Example: `cbal-ge-bal` is true but not inductive, so an inductive check refutes it.
+- Example: `cbal-ge-bal` is true but not inductive, so an inductive check refutes it. See `step6-design.md`: Ultimate will most likely answer "unknown".
 - Needs its own design note first.
 
 ### Step 7: Ultimate starts the chain itself
