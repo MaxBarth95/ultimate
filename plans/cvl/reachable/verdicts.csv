@@ -1,0 +1,18 @@
+case,spec,version,expected,answer,ultimate_loop,ultimate_bounded,certora_bounded
+zerotoken_bet,ab-lte2,v1,correct,unknown (no violation within 3 calls),timeout,correct,none
+zerotoken_bet,ab-lte2,v2,incorrect,incorrect,incorrect,incorrect,violation
+zerotoken_bet,bb-gte0,v1,correct,correct,correct,correct,none
+zerotoken_bet,bb-gte0,v2,incorrect,incorrect,incorrect,incorrect,violation
+zerotoken_bet,bb-lte2,v2,correct,unknown,timeout,timeout,none
+zerotoken_bet,cb-lte2,v1,correct,unknown (no violation within 3 calls),timeout,correct,none
+zerotoken_bet,cb-lte2,v2,incorrect,incorrect,incorrect,incorrect,violation
+vault,okey-neq-rkey,v1,correct,correct,correct,correct,none
+vault,okey-neq-rkey,v2,incorrect,incorrect,incorrect,incorrect,violation
+vault,okey-neq-rkey,v3,correct,correct,correct,correct,none
+zerotoken_bank,cbal-ge-bal,v1,true,unknown,timeout,timeout,none
+zerotoken_bank,cbal-ge-bal,v3,incorrect,incorrect,incorrect,incorrect,violation
+zerotoken_bank,cbal-ge-bal,v6,true,unknown,timeout,timeout,none
+deposit_eth,wd-leq-init-bal,v1,not provable,unknown,unknown,unknown,violation
+htlc,sent-le-init-bal,v1,not provable,unknown,timeout,unknown,violation
+vesting_wallet,rel-le-bal,v1,refused,refused,-,-,-
+zerotoken_bank,bal-nonneg,v1,correct,correct,correct,correct,none

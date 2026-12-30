@@ -18,6 +18,11 @@
 # CVL_TIMEOUT   seconds for Certora                         (default: 300)
 # CVL_REENTRANCY  if 1, a call to an unknown contract may also change the storage of the caller and the balance of the
 #               callee, in any way. Certora's default assumes that it does not, so a proof does not cover reentrancy.
+# CVL_REACHABLE  a number k: checks each invariant on the states that the contract can reach from its constructor, instead of
+#               one call at a time. Rules are left out. Writes per invariant, for cvl-reach.py:
+#                 <inv>-loop.cfg.json         any number of calls: "correct" is a proof, "incorrect" is a real violation
+#                 <inv>-bounded.cfg.json      at most k calls: only "incorrect" says something, but it is found more often
+#                 <inv>-constructor-rule_not_vacuous.cfg.json   the constructor can succeed ("incorrect" is the good answer)
 # CVL_SOLVE     if 1, Certora solves the rules itself and nothing is exported; the verdicts are in <outdir>/certora
 set -euo pipefail
 die() { echo "cvl2cfg: $*" >&2; exit 2; }
@@ -48,6 +53,11 @@ cmd=("$fork/.venv/bin/python" "$CERTORA/certoraRun.py" "$(basename "$sol"):$name
 	"$@")
 args=
 [ "${CVL_REENTRANCY:-0}" != 1 ] || args+=' -havocAllByDefault true -havocUnresolvedCalleeBalance true'
+case ${CVL_REACHABLE:-} in
+	"") ;;
+	*[!0-9]*|0) die "CVL_REACHABLE must be a number greater than 0";;
+	*) args+=" -cfgSmtReachable $CVL_REACHABLE";;
+esac
 [ "${CVL_SOLVE:-0}" = 1 ] || args+=' -dumpPostDSARulesMatching .* -dumpCfgSmt true'
 [ -z "$args" ] || cmd+=(--prover_args "${args# }")
 run=(timeout "${CVL_TIMEOUT:-300}")

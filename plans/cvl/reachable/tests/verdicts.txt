@@ -1,0 +1,73 @@
+ok     e ether       bounded  expected correct        got to be correct
+ok     e ether       loop     expected correct        got to be correct
+ok     e ether       unrolled expected correct        got to be correct
+ok     e share       bounded  expected correct        got to be correct
+ok     e share       loop     expected correct        got to be correct
+ok     e share       unrolled expected correct        got to be correct
+ok     g cntone      bounded  expected incorrect      got to be incorrect
+ok     g cntone      loop     expected incorrect      got to be incorrect
+ok     g cntone      unrolled expected incorrect      got to be incorrect
+ok     g seenzero    bounded  expected correct        got to be correct
+ok     g seenzero    loop     expected correct        got to be correct
+ok     g seenzero    unrolled expected correct        got to be correct
+ok     g xsmall      bounded  expected correct        got to be correct
+open   g xsmall      loop     expected correct        got rc=124
+open   g xsmall      unrolled expected correct        got rc=124
+ok     p nopres      bounded  expected incorrect      got to be incorrect
+ok     p nopresfall  bounded  expected incorrect      got to be incorrect
+ok     p nopresfall  loop     expected incorrect      got to be incorrect
+ok     p nopresfall  unrolled expected incorrect      got to be incorrect
+ok     p nopres      loop     expected incorrect      got to be incorrect
+ok     p nopres      unrolled expected incorrect      got to be incorrect
+ok     p presfall    bounded  expected correct        got to be correct
+ok     p presfall    loop     expected correct        got to be correct
+ok     p presfall    unrolled expected correct        got to be correct
+ok     p presset     bounded  expected correct        got to be correct
+ok     p presset     loop     expected correct        got to be correct
+ok     p presset     unrolled expected correct        got to be correct
+ok     q etherout    bounded  expected never-correct  got could not prove your program: unable to determine feasibility of some traces
+ok     q etherout    loop     expected never-correct  got could not prove your program: unable to determine feasibility of some traces
+ok     q etherout    unrolled expected never-correct  got could not prove your program: unable to determine feasibility of some traces
+ok     q manyeven    bounded  expected never-correct  got could not prove your program: unable to determine feasibility of some traces
+ok     q manyeven    loop     expected never-correct  got rc=124
+ok     q manyeven    unrolled expected never-correct  got could not prove your program: unable to determine feasibility of some traces
+ok     q nestedbad   bounded  expected incorrect      got to be incorrect
+ok     q nestedbad   loop     expected incorrect      got to be incorrect
+ok     q nestedbad   unrolled expected incorrect      got to be incorrect
+ok     q nested      bounded  expected correct        got to be correct
+ok     q nested      loop     expected correct        got to be correct
+ok     q nested      unrolled expected correct        got to be correct
+ok     r msmall      bounded  expected correct        got to be correct
+ok     r msmall      loop     expected correct        got to be correct
+ok     r msmall      unrolled expected correct        got to be correct
+ok     r xno7        bounded  expected incorrect      got to be incorrect
+ok     r xno7        loop     expected incorrect      got to be incorrect
+ok     r xno7        unrolled expected incorrect      got to be incorrect
+ok     r xsmall      bounded  expected incorrect      got to be incorrect
+ok     r xsmall      loop     expected incorrect      got to be incorrect
+ok     r xsmall      unrolled expected incorrect      got to be incorrect
+ok     t blockjump   bounded  expected correct        got to be correct
+ok     t blockjump   loop     expected correct        got to be correct
+ok     t blockjump   unrolled expected correct        got to be correct
+ok     t limfalse    bounded  expected incorrect      got to be incorrect
+ok     t limfalse    loop     expected incorrect      got to be incorrect
+ok     t limfalse    unrolled expected incorrect      got to be incorrect
+ok     t limtrue     bounded  expected correct        got to be correct
+ok     t limtrue     loop     expected correct        got to be correct
+ok     t limtrue     unrolled expected correct        got to be correct
+ok     t oddsender   bounded  expected correct        got to be correct
+ok     t oddsender   loop     expected correct        got to be correct
+ok     t oddsender   unrolled expected correct        got to be correct
+ok     t onearg      bounded  expected incorrect      got to be incorrect
+ok     t onearg      loop     expected incorrect      got to be incorrect
+ok     t onearg      unrolled expected incorrect      got to be incorrect
+ok     t onesender   bounded  expected incorrect      got to be incorrect
+ok     t onesender   loop     expected incorrect      got to be incorrect
+ok     t onesender   unrolled expected incorrect      got to be incorrect
+ok     t timeback    bounded  expected correct        got to be correct
+ok     t timeback    loop     expected correct        got to be correct
+ok     t timeback    unrolled expected correct        got to be correct
+ok     t timesame    bounded  expected incorrect      got to be incorrect
+ok     t timesame    loop     expected incorrect      got to be incorrect
+ok     t timesame    unrolled expected incorrect      got to be incorrect
+missing: []

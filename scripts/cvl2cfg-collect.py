@@ -43,6 +43,44 @@ def files_of(path, files):
     return sorted(next(iter(found.values()))) if len(found) == 1 else []
 
 
+REACH_PARTS = ('loop', 'bounded', f'constructor-{VACUITY}')
+
+
+def invariants(files, rc, log, fail):
+    """The entries of settings.json for the mode CVL_REACHABLE, in which each invariant has three files."""
+    found = {re.sub(f"-({'|'.join(REACH_PARTS)})$", '', n) for n in files}
+    announced = set(re.findall(r'cfg-smt: invariant to export: (\S+)', log))
+    missing = [f'{n}-{p}' for n in sorted(announced | found) for p in REACH_PARTS if f'{n}-{p}' not in files]
+    if rc != '0' or not announced or missing:
+        fail(f'not all invariants were exported (exit code {rc}): ' + ', '.join(missing))
+    return [{'rule': [n], 'files': [os.path.basename(files[f'{n}-{p}']) for p in REACH_PARTS[:2]],
+             'checks': {VACUITY: os.path.basename(files[f'{n}-{REACH_PARTS[2]}'])}} for n in sorted(announced)]
+
+
+def finish(out, contract, fork, solc, options, files, entries, more):
+    """Copies [files] to [out] and writes settings.json."""
+    for f in files.values():
+        shutil.copy(f, out)
+
+    def output(*cmd):
+        return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+
+    src = f'{out}/certora'
+    inputs = sorted(f for f in glob.glob(f'{glob.escape(src)}/**/*', recursive=True) if f.endswith(('.sol', '.spec')) and '/emv-' not in f)
+    json.dump({
+        'contract': contract,
+        'inputs': {os.path.relpath(f, src): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in inputs},
+        'rules': entries,
+        **more,
+        'words': 'mathematical integers',
+        'unknownCalls': 'may change everything' if os.environ.get('CVL_REENTRANCY') == '1' else 'no reentrancy, callee balance unchanged',
+        'certoraCommit': output('git', '-C', fork, 'rev-parse', 'HEAD'),
+        'certoraChanged': bool(output('git', '-C', fork, 'status', '--porcelain', '--untracked-files=no')),
+        'solc': output(solc, '--version').splitlines()[-1],
+        'certoraOptions': options,
+    }, open(f'{out}/settings.json', 'w'), indent=1)
+
+
 def main():
     out, rc, contract, fork, solc, *options = sys.argv[1:]
     log = open(f'{out}/certora/run.log', encoding='utf-8', errors='replace').read()
@@ -53,8 +91,9 @@ def main():
             print('  ' + line[:300], file=sys.stderr)
         sys.exit(1)
 
-    rules = verdicts(f'{out}/certora')
-    if not rules:
+    reachable = os.environ.get('CVL_REACHABLE')
+    rules = verdicts(f'{out}/certora') if not reachable else {}
+    if not rules and not reachable:
         fail(f'Certora gave no report (exit code {rc})')
     # An exported rule counts as verified. So does the check that its end can be reached, which is then a failure.
     files = {}
@@ -62,6 +101,12 @@ def main():
         name = json.load(open(f))['graphs'][0]['name']
         if files.setdefault(name, f) != f:
             fail(f'two files for {name}')
+    if reachable:
+        entries = invariants(files, rc, log, fail)
+        finish(out, contract, fork, solc, options, files, entries, {'reachable': int(reachable)})
+        left_out = re.search(r'cfg-smt: rules left out: \[(.*)\]', log)
+        print(f'cvl2cfg: {len(entries)} invariants in {out}' + (f', without the rules {left_out.group(1)}' if left_out else ''))
+        return
     # A satisfy that was not solved counts as failed.
     satisfies = {p for p in rules if any(PART.search(f) and '-Satisfy_' in f for f in files_of(p, files))}
     bad = [f"{'-'.join(p)} ({v})" for p, v in rules.items()
@@ -81,25 +126,7 @@ def main():
                         'checks': {c: os.path.basename(f) for c, f in checks.items()}})
     if used != set(files) or len({f for e in entries for f in e['files']}) != sum(len(e['files']) for e in entries):
         fail(f'files that belong to no rule or to several: {sorted(set(files) - used)}')
-    for f in files.values():
-        shutil.copy(f, out)
-
-    def output(*cmd):
-        return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
-
-    src = f'{out}/certora'
-    inputs = sorted(f for f in glob.glob(f'{glob.escape(src)}/**/*', recursive=True) if f.endswith(('.sol', '.spec')) and '/emv-' not in f)
-    json.dump({
-        'contract': contract,
-        'inputs': {os.path.relpath(f, src): hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in inputs},
-        'rules': entries,
-        'words': 'mathematical integers',
-        'unknownCalls': 'may change everything' if os.environ.get('CVL_REENTRANCY') == '1' else 'no reentrancy, callee balance unchanged',
-        'certoraCommit': output('git', '-C', fork, 'rev-parse', 'HEAD'),
-        'certoraChanged': bool(output('git', '-C', fork, 'status', '--porcelain', '--untracked-files=no')),
-        'solc': output(solc, '--version').splitlines()[-1],
-        'certoraOptions': options,
-    }, open(f'{out}/settings.json', 'w'), indent=1)
+    finish(out, contract, fork, solc, options, files, entries, {})
     print(f'cvl2cfg: {len(rules)} rules, {len(files)} files in {out}')
 
 

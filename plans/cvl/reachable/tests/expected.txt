@@ -1,0 +1,24 @@
+r msmall correct
+r xsmall incorrect
+r xno7 incorrect
+g xsmall correct
+g seenzero correct
+g cntone incorrect
+e ether correct
+e share correct
+t timeback correct
+t timesame incorrect
+t blockjump correct
+t oddsender correct
+t onesender incorrect
+t onearg incorrect
+t limtrue correct
+t limfalse incorrect
+p presset correct
+p nopres incorrect
+p presfall correct
+p nopresfall incorrect
+q nested correct
+q nestedbad incorrect
+q etherout never-correct (transfer lowers the balance; the call is marked, so unknown)
+q manyeven never-correct (false after many calls; bounded by 3 iterations per call, so unknown)

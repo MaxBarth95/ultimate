@@ -1,0 +1,18 @@
+case,spec,version,expected,reason
+zerotoken_bet,ab-lte2,v1,correct,the three amounts always add up to 2
+zerotoken_bet,ab-lte2,v2,incorrect,deposit can be called twice; then the oracle lets a win 3
+zerotoken_bet,bb-gte0,v1,correct,deposit needs a balance of b of at least 1
+zerotoken_bet,bb-gte0,v2,incorrect,two deposits make the balance of b negative
+zerotoken_bet,bb-lte2,v2,correct,the sum is 2 and the other two amounts are never negative
+zerotoken_bet,cb-lte2,v1,correct,the sum is 2 and the other two amounts are never negative
+zerotoken_bet,cb-lte2,v2,incorrect,two deposits
+vault,okey-neq-rkey,v1,correct,the constructor requires it and nothing changes the two addresses
+vault,okey-neq-rkey,v2,incorrect,the constructor compares with the state variable that is still 0
+vault,okey-neq-rkey,v3,correct,as v1
+zerotoken_bank,cbal-ge-bal,v1,true,true but the proof needs the sum of all balances; unknown is the likely answer
+zerotoken_bank,cbal-ge-bal,v3,incorrect,deposit 2 then withdraw 2 leaves a balance of 1 and a total of 0
+zerotoken_bank,cbal-ge-bal,v6,true,as v1
+deposit_eth,wd-leq-init-bal,v1,not provable,ether can be forced on the contract and then be withdrawn; behind a marked call so unknown is right too
+htlc,sent-le-init-bal,v1,not provable,ether can be forced on the contract and then be sent; behind a marked call so unknown is right too
+vesting_wallet,rel-le-bal,v1,refused,the invariant has an environment as parameter
+zerotoken_bank,bal-nonneg,v1,correct,an unsigned number

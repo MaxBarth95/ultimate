@@ -224,14 +224,19 @@ def table(a):
     print('\n'.join(diff) or 'no differences')
 
 
-p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-sub = p.add_subparsers(dest='cmd', required=True)
-r = sub.add_parser('run')
-r.add_argument('expected'); r.add_argument('bench'); r.add_argument('work')
-r.add_argument('--jobs', type=int, default=4); r.add_argument('--only', default='')
-r.set_defaults(f=run)
-t = sub.add_parser('table')
-t.add_argument('expected'); t.add_argument('work'); t.add_argument('--csv')
-t.set_defaults(f=table)
-a = p.parse_args()
-a.f(a)
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('run')
+    r.add_argument('expected'); r.add_argument('bench'); r.add_argument('work')
+    r.add_argument('--jobs', type=int, default=4); r.add_argument('--only', default='')
+    r.set_defaults(f=run)
+    t = sub.add_parser('table')
+    t.add_argument('expected'); t.add_argument('work'); t.add_argument('--csv')
+    t.set_defaults(f=table)
+    a = p.parse_args()
+    a.f(a)
+
+
+if __name__ == '__main__':
+    main()

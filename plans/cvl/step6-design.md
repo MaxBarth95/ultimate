@@ -1,6 +1,24 @@
 # Step 6: invariants over reachable states, design note (2026-12-30)
 
-**Not implemented; for a decision by the user.** Certora's code was only read. The Ultimate results below are from small hand-written models.
+**Approved on 2026-12-30 and implemented, with `receive` and `fallback`.** Results: [step6-results.md](step6-results.md). The Ultimate results below are from
+the small hand-written models made before.
+
+## What was built differently
+- **The loop is not made by joining finished parts.** Certora gets one program without a cycle: constructor, arbitrary state, one round. Only the writer closes the
+  loop (`cfgsmt/LoopPoint.kt`). As the round starts with an arbitrary state, all that Certora's passes conclude about it holds for each round.
+- Each part (one call, the check of the invariant) is simplified alone first; what another part reads is kept.
+- Calls that cannot influence the invariant are left out. A call counts if it changes what the check reads, or what another call that counts reads.
+- `--range` always switches on the optimistic options, so the mode has its own option, `-cfgSmtReachable <k>`.
+- Only an assert of the spec counts as a violation. Certora also asserts limits of its model (iterations of a loop, length of a hashed string); beyond them the
+  answer is "unknown".
+- More assumptions between two calls than in the table: the sender is neither 0 nor the contract; one block has one time; a call sends at most 2^128 wei and the
+  contract never has more; the code size of the contract is constant.
+
+**Fixes in Certora's bounded checker that this needed** (they are active there, too):
+- the value that the constructor gives to an immutable was dropped, so a true invariant about it was refuted;
+- two invariants with the same parameter name stopped the run.
+
+Only in the new mode: functions that send ether but write no storage are no longer left out.
 
 ## Goal
 Certora proves an invariant one call at a time, from any state that satisfies it. If it is true but not inductive, Certora reports a violation from a state
@@ -63,9 +81,9 @@ So each such variable is put into a class by its marks from Certora, and one tha
 | ether of other accounts | arbitrary |
 | ether of the contract | may grow, as ether can be forced on it |
 
-## Refused in the first version
-- several contracts, invariants with quantifiers over storage hashes, loops that Certora does not unroll completely;
-- contracts with `receive` or `fallback`, unless we add them: Certora's bounded checker leaves them out, and a proof would miss them.
+## Refused
+- several contracts; an invariant with an environment as parameter; a `filtered` clause that leaves out a function that changes the state;
+- a variable for which it is unclear whether a call leaves it to the next one, as an immutable whose assignment Certora does not find.
 
 `require` in `preserved` blocks stays an assumption of the user, as in Certora. Calls to unknown contracts stay marked, so the answer is then "unknown";
 a proof still assumes that there is no reentrancy.
@@ -78,9 +96,3 @@ a proof still assumes that there is no reentrancy.
 | 6c | scripts and a small evaluation | invariants that Certora refutes are compared; every "correct" is explained by hand |
 
 Any unsafe program that is proved stops the step.
-
-**Needs permission:** this adds code to Certora beyond the writer (a new mode next to `BoundedModelChecker`, about 300-500 lines, an estimate). The approved plan
-allows only the writer before step 8. `cfg-smt` and `StrataCfgReader` stay unchanged.
-
-**To check first in 6a:** whether the state really survives all passes; whether hashes of storage slots agree between the parts; how the bounded checker treats
-transient storage.
