@@ -186,11 +186,12 @@ def summary(d):
         return r['verdict'] + (f" ({r['unmarked']['verdict']} without marks)" if 'unmarked' in r else '')
 
     def solved(f):
-        return not any('error' in x for g in json.load(open(f'{d}/cfg/{f}'))['graphs'] for x in g['locations'])
+        return not any('error' in x or 'cover' in x for g in json.load(open(f'{d}/cfg/{f}'))['graphs'] for x in g['locations'])
     rows = {}
     if os.path.exists(settings):
-        rows = {tuple(e['rule']): (ult(e['file']), {k: ult(f) for k, f in e['checks'].items()}, solved(e['file']))
-                for e in json.load(open(settings))['rules']}
+        for e in json.load(open(settings))['rules']:
+            files = e.get('files') or [e['file']]  # older runs have one file per rule
+            rows[tuple(e['rule'])] = join(map(ult, files)), {k: ult(f) for k, f in e['checks'].items()}, all(map(solved, files))
     return [('-'.join(p), c.get(p, 'none'), *rows.get(p, ('not exported', {}, False)), p in trivial) for p in dict.fromkeys([*c, *rows])]
 
 

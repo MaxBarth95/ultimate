@@ -3,6 +3,7 @@
 #
 # Compiles a Solidity contract and its CVL spec with the local fork of Certora Prover and writes one <rule>.cfg.json per
 # rule (and per method of a parametric rule or an invariant) to <outdir>, which must not exist yet or be empty.
+# A rule with `satisfy` has one file per satisfy, <rule>-Satisfy_..., and one for its asserts, <rule>-Assertions.
 # Ultimate reads these files. Two kinds of files check a rule, and "incorrect" is the good answer to them:
 #   <rule>-rule_not_vacuous.cfg.json                      the end of the rule can be reached
 #   <rule>-invariant_not_trivial_postcondition.cfg.json   the invariant does not hold already without being assumed first
