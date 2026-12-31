@@ -1,4 +1,4 @@
-#UParalizer for Boogie programs, with invariants for array elements written in loops (toolchain AutomizerBplInlineWithBlockEncoding.xml)
+#UParalizer for Boogie programs, with invariants for array elements written in loops (toolchain AutomizerBplInline.xml)
 file_export_version=3.0
 \!/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=
 @de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction=0.0.1

@@ -193,9 +193,9 @@ The repository's script for a deployable tool is `cd releaseScripts/default && .
 mvn -o -Pcoverage -pl ../Library-KInductionTest -am -Dtest=ArrayElementCandidatesTest -DfailIfNoTests=false verify
 ```
 
-**Run a Boogie program**, from a scratch copy of `UAutomizer-linux`. I have not run this; step 0 must confirm that the Automizer product accepts `.bpl` with this toolchain:
+**Run a Boogie program**, from a scratch copy of `UAutomizer-linux`. Not with `AutomizerBplInlineWithBlockEncoding.xml` on this branch: the workers cannot transfer the edges of the block encoding plugin ("Cannot transfer the letter") without commit da8fbd38eb of `ultimate-strata`. Without the plugin, programs whose loop body gets a parallel composition (`Copied`, `Cleared`) fail with the same message.
 ```
-./Ultimate -tc <worktree>/trunk/examples/toolchains/AutomizerBplInlineWithBlockEncoding.xml \
+./Ultimate -tc <worktree>/trunk/examples/toolchains/AutomizerBplInline.xml \
   -s <settings>.epf -i <program>.bpl --core.toolchain.timeout.in.seconds 120
 ```
 Settings file: the TraceAbstraction lines of `upa-c.epf` without the Strata-specific ones, with abduction off and the new setting on. `SMT solver=External_ModelsAndUnsatCoreMode` is required; the default is SMTInterpol (`TraceAbstractionPreferenceInitializer.java:313`), with which the supplier stops, as you observed.
