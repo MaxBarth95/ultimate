@@ -1,4 +1,4 @@
-"""Second half of cvl2cfg.sh: checks that every rule was exported, collects the files and writes settings.json."""
+"""Second half of cvl2cfg.sh: checks which rules were exported, collects the files and writes settings.json."""
 import glob, hashlib, json, os, re, shutil, subprocess, sys
 
 # Certora's checks of a rule, by the end of their name. "Incorrect" is the good answer to each: the end of the rule can be
@@ -58,6 +58,13 @@ def invariants(files, rc, log, fail):
         fail(f'not all invariants were exported (exit code {rc}): ' + ', '.join(missing))
     return [{'rule': [n], 'files': [os.path.basename(files[f'{n}-{p}']) for p in REACH_PARTS[:2]],
              'checks': {VACUITY: os.path.basename(files[f'{n}-{REACH_PARTS[2]}'])}} for n in sorted(announced)]
+
+
+def refusals(log):
+    """What the exporter refused and why, as {name of the program: reason}, or {} if the log does not name all of them."""
+    found = dict(re.findall(r'^Error: cfg-smt: (.*?) not written, not supported: (.*)$', log, re.M))
+    count = re.search(r'^Error: cfg-smt: (\d+) rule\(s\) could not be written', log, re.M)
+    return found if count and int(count.group(1)) == len(found) else {}
 
 
 def finish(out, contract, fork, solc, options, files, entries, more):
@@ -121,23 +128,39 @@ def main():
     satisfies = {p for p in rules if any(PART.search(f) and '-Satisfy_' in f for f in files_of(p, files))}
     bad = [f"{'-'.join(p)} ({v})" for p, v in rules.items()
            if v not in ('SUCCESS', 'SANITY_FAIL') and not (v == 'FAIL' and p in satisfies)]
-    if rc != '0' or bad:
+    # What the exporter refused does not keep back the other rules, except for Ultimate, which would not know that some are missing.
+    refused = refusals(log) if rc == '1' and not os.environ.get('CVL_TEMPORARY') else {}
+    if rc != '0' and not refused or bad:
         fail(f'not all rules were exported (exit code {rc}): ' + ', '.join(bad))
 
-    entries, used = [], set()
+    entries, used, missing = [], set(), []
     for path in rules:
-        found = files_of(path, files)
+        found = files_of(path, [*files, *refused])
         if not found:
             fail(f"no file, or files of several rules, for the rule {'-'.join(path)}")
         name = found[0] if found[0] in names(path) else PART.sub('', found[0])
+        parts = set(found) | {f'{name}-{c}' for c in CHECKS if f'{name}-{c}' in files or f'{name}-{c}' in refused}
+        used |= parts
+        reasons = sorted({refused[p] for p in parts if p in refused})
+        if reasons:
+            missing.append({'rule': list(path), 'reasons': reasons})
+            for p in parts:
+                files.pop(p, None)
+            continue
         checks = {c: files[f'{name}-{c}'] for c in CHECKS if f'{name}-{c}' in files}
-        used |= set(found) | {f'{name}-{c}' for c in checks}
         entries.append({'rule': list(path), 'files': [os.path.basename(files[f]) for f in found],
                         'checks': {c: os.path.basename(f) for c, f in checks.items()}})
-    if used != set(files) or len({f for e in entries for f in e['files']}) != sum(len(e['files']) for e in entries):
-        fail(f'files that belong to no rule or to several: {sorted(set(files) - used)}')
-    finish(out, contract, fork, solc, options, files, entries, {})
-    print(f'cvl2cfg: {len(rules)} rules, {len(files)} files in {out}')
+    if not used >= {*files, *refused} or len({f for e in entries for f in e['files']}) != sum(len(e['files']) for e in entries):
+        fail(f'files that belong to no rule or to several: {sorted({*files, *refused} - used)}')
+    if refused and not entries:
+        fail('no rule was exported')
+    finish(out, contract, fork, solc, options, files, entries, {'refused': missing} if missing else {})
+    print(f'cvl2cfg: {len(entries)} rules, {len(files)} files in {out}')
+    if missing:
+        print(f'cvl2cfg: NOT exported, {len(missing)} of {len(rules)} rules; see {out}/certora/run.log', file=sys.stderr)
+        for m in missing:
+            print(f"  {'-'.join(m['rule'])}: {'; '.join(m['reasons'])}"[:600], file=sys.stderr)
+        sys.exit(4)
 
 
 if __name__ == '__main__':

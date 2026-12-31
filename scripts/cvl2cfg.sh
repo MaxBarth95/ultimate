@@ -16,7 +16,8 @@
 #
 # Files imported by the contract must be in directories below that of the contract.
 # <outdir>/settings.json has the versions and options that the verdicts depend on, <outdir>/certora has all of Certora.
-# Fails unless Certora exported every rule. Runs without network access, unless CVL_NETWORK=1.
+# If something in a rule is not supported, the other rules are still written, the exit code is 4, and settings.json names the
+# rule and the reason under "refused". With --output, nothing is written then. Runs without network access, unless CVL_NETWORK=1.
 #
 # CERTORA_FORK  the fork of Certora Prover, already built   (default: ../certora-prover-cfg-smt next to this repository)
 # SOLC          the Solidity compiler                       (default: solc)

@@ -52,5 +52,5 @@
 
 ## Not solved by this
 - Memory that was filled by a block copy and is really read in a later round, such as `new uint256[](4)` before the loop, stays arbitrary and marked.
-- `U.sol` (not stored; memory arrays filled from calls): 2 of 7 rules (`snapshotOk`, `sharesOk`) stop with "not supported: the command AssignExpCmd ... 0x0 at
-  the entry of a loop", and `cvl2cfg.sh` then delivered no file at all. Not investigated.
+
+`U.sol` (memory arrays filled from calls) could not be exported at first. Its cause was a third wrong proof, see `code-after-loops.md`.
