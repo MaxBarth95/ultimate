@@ -173,3 +173,5 @@ Not part of steps 0-8.
 - Verdicts: Ultimate against Certora and `expected.csv`.
 - End to end, from the Ultimate folder:
   `./Ultimate -tc config/AutomizerStrata.xml -s config/cvl-Reach-Automizer_Default.epf -i <rule>.cfg.json`
+
+**Step 8b, 2026-12-31:** hooks have their own design, `step8b-design.md`. It decides after the hooks are in the code, instead of giving arbitrary values to all that may change.
