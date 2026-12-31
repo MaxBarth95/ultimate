@@ -1,6 +1,7 @@
 # Step 8c.1: loops that call other contracts (results, 2026-12-31)
 
-**Warning:** a loop that writes memory can lose this write, so that a wrong proof is possible. See `memory-in-loops.md`; not fixed yet.
+**Note:** until `59e86ec` of the Certora fork, a loop could lose a write to memory, so that a wrong proof was possible. Fixed, see `memory-in-loops.md`. The numbers below are from
+after the fix.
 
 Loops stay loops although they call known or unknown contracts or send ether, as designed in `calls-in-loops-design.md`. Not done: summaries and `DISPATCHER`.
 
@@ -9,9 +10,9 @@ BADGER, 120-150 s per rule, busy machine. Per rule: `loops/calls-results.csv`.
 
 | Programs | Rules | Result |
 |---|---|---|
-| `R.sol`, `r.spec` | 25 | 11 proved, 6 refuted, 8 unknown; in 3 of the 8 (`lowOk`, `lowBad`, `makeUnrolled`) the loop is unrolled |
+| `R.sol`, `r.spec` | 25 | 11 proved, 7 refuted, 7 unknown; in 3 of the 7 (`lowOk`, `lowBad`, `makeUnrolled`) the loop is unrolled |
 | the same with ghosts and a hook, `r-ghosts.spec` | 8 | 5 proved, 3 refuted |
-| `T.sol`, `t.spec`: airdrop with a token, payout by `call`, payout by `send` | 5 | 4 proved for any number of receivers (29-71 s), 1 unknown |
+| `T.sol`, `t.spec`: airdrop with a token, payout by `call`, payout by `send` | 5 | 4 proved for any number of receivers (29-81 s), 1 refuted (81 s) |
 | `N.sol`, `call.spec` | 3 | 3 proved |
 
 - **No unsafe rule was proved.** `ownBad` is proved because Certora assumes by default that an unknown call does not change the storage of the
@@ -24,11 +25,10 @@ BADGER, 120-150 s per rule, busy machine. Per rule: `loops/calls-results.csv`.
 - The 156 exports of earlier loop programs are the same as before, up to names of locations.
 
 My expectations were wrong for five rules. `lowOk` and `lowBad` are unknown because their loop is unrolled. For three, I changed the expectation after seeing the reason: `sendExact` (the receiver may send ether back; Certora refutes
-it, too), `dirtyBad` and `sendBad` (unknown for the reasons below).
+it, too), `sendBad` (unknown call), and `dirtyBad`, which is refuted since the fix, as first expected.
 
 ## Limits
-- **Violations are often "unknown":** always after a call to an unknown contract, and if a call in the loop returns a value, because the memory of the caller is
-  not exact in a loop (since step 8a). Example: `airdropBadPays`, where the fifth payment is not counted. Proofs are not affected.
+- **Violations are often "unknown":** always after a call to an unknown contract, and if a later round reads an array from `new uint256[](k)`.
 - **Still unrolled:** loops with `delegatecall`, `new`, a low-level call with `abi.encode...`, and all loops with calls if the spec summarises external
   functions. `run.log` gives the reason.
 

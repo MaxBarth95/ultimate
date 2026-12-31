@@ -1,0 +1,24 @@
+spec,rule,ultimate,ultimate at most 3 rounds
+v,dynArrayBad,unknown,unknown
+v,dynFixedBad,unknown,unknown
+v,fixArrayBad,incorrect,incorrect
+v,fixFixedBad,incorrect,incorrect
+v,fieldBad,incorrect,incorrect
+v,addUpBad,incorrect,incorrect
+v,readInBad,incorrect,incorrect
+x,upBad,incorrect,correct
+x,upOk,correct,correct
+x,upNotBad,incorrect,correct
+x,downBad,incorrect,correct
+x,setBad,incorrect,correct
+x,cellBad,incorrect,correct
+x,localBad,incorrect,correct
+x,memBad,incorrect,correct
+x,memOk,correct,correct
+y,seenBad,unknown,unknown
+y,seenDynBad,unknown,unknown
+y,seenFixBad,incorrect,incorrect
+y,twiceBad,unknown,unknown
+z,afterReadBad,incorrect,incorrect
+z,afterReadDynBad,unknown,unknown
+z,beforeBad,incorrect,incorrect

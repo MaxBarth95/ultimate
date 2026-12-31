@@ -4,7 +4,7 @@ r,payBad,incorrect
 r,tickOk,correct
 r,tickBad,incorrect
 r,dirtyOk,correct
-r,dirtyBad,unknown
+r,dirtyBad,incorrect
 r,sendExact,unknown
 r,sendOk,correct
 r,sendBad,unknown
@@ -33,7 +33,7 @@ r-ghosts,otherOk,correct
 r-ghosts,atOk,correct
 r-ghosts,atBad,incorrect
 t,airdropPaysWhatItCounts,correct
-t,airdropBadPays,unknown
+t,airdropBadPays,incorrect
 t,ghostFollows,correct
 t,payoutPaysAtMost,correct
 t,lenientPaysAtMost,correct

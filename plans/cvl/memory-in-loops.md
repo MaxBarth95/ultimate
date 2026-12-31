@@ -1,6 +1,18 @@
-# Memory in kept loops: a wrong proof, and needless "unknown" (investigation, 2026-12-31)
+# Memory in kept loops: a wrong proof, and needless "unknown" (2026-12-31)
 
-No code was changed. Versions: Certora fork `54d3cc5`, `cvl` `5c512aedad`.
+**Both are fixed** in the Certora fork, `59e86ec`. Sections 1 and 2 describe the state before (`54d3cc5`).
+
+## Results after the fixes
+- **Wrong proofs gone:** `afterReadBad` and `memBad` (a second one, found while testing) are refuted. No write is lost any more in the test programs.
+- **Needless marks gone:** none of the rules of step 8c has a mark for memory any more. `dirtyBad` (28 s) and `airdropBadPays` (81 s) are refuted.
+  On a busier machine, `airdropBadPays` once ran into a limit of 170 s.
+- **23 rules on memory and late bugs** (`V`, `X`, `Y`, `Z`; `loops/memory-results.csv`): 15 refuted, 2 proved, as expected. 6 unsafe ones are unknown, all with an array from
+  `new uint256[](k)`. At most 3 rounds, against Certora: 17 agree, the same 6 are unknown, none contradicts.
+- **`LastAssertsAsAssumes`** turns the last assertion into an assumption, and the opened round leads there, too. The late bugs in `X.sol` show no harm from it.
+  `StorageTypeBounder` was read: a further real use of a variable makes it give up, so ignoring annotations does no harm.
+- **Earlier loop programs:** 152 of 156 files have the same content. The others are `fillBad` (still unknown) and `sumMemoryOk`.
+- **Correction:** the earlier proof of `sumMemoryOk` did rest on a program with a lost write, against what I first wrote: a second loop copies the argument to memory. With
+  the write, it is still proved (17 s). `payOk`, `mirrorOk` and three older files where memory matters (`P5`, `onlyPublic`, `onlyInternal`) are unchanged.
 
 ## 1. Wrong proofs are possible (since step 8a)
     uint256[2] memory a = [uint256(9), 9]; uint256 s = a[k % 2];
@@ -14,8 +26,8 @@ No code was changed. Versions: Certora fork `54d3cc5`, `cvl` `5c512aedad`.
   fixed fields (Certora turns them into variables) and storage are not affected.
 - **Seen:** wrong proof in `afterReadBad`. The write is also lost in `fillBad`, `dynArrayBad`, `dynFixedBad`, `twiceBad`, `afterReadDynBad`; there the memory is arbitrary at the
   start for another reason, and the result was "unknown".
-- **Results so far:** of 314 different files with a kept loop that I still have, memory can influence a condition in 31. The proved ones among them that are not
-  from today's tests (`mirrorOk`, `payOk`, `sumMemoryOk`) are not affected: they only read the memory, or use only the scratch area, whose changes are kept.
+- **Results so far:** of 314 different files with a kept loop that I still have, memory can influence a condition in 31. See the correction above for
+  the proved ones among them.
   Files that I no longer have could not be checked.
 
 **Fix:** count the entry and the end of a loop as a use in this pass (a few lines), correct the comment, and add `z.spec` and unit tests.
