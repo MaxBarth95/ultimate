@@ -7,7 +7,10 @@ file_export_version=3.0
 #every error location gets its own verdict
 /instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Stop\ after\ first\ violation\ was\ found=false
 #integer strategy (SMTInterpol, Z3, MathSAT): words are integers here. It finds more loop invariants than the bit-vector strategy WOLF
+#For specifications with quantifiers and without loops, use cvl-Reach-Automizer_Quantifiers.epf
 /instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ refinement\ strategy=BADGER
+#if a solver fails, use the next one: SMTInterpol has no models for formulas with quantifiers
+/instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/Trace\ refinement\ exception\ blacklist=NONE
 #division by zero as in SMT-LIB 2.6 and Strata: (bvudiv x 0) is all ones, (bvurem x 0) is x
 /instance/de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction/MathSAT\ divides\ by\ zero\ as\ SMT-LIB=true
 \!/instance/de.uni_freiburg.informatik.ultimate.plugins.blockencoding=

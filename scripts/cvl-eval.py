@@ -112,6 +112,13 @@ def ultimate(job):
     write(res, first)
 
 
+def settings(cfg):
+    """The strategy that is good at loops is bad at quantifiers, and the other way round."""
+    text = open(cfg).read()
+    quantified = re.search(r'\((forall|exists) ', text) and not re.search(r'"loopHead": *true', text)
+    return 'cvl-Reach-Automizer_' + ('Quantifiers' if quantified else 'Default') + '.epf'
+
+
 def automizer(cfg, log, tmp):
     d = f'{tmp}/ult-{threading.get_ident()}'
     shutil.rmtree(d, ignore_errors=True)
@@ -120,7 +127,7 @@ def automizer(cfg, log, tmp):
     # an own copy, as parallel runs write to the configuration area
     shutil.copytree(ULT + '/config', d + '/config')
     rc, wall = call(['java', f'-Dosgi.configuration.area={d}/config/', '-Xmx4G', '-Xss4m', '-jar', launcher, '-data', d + '/data',
-                     '-tc', ULT + '/config/AutomizerStrata.xml', '-s', ULT + '/config/cvl-Reach-Automizer_Default.epf',
+                     '-tc', ULT + '/config/AutomizerStrata.xml', '-s', ULT + '/config/' + settings(cfg),
                      '--core.toolchain.timeout.in.seconds', str(LIMIT), '-i', cfg], log, LIMIT + 20, cwd=d,
                     env=dict(os.environ, PATH=ULT + os.pathsep + os.environ['PATH']))
     shutil.rmtree(d, ignore_errors=True)
