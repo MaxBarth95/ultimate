@@ -1,6 +1,6 @@
 # Step 8b: loops whose storage has hooks (design, 2026-12-31)
 
-**Nothing of this is coded.** It is about hooks only. Loops with calls to other contracts or with summaries stay unrolled.
+**Done, see `step8b-results.md`**, which also says where the design was wrong. It is about hooks only. Loops with calls to other contracts or with summaries stay unrolled.
 
 ## Goal
 Keep a loop although a hook of the spec runs in it, as in `DoublyLinkedList` and `SortedArray`:

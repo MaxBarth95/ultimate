@@ -13,6 +13,6 @@ rule mineBad(uint256 n, address a) { env e; assert mine(e, n, a) != 4; }
 rule countOk(uint256 v) { env e; require writes == 0; uint256 r = count(e, v); assert seen == r && writes == 1; }
 rule countBad(uint256 v) { env e; count(e, v); assert seen != 4; }
 rule payOk(address[] who, uint256 v) { env e; require writes == 0; pay(e, who, v); assert writes == 0; }
-// must not be proved: the hook runs once per round. 2 rounds are more than are unrolled, so "unknown" is the best answer
+// the hook runs once per round
 rule hookedOk(uint256 n) { env e; require writes == 0; hooked(e, n); assert writes == n; }
 rule hookedBad(uint256 n) { env e; require writes == 0; hooked(e, n); assert writes == 0; }

@@ -30,8 +30,9 @@
 #                 <inv>-bounded.cfg.json      at most k calls: only "incorrect" says something, but it is found more often
 #                 <inv>-constructor-rule_not_vacuous.cfg.json   the constructor can succeed ("incorrect" is the good answer)
 # CVL_LOOPS     by default (1), loops of the contract stay loops, so that a proof holds for any number of iterations. Loops with
-#               calls, and those that hooks or summaries of the spec may be about, are unrolled up to loop_iter iterations; run.log
-#               says which and why. If 0, all loops are unrolled, as Certora does. With CVL_REACHABLE, the default is 0.
+#               calls, those that summaries of the spec may be about, and those with hooks that use requireInvariant, calls or
+#               sums are unrolled up to loop_iter iterations; run.log says which and why. If a rule fails because of a variable
+#               in a loop, export it with 0. If 0, all loops are unrolled, as Certora does. With CVL_REACHABLE, the default is 0.
 # CVL_SOLVE     if 1, Certora solves the rules itself and nothing is exported; the verdicts are in <outdir>/certora
 set -euo pipefail
 die() { echo "cvl2cfg: $*" >&2; exit 2; }

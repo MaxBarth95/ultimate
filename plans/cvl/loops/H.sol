@@ -21,7 +21,7 @@ contract H {
         total = r;
     }
 
-    // the loop writes total, so it has to be unrolled
+    // the loop writes total, so its hook is a part of each round
     function hooked(uint256 n) external { for (uint256 i = 0; i < n; i++) total = i; }
 
     // the hook is on another part of the storage than the one that the loop writes
