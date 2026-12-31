@@ -46,8 +46,9 @@ If the compiler named by `solc` is not installed, `SOLC` is used, with a message
 - 19 unit tests of the writer pass. One reachable-mode test spec with 8 invariants gives the expected verdicts.
 
 ## Effect on step 4
-By the old logs, 21 of the 198 tasks had an "incorrect" that rested on the hash limit (none on a loop). 13 of them have no other counterexample and are now "unknown"
-(`htlc-reveal-*`, `lottery-any-user-can-picker`); 8 stay "incorrect", as another assert is violated. Two of the 13 were run again. The tables of step 4 are not updated.
+By the old logs, 21 of the 198 tasks had an "incorrect" that rested on a limit of Certora: 18 on the hash limit and 3 on the loop limit (`lottery`; corrected
+on 2026-12-31, see `rerun-results.md`). 12 of these tasks (`htlc-reveal-*`) are now "unknown", also in the table of step 4;
+9 stay "incorrect", as another assert is violated.
 
 ## Limits
 - **Vacuous rules are not noticed** with `.conf` input: the checks that the end of a rule can be reached are left out. `cvl-eval.py` has them.

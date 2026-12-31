@@ -117,18 +117,18 @@ htlc,commit-auth-owner,v3,correct,correct,correct,1,0,1,1
 htlc,commit-auth-owner,v4,correct,correct,correct,1,0,1,1
 htlc,commit-auth-owner,v5,incorrect,incorrect,incorrect,1,0,1,1
 htlc,commit-auth-owner,v6,correct,correct,correct,1,0,1,1
-htlc,reveal-auth-owner,v1,correct,incorrect,incorrect,1,0,1,1
-htlc,reveal-auth-owner,v2,correct,incorrect,incorrect,1,0,1,1
-htlc,reveal-auth-owner,v3,correct,incorrect,incorrect,1,0,1,1
-htlc,reveal-auth-owner,v4,correct,incorrect,incorrect,1,0,1,1
-htlc,reveal-auth-owner,v5,correct,incorrect,incorrect,1,0,1,1
-htlc,reveal-auth-owner,v6,incorrect,incorrect,incorrect,1,0,1,1
-htlc,reveal-timeout-after-commit,v1,correct,incorrect,incorrect,11,10,11,11
-htlc,reveal-timeout-after-commit,v2,incorrect,incorrect,incorrect,11,9,11,11
-htlc,reveal-timeout-after-commit,v3,correct,incorrect,incorrect,11,10,11,11
-htlc,reveal-timeout-after-commit,v4,correct,incorrect,incorrect,11,10,11,11
-htlc,reveal-timeout-after-commit,v5,correct,incorrect,incorrect,11,10,11,11
-htlc,reveal-timeout-after-commit,v6,correct,incorrect,incorrect,11,10,11,11
+htlc,reveal-auth-owner,v1,correct,incorrect,unknown,1,0,1,1
+htlc,reveal-auth-owner,v2,correct,incorrect,unknown,1,0,1,1
+htlc,reveal-auth-owner,v3,correct,incorrect,unknown,1,0,1,1
+htlc,reveal-auth-owner,v4,correct,incorrect,unknown,1,0,1,1
+htlc,reveal-auth-owner,v5,correct,incorrect,unknown,1,0,1,1
+htlc,reveal-auth-owner,v6,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
+htlc,reveal-timeout-after-commit,v1,correct,incorrect,unknown,11,10,11,11
+htlc,reveal-timeout-after-commit,v2,incorrect,incorrect,unknown (incorrect without marks),11,9,11,11
+htlc,reveal-timeout-after-commit,v3,correct,incorrect,unknown,11,10,11,11
+htlc,reveal-timeout-after-commit,v4,correct,incorrect,unknown,11,10,11,11
+htlc,reveal-timeout-after-commit,v5,correct,incorrect,unknown,11,10,11,11
+htlc,reveal-timeout-after-commit,v6,correct,incorrect,unknown,11,10,11,11
 htlc,timeout-deadline,v1,correct,correct,correct,1,0,1,1
 htlc,timeout-deadline,v2,correct,correct,correct,1,0,1,1
 htlc,timeout-deadline,v3,incorrect,incorrect,unknown (incorrect without marks),1,0,1,1
