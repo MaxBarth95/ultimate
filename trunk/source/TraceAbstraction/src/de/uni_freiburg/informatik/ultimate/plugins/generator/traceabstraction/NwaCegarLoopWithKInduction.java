@@ -353,7 +353,7 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 			final IUltimateServiceProvider services = limit == 0 ? kiServices : withTimeLimit(kiServices, limit);
 			mLogger.info("NwaCegarLoopWithKInduction: phase KI starts, %s",
 					limit == 0 ? "no time limit of its own" : "time limit " + limit / 1000 + " s");
-			runKInduction(services, kiToolkit, kiAbstraction, system, invariants);
+			runKInduction(services, kiTransfer, kiAbstraction, system, invariants);
 		} finally {
 			invServices.destroyAll(mLogger);
 			kiServices.destroyAll(mLogger);
@@ -441,10 +441,12 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 		return subscription;
 	}
 
-	private void runKInduction(final IUltimateServiceProvider services, final CfgSmtToolkit kiToolkit,
+	private void runKInduction(final IUltimateServiceProvider services,
+			final TransferBetweenMainAndWorker<L, IPredicate> kiTransfer,
 			final INestedWordAutomaton<L, IPredicate> kiAbstraction,
 			final PcTransitionSystemFactory.Result<IPredicate> system,
 			final IInvariantSupplier<CallNode<IPredicate>> invariants) throws AutomataLibraryException {
+		final CfgSmtToolkit kiToolkit = kiTransfer.getWorkerCfgSmtToolKit();
 		final HashRelation<String, ILocation> overapproximations =
 				KInductionWorkerThread.overapproximations(kiAbstraction);
 		final ErrorLocationFilter errorLocationFilter = new ErrorLocationFilter(mResultBuilder, overapproximations);
@@ -503,7 +505,7 @@ public class NwaCegarLoopWithKInduction<L extends IIcfgTransition<?>> extends Nw
 			return;
 		}
 		KInductionWorkerThread.reportWaypoints(kInduction.getWaypoints(), mResultBuilder, services,
-				kiToolkit.getManagedScript(), mPref.stopAfterFirstViolation(), mLogger);
+				kiTransfer, mPref.stopAfterFirstViolation(), mLogger);
 		mResultBuilder.addResultForAllRemaining(Result.UNKNOWN);
 	}
 

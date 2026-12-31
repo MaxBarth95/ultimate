@@ -166,6 +166,10 @@ public class BlockEncodingBacktranslator extends
 		final IcfgProgramExecution<IIcfgTransition<IcfgLocation>> newPe = new IcfgProgramExecution<>(newTrace,
 				newValuesMap, newBranchEncoders.toArray(new Map[newBranchEncoders.size()]), oldIcfgPe.isConcurrent(),
 				IcfgProgramExecution.getClassFromAtomicTraceElements(newTrace));
+		if (oldIcfgPe.getOriginCfgScript() != null) {
+			// The values are still terms of that script.
+			newPe.setOriginCfgScript(oldIcfgPe.getOriginCfgScript());
+		}
 		assert checkCallStackTargetProgramExecution(mLogger, newPe) : "callstack broke during translation";
 		return newPe;
 	}

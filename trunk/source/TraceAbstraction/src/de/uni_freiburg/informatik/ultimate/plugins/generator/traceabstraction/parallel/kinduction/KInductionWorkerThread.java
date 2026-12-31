@@ -263,7 +263,7 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 		}
 		if (waypointsFromModel) {
 			reportWaypoints(kInduction.getWaypoints(), mResultBuilder, mKInductionServices,
-					mCfgSmtToolkit.getManagedScript(), mPref.stopAfterFirstViolation(), mLogger);
+					mNwaCexTransferrer, mPref.stopAfterFirstViolation(), mLogger);
 			return Verdict.UNSAFE;
 		}
 		// The program is overapproximated (or waypoints are off), so the whole run is rebuilt: the result builder sees
@@ -418,13 +418,13 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 	 *
 	 * @param services
 	 *            the services k-induction ran with, for the trial backtranslation
-	 * @param script
-	 *            the script of the letters' transition formulas
+	 * @param transfer
+	 *            what the letters were copied with, to report their originals
 	 */
 	public static <L extends IIcfgTransition<?>> void reportWaypoints(
 			final KInductionWaypoints<L, IPredicate> waypoints, final CegarLoopResultBuilder resultBuilder,
-			final IUltimateServiceProvider services, final ManagedScript script, final boolean stopAfterFirstViolation,
-			final ILogger logger) {
+			final IUltimateServiceProvider services, final TransferBetweenMainAndWorker<L, ?> transfer,
+			final boolean stopAfterFirstViolation, final ILogger logger) {
 		final List<L> allLetters = waypoints.getLetters();
 		final L target = waypoints.getTargetLetter();
 		IcfgProgramExecution<L> programExecution = null;
@@ -432,7 +432,7 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 		if (level == Level.FULL) {
 			try {
 				programExecution =
-						backtranslatableExecution(withoutInlinedCallBoundaries(allLetters), services, script);
+						backtranslatableExecution(withoutInlinedCallBoundaries(allLetters), services, transfer);
 			} catch (final ToolchainCanceledException e) {
 				throw e;
 			} catch (final RuntimeException e) {
@@ -443,7 +443,7 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 		if (level == Level.TARGET_ONLY) {
 			try {
 				programExecution =
-						backtranslatableExecution(withoutInlinedCallBoundaries(List.of(target)), services, script);
+						backtranslatableExecution(withoutInlinedCallBoundaries(List.of(target)), services, transfer);
 			} catch (final ToolchainCanceledException e) {
 				throw e;
 			} catch (final RuntimeException e) {
@@ -487,10 +487,13 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 	 */
 	@SuppressWarnings("unchecked")
 	private static <L extends IIcfgTransition<?>> IcfgProgramExecution<L> backtranslatableExecution(
-			final List<L> letters, final IUltimateServiceProvider services, final ManagedScript script) {
-		final IcfgProgramExecution<L> programExecution = TraceCheckUtils.computeSomeIcfgProgramExecutionWithoutValues(
+			final List<L> letters, final IUltimateServiceProvider services,
+			final TransferBetweenMainAndWorker<L, ?> transfer) {
+		final IcfgProgramExecution<L> ofCopies = TraceCheckUtils.computeSomeIcfgProgramExecutionWithoutValues(
 				new Word<>((L[]) letters.toArray(new IIcfgTransition<?>[letters.size()])));
-		programExecution.setOriginCfgScript(script);
+		ofCopies.setOriginCfgScript(transfer.getWorkerCfgSmtToolKit().getManagedScript());
+		final IcfgProgramExecution<L> programExecution =
+				TransferBetweenMainAndWorker.withOriginalLetters(transfer, ofCopies);
 		services.getBacktranslationService().translateProgramExecution(programExecution);
 		return programExecution;
 	}
@@ -588,9 +591,11 @@ public class KInductionWorkerThread<L extends IIcfgTransition<?>, A extends IAut
 	 * execution.
 	 */
 	private void reportCounterexample(final NestedRun<L, IPredicate> counterexample) {
-		final IcfgProgramExecution<L> programExecution =
+		final IcfgProgramExecution<L> ofCopies =
 				TraceCheckUtils.computeSomeIcfgProgramExecutionWithoutValues(counterexample.getWord());
-		programExecution.setOriginCfgScript(mCfgSmtToolkit.getManagedScript());
+		ofCopies.setOriginCfgScript(mCfgSmtToolkit.getManagedScript());
+		final IcfgProgramExecution<L> programExecution =
+				TransferBetweenMainAndWorker.withOriginalLetters(mNwaCexTransferrer, ofCopies);
 
 		mResultBuilder.addResultForProgramExecution(Result.UNSAFE, programExecution, null, null);
 		if (mPref.stopAfterFirstViolation()) {
