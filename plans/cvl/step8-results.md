@@ -1,5 +1,7 @@
 # Step 8a: results (2026-12-30)
 
+**Warning:** a loop that writes memory can lose this write, so that a wrong proof is possible. See `memory-in-loops.md`; not fixed yet.
+
 Simple loops of a contract stay loops in the exported file, so Ultimate can prove rules for any number of iterations.
 Writer: commit `5c26a00` of the Certora fork (branch `cfg-smt`).
 

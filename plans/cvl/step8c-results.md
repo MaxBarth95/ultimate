@@ -1,5 +1,7 @@
 # Step 8c.1: loops that call other contracts (results, 2026-12-31)
 
+**Warning:** a loop that writes memory can lose this write, so that a wrong proof is possible. See `memory-in-loops.md`; not fixed yet.
+
 Loops stay loops although they call known or unknown contracts or send ether, as designed in `calls-in-loops-design.md`. Not done: summaries and `DISPATCHER`.
 
 ## Results
