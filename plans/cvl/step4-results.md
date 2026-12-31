@@ -15,6 +15,8 @@ Writer: commit `c5c6898` of the Certora fork (branch `cfg-smt`).
 | incorrect | correct | correct | 1 |
 | incorrect | no verdict | not exported | 6 |
 
+Since 2026-12-31 (`rerun-results.md`): the 10 in the first of these "incorrect" rows are "unknown", and 2 of the 57 are "unknown, incorrect without marks".
+
 - **No contradiction** in any task or any of the 453 rules: Ultimate never proves what Certora refutes, nor the other way round.
 - 209 of the 453 rules say nothing about Ultimate: Certora's simplifier had already proved them.
 - Per task: `calls/results.csv`. Expected verdicts: `calls/expected.csv`, written before any run of step 4 and not changed since.
