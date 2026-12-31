@@ -186,6 +186,8 @@ final class CandidateStrengthener {
 		mPendingSplits.forEach((location, terms) -> terms.forEach(term -> propose(result, known, location, term,
 				depthOf(new Candidate(location, term)), mGuessesOf.get(new Candidate(location, term)))));
 		mPendingSplits.clear();
+		// The halves of an equality are no abducts, they are counted as splits.
+		mAbducts = abducts;
 		boolean first = true;
 		while (result.isEmpty() && (first || !yield.getAsBoolean())) {
 			if (!mRepairs.isEmpty()) {
