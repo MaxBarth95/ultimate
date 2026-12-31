@@ -1,6 +1,7 @@
 # Loops with calls and summaries (step 8c, design, 2026-12-31)
 
-Nothing is implemented. Today such loops are unrolled, with the reason in `run.log`. By reading the source and a trial by hand; no code was changed.
+Step 1 (calls to known and unknown contracts, payments) is implemented, see `step8c-results.md`. The rest of this text is from before that.
+Loops with summaries or `DISPATCHER` are still unrolled, with the reason in `run.log`. By reading the source and a trial by hand; no code was changed.
 
     for (uint256 i = 0; i < n; i++) token.transfer(to[i], amount[i]);
 
