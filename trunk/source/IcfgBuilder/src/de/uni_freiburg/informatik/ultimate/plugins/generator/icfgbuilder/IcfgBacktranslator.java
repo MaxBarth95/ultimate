@@ -286,9 +286,9 @@ public class IcfgBacktranslator extends
 		assert checkCallStackSourceProgramExecution(mLogger, programExecution)
 				: "callstack of initial program execution already broken";
 
-		if (icfgProgramExecution.getOriginCfgScript() != null) {
-			mTerm2Expression.setOriginCfgScript(icfgProgramExecution.getOriginCfgScript().getScript());
-		}
+		// Also if there is none: the script of the previous execution must not be used for this one.
+		mTerm2Expression.setOriginCfgScript(icfgProgramExecution.getOriginCfgScript() == null ? null
+				: icfgProgramExecution.getOriginCfgScript().getScript());
 
 		final List<AtomicTraceElement<BoogieASTNode>> trace = new ArrayList<>();
 		final Map<Integer, ProgramState<Expression>> programStateMapping = new HashMap<>();

@@ -930,7 +930,7 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 								supplierTimer),
 						invariantTransfer.getWorkerCfgSmtToolKit(), mWorkerResultQueue,
 						() -> isShuttingDown() || supplierTimer.isRetired(), probationSettings(),
-						abductionSettings(mPref));
+						abductionSettings(mPref), arrayElementSettings(mPref));
 			} else {
 				invariantTransfer = null;
 			}
@@ -1444,6 +1444,14 @@ public class ParallelNwaCegarLoop<L extends IIcfgTransition<?>, A extends IAutom
 			return null;
 		}
 		return new InvariantSupplier.Abduction(ABDUCTION_MAX_DEPTH, pref.getAbductionTimeLimit());
+	}
+
+	/**
+	 * @return the settings of the invariant supplier's candidates for array elements, or {@code null} if it is disabled
+	 */
+	public static InvariantSupplier.ArrayElements arrayElementSettings(final TAPreferences pref) {
+		return pref.useArrayElementInvariants() ? new InvariantSupplier.ArrayElements(pref.getAbductionTimeLimit())
+				: null;
 	}
 
 	/**

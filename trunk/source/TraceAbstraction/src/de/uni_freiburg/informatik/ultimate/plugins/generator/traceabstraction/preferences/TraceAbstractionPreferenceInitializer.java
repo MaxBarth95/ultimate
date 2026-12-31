@@ -720,6 +720,15 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 					+ "inequalities. Houdini keeps what is inductive. On integers, reals and bit-vectors.";
 	private static final boolean DEF_INVARIANT_ABDUCTION = false;
 
+	public static final String LABEL_ARRAY_ELEMENT_INVARIANTS =
+			"Propose invariants for array elements written in loops";
+	private static final String DESC_ARRAY_ELEMENT_INVARIANTS =
+			"For a loop that writes an array element by element, the invariant supplier proposes that the loop has not "
+					+ "reached the element in the assertion yet or that it already has its new value, and the facts "
+					+ "this needs. It checks them like interpolants, but needs none to start. Only for arrays with one "
+					+ "integer index. The time limit is the one of an abduction.";
+	private static final boolean DEF_ARRAY_ELEMENT_INVARIANTS = false;
+
 	public static final String LABEL_ABDUCTION_TIME_LIMIT = "Time limit per abduction of invariant candidates (ms)";
 	private static final String DESC_ABDUCTION_TIME_LIMIT =
 			"How long one abduction of the invariant supplier may take, the quantifier elimination of a step "
@@ -1138,6 +1147,8 @@ public class TraceAbstractionPreferenceInitializer extends UltimatePreferenceIni
 						DESC_INTERPOLANT_INVARIANTS, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_INVARIANT_ABDUCTION, DEF_INVARIANT_ABDUCTION,
 						DESC_INVARIANT_ABDUCTION, PreferenceType.Boolean),
+				new UltimatePreferenceItem<>(LABEL_ARRAY_ELEMENT_INVARIANTS, DEF_ARRAY_ELEMENT_INVARIANTS,
+						DESC_ARRAY_ELEMENT_INVARIANTS, PreferenceType.Boolean),
 				new UltimatePreferenceItem<>(LABEL_ABDUCTION_TIME_LIMIT, DEF_ABDUCTION_TIME_LIMIT,
 						DESC_ABDUCTION_TIME_LIMIT, PreferenceType.Integer, IUltimatePreferenceItemValidator.ONLY_POSITIVE),
 				new UltimatePreferenceItem<>(LABEL_KINDUCTION_SHRINK, DEF_KINDUCTION_SHRINK, DESC_KINDUCTION_SHRINK,

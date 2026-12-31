@@ -19,7 +19,8 @@ and sums it over the toolchains of the run. overhead = walltime - solve.
 Usage:
     solve_time.py TABLE.html ZIP [ZIP ...] --base RUNSET --cmp RUNSET [--cache FILE] [--csv FILE] [--jobs N]
 
-The run set names are the "name" fields of the table (e.g. UParalizer-no-probation, two-ta-workers-v2). The zips are
+The run set names are the "name" fields of the table (e.g. UParalizer-no-probation, two-ta-workers-v2); if several
+run sets share a name, give the column index (0, 1, ...) instead. The zips are
 the .logfiles.zip archives of the table; logs are streamed out of them, never extracted.
 """
 import argparse
@@ -55,7 +56,7 @@ def load_table(path):
     rows = []
     for r in data['rows']:
         e = {'task': r['id'][0], 'expected': r['id'][1]}
-        for n, res in zip(names, r['results']):
+        for n, res in enumerate(r['results']):
             v = res['values']
             try:
                 wall = float(v[2].get('raw'))
@@ -65,6 +66,19 @@ def load_table(path):
                     'href': unquote(res.get('href') or '')}
         rows.append(e)
     return names, rows
+
+
+def resolve(spec, names):
+    """A run set is given by its name or, if several run sets share the name, by its column index."""
+    listing = ', '.join(f'{i}={n}' for i, n in enumerate(names))
+    if spec.isdigit():
+        if int(spec) >= len(names):
+            sys.exit(f'no run set with index {spec}; available: {listing}')
+        return int(spec)
+    hits = [i for i, n in enumerate(names) if n == spec]
+    if len(hits) != 1:
+        sys.exit(f'run set name {spec} matches {len(hits)} run sets, give the index instead; available: {listing}')
+    return hits[0]
 
 
 def init_worker(zip_paths):
@@ -161,9 +175,7 @@ def main():
     a = ap.parse_args()
 
     names, rows = load_table(a.table)
-    for n in (a.base, a.cmp):
-        if n not in names:
-            sys.exit(f'run set {n} not in table; available: {names}')
+    a.base, a.cmp = resolve(a.base, names), resolve(a.cmp, names)
     ok = lambda x: x['cat'] == 'correct'
     both = [e for e in rows if ok(e[a.base]) and ok(e[a.cmp])]
 
@@ -186,7 +198,7 @@ def main():
             continue
         pairs.append((e, rb, rc))
 
-    print(f'{a.cmp} (cmp) vs {a.base} (base): {len(both)} tasks solved correctly by both, '
+    print(f'{names[a.cmp]} [{a.cmp}] (cmp) vs {names[a.base]} [{a.base}] (base): {len(both)} tasks solved correctly by both, '
           f'{len(pairs)} with parsable logs ({missing} without)')
     print()
     print(summary('walltime', [(e[a.base]['wall'], e[a.cmp]['wall']) for e, _, _ in pairs], a.min_time))

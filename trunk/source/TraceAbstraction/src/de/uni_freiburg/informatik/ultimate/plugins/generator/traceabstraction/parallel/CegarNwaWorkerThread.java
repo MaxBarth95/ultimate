@@ -456,6 +456,8 @@ public class CegarNwaWorkerThread<L extends IIcfgTransition<?>, A extends IAutom
 						TraceCheckUtils.computeSomeIcfgProgramExecutionWithoutValues(mCounterexample.getWord());
 			}
 			((IcfgProgramExecution<L>) rcfgProgramExecution).setOriginCfgScript(mCfgSmtToolkit.getManagedScript());
+			rcfgProgramExecution = TransferBetweenMainAndWorker.withOriginalLetters(mNwaCexTransferrer,
+					(IcfgProgramExecution<L>) rcfgProgramExecution);
 		}
 		// TODO use some kind of mCegarLoopBenchmark (currently leads to concurrency problems)
 		return new Pair<>(feasibility, rcfgProgramExecution);

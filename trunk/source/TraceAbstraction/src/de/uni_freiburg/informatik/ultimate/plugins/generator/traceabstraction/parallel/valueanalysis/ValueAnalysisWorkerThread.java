@@ -120,6 +120,7 @@ public class ValueAnalysisWorkerThread<L extends IIcfgTransition<?>, A extends I
 
 	private int mTraceChecks;
 	private IProgramExecution<L, Term> mViolation;
+	private final TransferBetweenMainAndWorker<L, IPredicate> mTransfer;
 
 	public ValueAnalysisWorkerThread(final ILogger logger, final TAPreferences pref,
 			final IUltimateServiceProvider services, final CfgSmtToolkit cfgSmtToolkit,
@@ -140,6 +141,7 @@ public class ValueAnalysisWorkerThread<L extends IIcfgTransition<?>, A extends I
 		mTaskIdentifier = taskIdentifier;
 		mProgramCache = new PathProgramCache<>(mLogger);
 		// Runs on the main thread, before the loop refines anything: this is the initial abstraction, the program.
+		mTransfer = transferWorkerUtils;
 		mAbstraction = (INestedWordAutomaton<L, IPredicate>) transferWorkerUtils.transferAutomaton(
 				mainThread.getAbstraction(), mPredicateFactoryInterpolantAutomata, TransferMode.MAIN2WORKER);
 		mParentServices = services;
@@ -302,7 +304,8 @@ public class ValueAnalysisWorkerThread<L extends IIcfgTransition<?>, A extends I
 			programExecution = TraceCheckUtils.computeSomeIcfgProgramExecutionWithoutValues(run.getWord());
 		}
 		((IcfgProgramExecution<L>) programExecution).setOriginCfgScript(mCfgSmtToolkit.getManagedScript());
-		mViolation = programExecution;
+		mViolation = TransferBetweenMainAndWorker.withOriginalLetters(mTransfer,
+				(IcfgProgramExecution<L>) programExecution);
 		return true;
 	}
 }

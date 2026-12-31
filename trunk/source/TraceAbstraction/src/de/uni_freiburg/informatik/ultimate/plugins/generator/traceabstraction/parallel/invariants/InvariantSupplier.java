@@ -50,7 +50,9 @@ import de.uni_freiburg.informatik.ultimate.automata.nestedword.INestedWordAutoma
 import de.uni_freiburg.informatik.ultimate.automata.nestedword.VpAlphabet;
 import de.uni_freiburg.informatik.ultimate.core.lib.exceptions.ToolchainCanceledException;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
+import de.uni_freiburg.informatik.ultimate.core.model.services.IProgressMonitorService;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
+import de.uni_freiburg.informatik.ultimate.lib.kinduction.ArrayElementCandidates;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.KInduction;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.CallNode;
 import de.uni_freiburg.informatik.ultimate.lib.kinduction.encoding.PcTransitionSystem;
@@ -105,6 +107,9 @@ import de.uni_freiburg.informatik.ultimate.plugins.generator.traceabstraction.pa
  * ones (with their interpolant sequence as the first guess, see {@link InterpolantGuess}) and from the steps into the
  * error, and by splitting rejected equalities. Not on nonlinear programs, whose quantifiers can seldom be eliminated.
  * <p>
+ * <b>Array elements</b>: if enabled, the supplier proposes invariants for loops that write an array element by element,
+ * read off the transition system ({@link ArrayElementCandidates}), as soon as k-induction has built it.
+ * <p>
  * <b>Scripts</b>: the supplier owns its script and is the only one to build terms in it. It copies the producers' terms
  * into it on its own thread; subscribers copy from it on theirs.
  *
@@ -151,6 +156,15 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	public record Abduction(int maxDepth, long timeLimitMillis) {
 	}
 
+	/**
+	 * The settings of the candidates for array elements that a loop writes, see {@link ArrayElementCandidates}.
+	 *
+	 * @param timeLimitMillis
+	 *            how long computing them may take
+	 */
+	public record ArrayElements(long timeLimitMillis) {
+	}
+
 	private record Candidate(IcfgLocation location, Term term) {
 	}
 
@@ -165,6 +179,8 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	private final ManagedScript mScript;
 	// Set once, on the main thread, before the supplier runs.
 	private INestedWordAutomaton<L, IPredicate> mAbstraction;
+	// Whether a transition of the abstraction writes an array; set with mAbstraction.
+	private boolean mWritesArray;
 	// Whether a transition of the abstraction has nonlinear arithmetic; set with mAbstraction.
 	private boolean mNonlinear;
 	private final BlockingQueue<WorkerThreadResult<L, A>> mResultQueue;
@@ -194,6 +210,10 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	private final InvariantProbation mProbation;
 	// null unless abduction is enabled
 	private final Abduction mAbduction;
+	// null unless candidates for array elements are enabled
+	private final ArrayElements mArrayElements;
+	// Computed with mChecker, checked in the next call of process, then null
+	private Map<IcfgLocation, Set<Term>> mArrayElementCandidates;
 	// Created with mChecker if abduction is enabled and the program is linear, null otherwise.
 	private CandidateStrengthener mStrengthener;
 	// When the queries of k-induction were watched last, see mustYield
@@ -222,10 +242,13 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	 *            the settings of the probation, or {@code null} to disable it
 	 * @param abduction
 	 *            the settings of the abductive strengthening of candidates, or {@code null} to disable it
+	 * @param arrayElements
+	 *            the settings of the candidates for array elements, or {@code null} to disable them
 	 */
 	public InvariantSupplier(final ILogger logger, final IUltimateServiceProvider services,
 			final CfgSmtToolkit csToolkit, final BlockingQueue<WorkerThreadResult<L, A>> resultQueue,
-			final BooleanSupplier shuttingDown, final Probation probation, final Abduction abduction) {
+			final BooleanSupplier shuttingDown, final Probation probation, final Abduction abduction,
+			final ArrayElements arrayElements) {
 		mLogger = logger;
 		mServices = services;
 		mScript = csToolkit.getManagedScript();
@@ -235,6 +258,7 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 				: new InvariantProbation(mScript, probation.factor(), probation.minimumMillis(),
 						probation.solverTimeoutMillis());
 		mAbduction = abduction;
+		mArrayElements = arrayElements;
 	}
 
 	/**
@@ -253,7 +277,9 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 		for (final Set<L> letters : List.of(alphabet.getInternalAlphabet(), alphabet.getCallAlphabet(),
 				alphabet.getReturnAlphabet())) {
 			for (final L letter : letters) {
-				classifier.checkTerm(letter.getTransformula().getFormula());
+				final Term formula = letter.getTransformula().getFormula();
+				classifier.checkTerm(formula);
+				mWritesArray |= mArrayElements != null && ArrayElementCandidates.writesArray(formula);
 			}
 		}
 		mNonlinear = classifier.hasNonlinearArithmetic();
@@ -328,11 +354,11 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 					if (first != null) {
 						batch.add(first);
 					}
-				} else if (mProbation == null && !awaitsSystemForAbduction()) {
+				} else if (mProbation == null && !awaitsSystem()) {
 					batch.add(mInbox.take());
 				} else {
 					// Wakes up now and then without a message, to watch the queries of k-induction, or to start the
-					// abduction for the property as soon as k-induction has built its transition system.
+					// work that needs no interpolant as soon as k-induction has built its transition system.
 					final InvariantMessage first = mInbox.poll(WATCH_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
 					if (first != null) {
 						batch.add(first);
@@ -343,11 +369,12 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 					mLogger.info("InvariantSupplier: stopping, the time is up or it is no longer needed");
 					return;
 				}
-				// If k-induction could not build its system, there is nothing to abduce on.
-				final boolean seed = awaitsSystemForAbduction() && mBuiltSystem.isDone()
+				// If k-induction could not build its system, there is nothing to work on.
+				final boolean seed = awaitsSystem() && mBuiltSystem.isDone()
 						&& !mBuiltSystem.isCompletedExceptionally();
 				if (seed) {
-					// Creates the strengthener, which queues the abductions for the steps into the error.
+					// Creates the strengthener, which queues the abductions for the steps into the error, and the
+					// candidates for array elements.
 					getChecker();
 				}
 				if (!batch.isEmpty() || seed || mStrengthener != null && mStrengthener.hasWork()) {
@@ -433,11 +460,16 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 	}
 
 	/**
-	 * @return true if abduction is enabled but cannot start yet: it does not need an interpolant, only the transition
-	 *         system of k-induction
+	 * @return true if abduction or the candidates for array elements are enabled but cannot start yet: they do not need
+	 *         an interpolant, only the transition system of k-induction
 	 */
-	private boolean awaitsSystemForAbduction() {
-		return mAbduction != null && !mNonlinear && mChecker == null;
+	private boolean awaitsSystem() {
+		return (mAbduction != null || proposesArrayElements()) && !mNonlinear && mChecker == null;
+	}
+
+	/** @return true if {@link ArrayElementCandidates} may have something to propose for this program */
+	private boolean proposesArrayElements() {
+		return mArrayElements != null && mWritesArray && !mNonlinear;
 	}
 
 	private void process(final List<InvariantMessage> batch) {
@@ -465,8 +497,25 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			return;
 		}
 		final int[] checkedAndProven = new int[2];
+		if (mArrayElementCandidates != null) {
+			// On their own: if the solver cannot decide one of them, the interpolants are still checked.
+			final Map<IcfgLocation, Set<Term>> arrayElements = mArrayElementCandidates;
+			mArrayElementCandidates = null;
+			final Map<IcfgLocation, Set<Term>> proposed = new LinkedHashMap<>();
+			addAll(proposed, arrayElements);
+			houdini(arrayElements, changed, checkedAndProven);
+			if (checkedAndProven[1] == 0) {
+				// Refuted together, or undecided. In the retry pool they could keep the solver from deciding the others.
+				mRetryPool.removeIf(candidate -> proposed.getOrDefault(candidate.location(), Set.of())
+						.contains(candidate.term()));
+			}
+			mLogger.info("InvariantSupplier: array elements, %d candidate check(s), %d proven", checkedAndProven[0],
+					checkedAndProven[1]);
+		}
+		final int provenArrayElements = checkedAndProven[1];
 		// Houdini first: the interpolants, and what they make inductive in the retry pool.
 		houdini(candidates, changed, checkedAndProven);
+		final int provenInterpolants = checkedAndProven[1] - provenArrayElements;
 		// Then abduction, while nothing else waits; what it does not get to stays queued for the next call.
 		final boolean abduced = mStrengthener != null && mStrengthener.hasWork() && !mustYield();
 		if (abduced) {
@@ -475,8 +524,11 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 			} while (mStrengthener.hasWork() && !mustYield());
 		}
 		if (sequences > 0 || checkedAndProven[0] > 0) {
-			mLogger.info("InvariantSupplier: %d interpolant sequence(s), %d candidate check(s), %d proven, "
-					+ "%d waiting for a retry", sequences, checkedAndProven[0], checkedAndProven[1], mRetryPool.size());
+			mLogger.info(
+					"InvariantSupplier: %d interpolant sequence(s), %d candidate check(s), %d proven (%d for array "
+							+ "elements, %d from interpolants, %d by abduction), %d waiting for a retry",
+					sequences, checkedAndProven[0], checkedAndProven[1], provenArrayElements, provenInterpolants,
+					checkedAndProven[1] - provenArrayElements - provenInterpolants, mRetryPool.size());
 		}
 		if (abduced && !mStrengthener.hasWork()) {
 			final String statistics = mStrengthener.getStatistics();
@@ -820,12 +872,41 @@ public final class InvariantSupplier<L extends IIcfgTransition<?>, A extends IAu
 						mAbduction.maxDepth());
 				mLogger.info("InvariantSupplier: abductive strengthening of candidates is on");
 			}
+			if (proposesArrayElements()) {
+				mArrayElementCandidates = arrayElementCandidates(system);
+			}
 			mLogger.info(
 					"InvariantSupplier: transition system of k-induction with %d pc value(s), %d loop head(s), "
 							+ "%d waypoint(s)",
 					system.getNumNodes(), system.getHeadNodes().size(), system.getWaypointNodes().size());
 		}
 		return mChecker;
+	}
+
+	/** @return null if there is no candidate */
+	private Map<IcfgLocation, Set<Term>> arrayElementCandidates(final PcTransitionSystem<CallNode<IPredicate>> system) {
+		final long start = System.nanoTime();
+		final IProgressMonitorService monitor = mServices.getProgressMonitorService();
+		final IUltimateServiceProvider limited = monitor.registerChildTimer(mServices,
+				monitor.getChildTimer(mArrayElements.timeLimitMillis()));
+		final Map<IcfgLocation, Set<Term>> result = new LinkedHashMap<>();
+		try {
+			ArrayElementCandidates
+					.compute(limited, mLogger, mScript, system.getVars(), system.stepComposer(limited, mLogger, mScript))
+					.forEach((pc, terms) -> result
+							.computeIfAbsent(mChecker.locationOf(pc), x -> new LinkedHashSet<>()).addAll(terms));
+		} catch (final ToolchainCanceledException e) {
+			if (!monitor.continueProcessing()) {
+				// Not the time limit of this call, but of the whole analysis.
+				throw e;
+			}
+			mLogger.info("InvariantSupplier: array elements, no candidates within %d ms",
+					mArrayElements.timeLimitMillis());
+			return null;
+		}
+		mLogger.info("InvariantSupplier: array elements, %d candidate(s) in %d ms", count(result),
+				(System.nanoTime() - start) / 1_000_000);
+		return result.isEmpty() ? null : result;
 	}
 
 	/**

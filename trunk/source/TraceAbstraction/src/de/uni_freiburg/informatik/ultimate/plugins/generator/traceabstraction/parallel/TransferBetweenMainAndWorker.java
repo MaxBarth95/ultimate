@@ -55,6 +55,9 @@ import de.uni_freiburg.informatik.ultimate.automata.nestedword.transitions.Outgo
 import de.uni_freiburg.informatik.ultimate.automata.statefactory.IEmptyStackStateFactory;
 import de.uni_freiburg.informatik.ultimate.core.model.services.ILogger;
 import de.uni_freiburg.informatik.ultimate.core.model.services.IUltimateServiceProvider;
+import de.uni_freiburg.informatik.ultimate.core.model.translation.AtomicTraceElement;
+import de.uni_freiburg.informatik.ultimate.core.model.translation.AtomicTraceElement.AtomicTraceElementBuilder;
+import de.uni_freiburg.informatik.ultimate.core.model.translation.IProgramExecution.ProgramState;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.BoogieIcfgLocation;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.Call;
 import de.uni_freiburg.informatik.ultimate.lib.icfg.CodeBlock;
@@ -66,9 +69,12 @@ import de.uni_freiburg.informatik.ultimate.lib.icfg.Summary;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.CfgSmtToolkit;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.DefaultIcfgSymbolTable;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.IIcfgSymbolTable;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.IcfgProgramExecution;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.ModifiableGlobalsTable;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.SmtFunctionsAndAxioms;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IActionWithBranchEncoders;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfg;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IIcfgTransition;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgEdge;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgLocation;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.TransFormulaBuilder;
@@ -86,6 +92,7 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.predicates.
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.smt.scripttransfer.TermTransferrer;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.ManagedScript;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.solverbuilder.SolverBuilder.SolverSettings;
+import de.uni_freiburg.informatik.ultimate.logic.Term;
 import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
 import de.uni_freiburg.informatik.ultimate.util.datastructures.relation.HashRelation;
 
@@ -96,6 +103,8 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 	private final ManagedScript mMainScript;
 	private final ManagedScript mWorkerScript;
 	private final HashMap<LETTER, LETTER> mEdgeCache = new HashMap<>(); // Bidirectional
+	// Maps worker -> main
+	private final HashMap<LETTER, LETTER> mOriginalEdges = new HashMap<>();
 	private final HashMap<IProgramVar, IProgramVar> mProgramVarBackTranslationCache = new HashMap<>(); // Maps worker ->
 																										// main
 	// Maps worker -> main
@@ -186,6 +195,69 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 		return workerCounterexample;
 	}
 
+	/**
+	 * Replaces the letters of a worker by the letters of the main thread they are copies of. A worker has to do this
+	 * before it reports a program execution: the backtranslation of a plugin that builds new edges, such as the block
+	 * encoding, knows them by identity, and an edge that is no CodeBlock carries no statements to fall back on.
+	 * <p>
+	 * No term is created in the script of the main thread, so that a worker can call this while the main thread works.
+	 * The program states stay terms of the worker's script.
+	 *
+	 * @param execution
+	 *            an execution of the worker
+	 * @return the execution with the letters and the branch encoders of the main thread
+	 */
+	@SuppressWarnings("unchecked")
+	public static <L extends IIcfgTransition<?>> IcfgProgramExecution<L> withOriginalLetters(
+			final TransferBetweenMainAndWorker<L, ?> transfer, final IcfgProgramExecution<L> execution) {
+		final int length = execution.getLength();
+		if (length == 0) {
+			return execution;
+		}
+		final List<AtomicTraceElement<L>> trace = new ArrayList<>();
+		final Map<Integer, ProgramState<Term>> states = new HashMap<>();
+		if (execution.getInitialProgramState() != null) {
+			states.put(-1, execution.getInitialProgramState());
+		}
+		final Map<TermVariable, Boolean>[] branchEncoders = execution.getBranchEncoders().clone();
+		for (int i = 0; i < length; i++) {
+			final AtomicTraceElement<L> element = execution.getTraceElement(i);
+			final L letter = element.getTraceElement();
+			final L original = transfer.mOriginalEdges.getOrDefault(letter, letter);
+			trace.add(original == letter ? element
+					: AtomicTraceElementBuilder.fromReplaceElementAndStep(element, original).build());
+			if (original != letter && i < branchEncoders.length) {
+				branchEncoders[i] = originalBranchEncoders(original, branchEncoders[i]);
+			}
+			if (execution.getProgramState(i) != null) {
+				states.put(i, execution.getProgramState(i));
+			}
+		}
+		final IcfgProgramExecution<L> result = new IcfgProgramExecution<>(trace, states, branchEncoders,
+				execution.isConcurrent(), (Class<L>) trace.get(0).getTraceElement().getClass());
+		if (execution.getOriginCfgScript() != null) {
+			result.setOriginCfgScript(execution.getOriginCfgScript());
+		}
+		return result;
+	}
+
+	/** The transfer keeps the names of variables, so the branch encoders of the original are found by theirs. */
+	private static Map<TermVariable, Boolean> originalBranchEncoders(final IIcfgTransition<?> original,
+			final Map<TermVariable, Boolean> branchEncoders) {
+		if (branchEncoders == null || !(original instanceof final IActionWithBranchEncoders action)) {
+			return branchEncoders;
+		}
+		final Map<String, Boolean> values = new HashMap<>();
+		branchEncoders.forEach((encoder, value) -> values.put(encoder.getName(), value));
+		final Map<TermVariable, Boolean> result = new HashMap<>();
+		for (final TermVariable encoder : action.getTransitionFormulaWithBranchEncoders().getBranchEncoders()) {
+			if (values.containsKey(encoder.getName())) {
+				result.put(encoder, values.get(encoder.getName()));
+			}
+		}
+		return result;
+	}
+
 	// Caches every transferred Edge bidirectional
 	private LETTER transferEdge(final LETTER letter) {
 		LETTER transferredLetter = null;
@@ -219,6 +291,9 @@ public class TransferBetweenMainAndWorker<LETTER, STATE> {
 		}
 		mEdgeCache.put(letter, transferredLetter);
 		mEdgeCache.put(transferredLetter, letter);
+		if (mMode == TransferMode.MAIN2WORKER) {
+			mOriginalEdges.put(transferredLetter, letter);
+		}
 		return transferredLetter;
 	}
 
