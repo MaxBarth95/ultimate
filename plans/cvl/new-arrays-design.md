@@ -1,6 +1,25 @@
-# Arrays created with `new` before a loop (design, 2027-01-01)
+# Arrays created with `new` before a loop (2027-01-01)
 
-Nothing is implemented. The results below are from exported files that were changed by hand.
+**Implemented** in the Certora fork, `5736f0b` (`ZeroCopies.kt`, `CfgSmtWriter.kt`). The design and its trial by hand follow below.
+
+## Results
+| Rules (BADGER) | Result |
+|---|---|
+| The 8 earlier "unknown" rules, and `fillBad` of `m.spec` | all as expected, 14-32 s |
+| `n9.spec`, 15 rules | 11 as expected; 4 unknown: `realOk`, `realBad`, `innerBad`, `bytOk`, for the reasons below |
+| `o.spec`, 16 rules with traps | 14 as expected; `sourceOk`, `sourceBad` unknown: a copy of arguments, which has to stay marked |
+
+- **Against Certora**, at most 3 rounds (`n9k`, `ok`, `ou`): it confirms the expected answer of all 31 rules.
+- **No wrong answer.** The end of every rule can be reached, except for the 4 rules with a marked copy of arguments, where this is unknown, too.
+- **Other loop programs:** 236 files of 9 specs exported again. 230 are as before; the 6 others belong to `fillBad`, `firstOk` and `firstBad`, as intended.
+- 37 unit tests pass, 3 of them new.
+
+## Differences to the design
+- **Nothing is undone.** If target and source are both zero in the range, the copy changes nothing, and the result is the target. A write inside the range makes the condition false.
+- **Branches before the loop** work, too: an array that is written only in one case (`either`).
+- **Target not zero** is covered by unit tests only. In the Solidity programs I tried, Certora puts older contents into a memory region of its own.
+
+# The design
 
 ## Cause
 Solidity clears the memory of `new uint256[](n)` with a block copy from calldata, from a place at or after its end, where everything is zero:

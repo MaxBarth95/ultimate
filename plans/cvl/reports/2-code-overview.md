@@ -38,6 +38,7 @@ New files are in `src/main/kotlin/cfgsmt/`, but for the last one:
 | `CfgSmtWriter.kt` | Translates a rule. Sections are marked with `// ----`: loop, names, edges, expressions, quantifiers, maps, types, hashes, commands, program |
 | `WordEncoding.kt` | Arithmetic on 256-bit words, written with integers. A bit-vector mode would start here |
 | `BelowMaximum.kt` | Finds where `x + 1` cannot wrap around, as in `for (...; i < n; i++)` |
+| `ZeroCopies.kt` | Recognizes block copies that only clear a new array |
 | `SpecPositions.kt` | Finds the line of the spec for a command |
 | `CfgLoops.kt`, `LoopPoint.kt` | Keep loops as loops |
 | `CfgSmtDump.kt` | Writes the files, counts rules that could not be written |
@@ -94,7 +95,7 @@ Read that before you add a pass or merge a new version of Certora.
 
 | What | Where |
 |---|---|
-| Unit tests of the exporter (34) | F: `src/test/kotlin/cfgsmt/CfgSmtWriterTest.kt` |
+| Unit tests of the exporter (37) | F: `src/test/kotlin/cfgsmt/CfgSmtWriterTest.kt` |
 | Loop programs, more than 200 rules | U: `plans/cvl/loops`. Names mostly end in the expected answer: `...Ok`, `...Bad` |
 | Benchmarks with expected answers | U: `plans/cvl/zerotoken_bank`, `calls`, `reachable` |
 | `.conf` input | U: `plans/cvl/conf` |

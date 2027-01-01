@@ -47,7 +47,7 @@
 
 ## Known limits
 - **Unrolled loops:** summaries, `delegatecall`, `new`, low-level calls with `abi.encode...`, `requireInvariant` or calls in a hook
-- **"Unknown":** violations after unknown calls; arrays from `new` that are read in a later round
+- **"Unknown":** violations after unknown calls; arguments copied to memory before a loop; arrays from `new` inside a loop
 - **Not supported:** storage hashes under quantifiers, `prover_args` in a `.conf`, project files above the `.conf`
 - **Not together:** kept loops and `CVL_REACHABLE`
 - **Hard:** products and quotients of two unknowns, sums over all entries of a map
@@ -57,12 +57,12 @@
 
 | Priority | Topic | Benefit |
 |---|---|---|
-| 1 | Arrays created with `new` before a loop | The most common "unknown" left in our memory tests |
 | 1 | Full benchmark run with the current version | The full numbers are from steps 3 and 4 |
 | 1 | Independent review of the kept loops | Wrong proofs are the largest risk |
 | 2 | Summaries and `DISPATCHER` in kept loops | More real contracts |
 | 2 | `.conf` with `prover_args` and any layout of files; check that rules are not empty | Real projects |
 | 2 | Larger, real contracts | Shows where it stops |
+| 3 | Exact copies of arguments to memory before a loop | Needs quantifiers or a change of `cfg-smt`; a trial gave proofs, but found no violations |
 | 3 | Bit-vector mode (starts in `WordEncoding`) | Exact bit operations |
 | 3 | Lines of the Solidity file in traces | Easier to understand; needs a change of `cfg-smt` |
 | 3 | Kept loops together with `CVL_REACHABLE` | Invariants of contracts with loops |

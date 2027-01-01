@@ -9,7 +9,7 @@ specification and writes each rule as a control-flow graph in our `cfg-smt` form
 **The main gain: loops stay loops.** Certora unrolls a loop a fixed number of times. Ultimate looks for an invariant and can prove a rule for any number of
 iterations. Example: a token airdrop is proved for any number of receivers in about a minute.
 
-It is a research prototype. It was tested on small contracts, and nothing has been pushed.
+It is a research prototype. It was tested on small contracts, and nothing has been merged.
 
 ## What was done
 
@@ -26,6 +26,7 @@ It is a research prototype. It was tested on small contracts, and nothing has be
 | 8a | Simple loops stay loops |
 | 8b | Loops with hooks on storage stay loops |
 | 8c.1 | Loops that call other contracts or send ether stay loops |
+| Arrays | Arrays created with `new` before a loop are exact (`5736f0b`) |
 | Check | All Certora passes that run on kept loops were checked for wrong proofs |
 
 ## Results
@@ -69,7 +70,7 @@ These could have led to wrong proofs. All are fixed and have tests.
 So all passes were read or tested. A few helper analyses and small rewriting patterns were only tested, so this is not a guarantee.
 
 ## What is open
-- Arrays created with `new` before a loop: often "unknown".
+- Arguments copied to memory before a loop, and arrays created with `new` inside a loop: violations are often "unknown".
 - Loops with summaries, `delegatecall`, `new`, or `requireInvariant` in a hook are still unrolled.
 - No bit-vector mode; hard arithmetic (products and quotients of two unknowns) runs into timeouts.
 - No evaluation on large, real projects, and no full benchmark run with the current version.
@@ -81,7 +82,7 @@ More: [features, decisions and future work](6-features-and-decisions.md).
 
 | What | Where |
 |---|---|
-| Exporter | Certora Prover fork, branch `cfg-smt`, 16 commits on top of `86fda496` |
+| Exporter | Certora Prover fork, branch `cfg-smt`, 17 commits on top of `86fda496` |
 | Scripts, settings, reader, notes, tests | Ultimate, branch `cvl` |
 
 Branch `cvl` also contains a merge of `uparalizer-array-invariants` (`d49365ada9`), and commits on k-induction that came from other work. They are not part of this project, and the results

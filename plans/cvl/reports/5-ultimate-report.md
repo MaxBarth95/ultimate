@@ -5,7 +5,7 @@ Ultimate Automizer can now check Solidity contracts with CVL specifications. The
 `StrataCfgReader`. **Neither the format nor the translation of the graphs was changed.** Ultimate gains a new kind of input: 256-bit arithmetic, arrays, and loops that need invariants.
 
 ## What changed in Ultimate
-All on branch `cvl`, not pushed.
+All on branch `cvl` of the fork MaxBarth95/ultimate, not merged.
 
 | Change | Where | Affects others? |
 |---|---|---|
@@ -54,7 +54,7 @@ We kept the format as it is. These changes would help:
 | Missing | Consequence today |
 |---|---|
 | Several source files | The trace shows lines of the spec, not of the Solidity contract |
-| Maps given by a formula (lambda, block copy) | Memory copied before a loop, such as an array from `new`, becomes arbitrary: "unknown" |
+| Maps given by a formula (lambda, block copy) | Arguments copied to memory before a loop become arbitrary: "unknown". (New arrays are recognized and exact) |
 | A mark for "this location should be reachable" next to the rule | With a `.conf`, a rule whose end can't be reached is not noticed |
 
 ## What Ultimate can use

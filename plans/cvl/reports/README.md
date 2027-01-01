@@ -1,6 +1,6 @@
 # CVL in Ultimate: reports
 
-State: 2027-01-01, Ultimate branch `cvl`, Certora Prover fork branch `cfg-smt` at `704356e`. Nothing has been pushed.
+State: 2027-01-01, Ultimate branch `cvl`, Certora Prover fork branch `cfg-smt` at `5736f0b`. Both branches are on GitHub, in the forks of MaxBarth95, but not merged anywhere.
 
 | Report | For whom |
 |---|---|

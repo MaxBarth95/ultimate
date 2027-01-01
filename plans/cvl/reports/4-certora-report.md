@@ -98,6 +98,6 @@ Use the loop invariants that Ultimate finds to replace the unrolling in your own
 | Why not just raise `loop_iter`? | It gets more expensive and still never covers all lengths |
 | Does it need annotations? | No, the invariants are found automatically. But sometimes none is found |
 | How fast is it? | Small loop rules take from 10 seconds to 2 minutes. There is no fair speed comparison with your tool |
-| How large is the change to the prover? | About 3,400 lines in 8 new files, and small changes in 20 existing ones |
+| How large is the change to the prover? | About 3,600 lines in 9 new files, and small changes in 20 existing ones |
 | Does it cover reentrancy? | Not by default, just as in your prover. There is an option |
 | Can we merge it? | Technically it is switched off by default. It would need a review and tests on your side; we have not run your full test suite |
