@@ -98,9 +98,16 @@ CALL_MARK = 'the effect of a call to an unknown contract'
 
 
 def ultimate(job):
-    """Runs Ultimate. If the verdict is unknown and calls are marked, runs it again without these marks: "unmarked"."""
+    """Runs Ultimate. If the verdict is unknown and calls are marked, runs it again without these marks: "unmarked".
+
+    A rule with a loop is run with the settings for loops first. If they run out of time, the default ones get a try, as they
+    prove a few rules that the others do not."""
     cfg, res, tmp = job
-    first = automizer(cfg, res[:-5] + '.log', tmp)
+    first = None
+    if has_loop(open(cfg).read()):
+        first = automizer(cfg, res[:-5] + '.loops.log', tmp, 'cvl-Reach-Automizer_Loops.epf')
+    if first is None or first['verdict'] == 'timeout':
+        first = automizer(cfg, res[:-5] + '.log', tmp)
     if first['verdict'] == 'unknown':
         data = json.load(open(cfg))
         marked = [e for g in data['graphs'] for e in g['edges'] if e.get('abstraction') == CALL_MARK]
@@ -112,14 +119,21 @@ def ultimate(job):
     write(res, first)
 
 
+def has_loop(text):
+    return re.search(r'"loopHead": *true', text) is not None
+
+
 def settings(cfg):
     """The strategy that is good at loops is bad at quantifiers, and the other way round."""
     text = open(cfg).read()
-    quantified = re.search(r'\((forall|exists) ', text) and not re.search(r'"loopHead": *true', text)
+    quantified = re.search(r'\((forall|exists) ', text) and not has_loop(text)
     return 'cvl-Reach-Automizer_' + ('Quantifiers' if quantified else 'Default') + '.epf'
 
 
-def automizer(cfg, log, tmp):
+def automizer(cfg, log, tmp, epf=None):
+    epf = f'{ULT}/config/{epf or settings(cfg)}'
+    if not os.path.exists(epf):
+        sys.exit(f'no file {epf}, build Ultimate again')
     d = f'{tmp}/ult-{threading.get_ident()}'
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
@@ -127,7 +141,7 @@ def automizer(cfg, log, tmp):
     # an own copy, as parallel runs write to the configuration area
     shutil.copytree(ULT + '/config', d + '/config')
     rc, wall = call(['java', f'-Dosgi.configuration.area={d}/config/', '-Xmx4G', '-Xss4m', '-jar', launcher, '-data', d + '/data',
-                     '-tc', ULT + '/config/AutomizerStrata.xml', '-s', ULT + '/config/' + settings(cfg),
+                     '-tc', ULT + '/config/AutomizerStrata.xml', '-s', epf,
                      '--core.toolchain.timeout.in.seconds', str(LIMIT), '-i', cfg], log, LIMIT + 20, cwd=d,
                     env=dict(os.environ, PATH=ULT + os.pathsep + os.environ['PATH']))
     shutil.rmtree(d, ignore_errors=True)

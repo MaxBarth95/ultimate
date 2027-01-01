@@ -98,7 +98,13 @@ cd $REPO/releaseScripts/default/UAutomizer-linux
 | `CVL_SOLVE=1` | Certora solves the rules itself; nothing is exported |
 | `CVL_TIMEOUT=600` | Seconds for Certora (default 300) |
 
-For a spec with quantifiers and no loops, use `config/cvl-Reach-Automizer_Quantifiers.epf`.
+Settings files in `config`:
+
+| File | For |
+|---|---|
+| `cvl-Reach-Automizer_Loops.epf` | Rules with loops, above all facts about each element of an array. Needs a build from after 2027-01-01 |
+| `cvl-Reach-Automizer_Default.epf` | All others, and a second try if the first file runs out of time |
+| `cvl-Reach-Automizer_Quantifiers.epf` | Specs with quantifiers and no loops |
 
 ## 6. If something goes wrong
 

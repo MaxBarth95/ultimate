@@ -84,7 +84,8 @@ Read that before you add a pass or merge a new version of Certora.
 | `scripts/certora-tools/tac_optimizer` | Stand-in for a Rust tool of Certora; always answers "undecided" |
 | `StrataCfgSource.java` in `trunk/source/StrataCfgReader` | Reads `.cfg.json`, and starts the exporter for a `.conf` |
 | `ResultSummarizer`, `UnprovableResult`, `UnprovabilityReason` | The reason for "unknown" in the `RESULT:` line |
-| `cvl-Reach-Automizer_Default.epf`, `_Quantifiers.epf` | Settings; the second one is for specs with quantifiers and without loops |
+| `cvl-Reach-Automizer_Default.epf`, `_Loops.epf`, `_Quantifiers.epf` | Settings; the second one is for loops, the third one for specs with quantifiers and without loops |
+| `ArrayElementCandidates.java` in `trunk/source/Library-KInduction` | Proposes loop invariants about the elements of an array; used by `_Loops.epf` |
 
 ## Three principles
 1. **Nothing is left out silently.** What the writer does not cover raises an error that names it.
