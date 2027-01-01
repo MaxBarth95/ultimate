@@ -56,6 +56,8 @@ import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.SmtUtils.SimplificationTechnique;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.normalforms.NnfTransformer;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.normalforms.NnfTransformer.QuantifierHandling;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.polynomials.AffineTerm;
+import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.polynomials.PolynomialTermTransformer;
 import de.uni_freiburg.informatik.ultimate.lib.smtlibutils.quantifier.PartialQuantifierElimination;
 import de.uni_freiburg.informatik.ultimate.logic.AnnotatedTerm;
 import de.uni_freiburg.informatik.ultimate.logic.ApplicationTerm;
@@ -91,6 +93,11 @@ import de.uni_freiburg.informatik.ultimate.logic.TermVariable;
  * array {@code c} the loop copies from ({@code c[t]} instead of {@code a[t]}), and the guards of the error and of the
  * loop's exits, as they are or for the element in question ({@code k < n} becomes {@code t < n}).
  * </ul>
+ * The index of a write may be a temporary variable, which is replaced by what the step assigns to it. If the index has
+ * cases, as an addition that may wrap around ({@code ite(h + k < m, h + k, h + k - m)}), each case is compared with the
+ * same case of the index in the property. So the guard is about the counter, {@code k <= i}, and not about the place
+ * {@code h + k}, which may wrap around at the end of the loop.
+ * <p>
  * Nothing here says that a candidate is an invariant. Who uses them must check that they are inductive.
  * <p>
  * Only for arrays with one integer index. A program without a loop that writes an array of the property costs no solver
@@ -104,6 +111,8 @@ public final class ArrayElementCandidates {
 	private static final int MAX_PROPERTIES = 40;
 	/** How many candidates are proposed at most, over all pc values. */
 	private static final int MAX_CANDIDATES = 400;
+	/** How many terms an index may stand for, after its temporary variables are replaced and its cases are separated. */
+	private static final int MAX_FORMS = 8;
 	/** The largest step of a counter for which divisibility is proposed. */
 	private static final BigInteger MAX_STEP = BigInteger.valueOf(64);
 
@@ -247,24 +256,7 @@ public final class ArrayElementCandidates {
 		final Set<Term> copied = new LinkedHashSet<>();
 		facts.stream().filter(fact -> !loop.changes(fact, null)).forEach(fact -> add(loop, fact));
 		for (final Term written : loop.writes().get(property.array().getSort())) {
-			add(loop, SmtUtils.or(mScript, SmtUtils.leq(mScript, written, index), property.formula()));
-			add(loop, SmtUtils.or(mScript, SmtUtils.geq(mScript, written, index), property.formula()));
-			for (final TermVariable counter : written.getFreeVars()) {
-				for (final BigInteger step : loop.steps().getOrDefault(counter, Set.of())) {
-					add(loop, SmtUtils.binaryEquality(mScript,
-							SmtUtils.mod(mScript, SmtUtils.minus(mScript, index, written),
-									SmtUtils.constructIntValue(mScript, step)),
-							SmtUtils.constructIntValue(mScript, BigInteger.ZERO)));
-				}
-			}
-			if (written instanceof TermVariable) {
-				for (final Term fact : facts) {
-					final Term forElement = PureSubstitution.apply(mMgdScript, Map.of(written, index), fact);
-					if (forElement != fact && !loop.changes(forElement, null)) {
-						add(loop, forElement);
-					}
-				}
-			}
+			proposeGuarded(property, loop, written, facts);
 			for (final Access read : loop.reads()) {
 				if (read.index() == written && read.array() != property.array()
 						&& read.array().getSort() == property.array().getSort()) {
@@ -274,6 +266,106 @@ public final class ArrayElementCandidates {
 			}
 		}
 		return copied;
+	}
+
+	/** Proposes that the loop, which writes at {@code written}, has not reached the element or {@code property} holds. */
+	private void proposeGuarded(final Property property, final Loop loop, final Term written, final Set<Term> facts) {
+		final List<Term> places = cases(written);
+		final List<Term> elements = cases(property.index());
+		for (int i = 0; i < places.size(); i++) {
+			for (int j = 0; j < elements.size(); j++) {
+				// The same cases belong together, e.g. both without a wrap-around.
+				if (i == j || places.size() != elements.size()) {
+					proposeGuarded(property, loop, places.get(i), elements.get(j), facts);
+				}
+			}
+		}
+	}
+
+	private void proposeGuarded(final Property property, final Loop loop, final Term place, final Term element,
+			final Set<Term> facts) {
+		add(loop, SmtUtils.or(mScript, SmtUtils.leq(mScript, place, element), property.formula()));
+		add(loop, SmtUtils.or(mScript, SmtUtils.geq(mScript, place, element), property.formula()));
+		for (final TermVariable counter : place.getFreeVars()) {
+			for (final BigInteger step : loop.steps().getOrDefault(counter, Set.of())) {
+				add(loop, SmtUtils.binaryEquality(mScript,
+						SmtUtils.mod(mScript, SmtUtils.minus(mScript, element, place),
+								SmtUtils.constructIntValue(mScript, step)),
+						SmtUtils.constructIntValue(mScript, BigInteger.ZERO)));
+			}
+			final Term reached = loop.assigned().contains(counter) ? valueAt(counter, place, element) : null;
+			if (reached == null) {
+				continue;
+			}
+			for (final Term fact : facts) {
+				final Term forElement = PureSubstitution.apply(mMgdScript, Map.of(counter, reached), fact);
+				if (forElement != fact && !loop.changes(forElement, null)) {
+					add(loop, forElement);
+				}
+			}
+		}
+	}
+
+	/** @return the value of {@code counter} with which {@code place} is {@code element}, or null if none is found */
+	private Term valueAt(final TermVariable counter, final Term place, final Term element) {
+		if (place == counter) {
+			return element;
+		}
+		if (!(PolynomialTermTransformer.convert(mScript, place) instanceof final AffineTerm affine)) {
+			return null;
+		}
+		final Rational factor = affine.getVariable2Coefficient().get(counter);
+		if (factor == null || affine.getVariable2Coefficient().keySet().stream()
+				.anyMatch(t -> t != counter && Arrays.asList(t.getFreeVars()).contains(counter))) {
+			return null;
+		}
+		if (!(PolynomialTermTransformer.convert(mScript,
+				SmtUtils.minus(mScript, element, place)) instanceof final AffineTerm distance)) {
+			return null;
+		}
+		// counter + (element - place) / factor
+		final Map<Term, Rational> value = new HashMap<>(Map.of(counter, Rational.ONE));
+		distance.getVariable2Coefficient()
+				.forEach((term, coefficient) -> value.merge(term, coefficient.div(factor), Rational::add));
+		value.values().removeIf(Rational.ZERO::equals);
+		final Rational constant = distance.getConstant().div(factor);
+		if (!constant.isIntegral() || !value.values().stream().allMatch(Rational::isIntegral)) {
+			return null;
+		}
+		return new AffineTerm(counter.getSort(), constant, value).toTerm(mScript);
+	}
+
+	/** @return {@code term} without its first {@code ite}s, one term for each choice of their branches, in a fixed order */
+	private List<Term> cases(final Term term) {
+		List<Term> result = List.of(term);
+		while (result.size() < MAX_FORMS) {
+			final List<Term> next = new ArrayList<>();
+			for (final Term form : result) {
+				final ApplicationTerm ite = firstIte(form);
+				if (ite == null) {
+					next.add(form);
+				} else {
+					next.add(PureSubstitution.apply(mMgdScript, Map.of(ite, ite.getParameters()[1]), form));
+					next.add(PureSubstitution.apply(mMgdScript, Map.of(ite, ite.getParameters()[2]), form));
+				}
+			}
+			if (next.equals(result)) {
+				break;
+			}
+			result = next;
+		}
+		return result;
+	}
+
+	private static ApplicationTerm firstIte(final Term term) {
+		final ApplicationTerm[] found = new ApplicationTerm[1];
+		forEachSubterm(term, subterm -> {
+			if (found[0] == null && subterm instanceof final ApplicationTerm application
+					&& "ite".equals(application.getFunction().getName())) {
+				found[0] = application;
+			}
+		});
+		return found[0];
 	}
 
 	private Term select(final TermVariable array, final Term index) {
@@ -361,19 +453,92 @@ public final class ArrayElementCandidates {
 					continue;
 				}
 				loop.assigned().addAll(step.assigned());
+				final Map<TermVariable, Set<Term>> definitions = definitions(step.formula());
 				forEachSubterm(step.formula(), subterm -> {
 					if (isWrite(subterm)) {
-						final Term index = ((ApplicationTerm) subterm).getParameters()[1];
-						if (isOverState(index)) {
+						for (final Term index : overState(((ApplicationTerm) subterm).getParameters()[1], definitions)) {
 							loop.writes().computeIfAbsent(subterm.getSort(), x -> new LinkedHashSet<>()).add(index);
 						}
 					}
 					addSteps(subterm, loop.steps());
 				});
-				loop.reads().addAll(accesses(step.formula()));
+				forEachSubterm(step.formula(), subterm -> {
+					if (isRead(subterm)
+							&& ((ApplicationTerm) subterm).getParameters()[0] instanceof final TermVariable array
+							&& mStateVars.contains(array)) {
+						for (final Term index : overState(((ApplicationTerm) subterm).getParameters()[1], definitions)) {
+							loop.reads().add(new Access(array, index));
+						}
+					}
+				});
 			}
 		}
 		return loop;
+	}
+
+	/**
+	 * @return what a step assigns to variables that are not in the state before it: the other sides of their equalities.
+	 *         The step may have several paths, so there may be several, and none of them has to hold on all paths.
+	 */
+	private Map<TermVariable, Set<Term>> definitions(final Term formula) {
+		final Map<TermVariable, Set<Term>> result = new HashMap<>();
+		forEachSubterm(formula, subterm -> {
+			if (subterm instanceof final ApplicationTerm equality && "=".equals(equality.getFunction().getName())
+					&& equality.getParameters().length == 2
+					&& SmtSortUtils.isIntSort(equality.getParameters()[0].getSort())
+					&& Arrays.stream(equality.getFreeVars()).anyMatch(tv -> !mStateVars.contains(tv))) {
+				addDefinitions(equality, result);
+			}
+		});
+		return result;
+	}
+
+	/** Solves {@code equality} for each variable that is not in the state, e.g. {@code k = t + 1} for {@code t}. */
+	private void addDefinitions(final ApplicationTerm equality, final Map<TermVariable, Set<Term>> definitions) {
+		final Term difference =
+				SmtUtils.minus(mScript, equality.getParameters()[0], equality.getParameters()[1]);
+		if (!(PolynomialTermTransformer.convert(mScript, difference) instanceof final AffineTerm affine)) {
+			return;
+		}
+		for (final Map.Entry<Term, Rational> summand : affine.getVariable2Coefficient().entrySet()) {
+			if (!(summand.getKey() instanceof final TermVariable tv) || mStateVars.contains(tv)
+					|| !summand.getValue().abs().equals(Rational.ONE)) {
+				continue;
+			}
+			final Map<Term, Rational> others = new HashMap<>(affine.getVariable2Coefficient());
+			others.remove(tv);
+			if (others.keySet().stream().anyMatch(term -> Arrays.asList(term.getFreeVars()).contains(tv))) {
+				continue;
+			}
+			final Rational sign = summand.getValue().negate();
+			others.replaceAll((term, coefficient) -> coefficient.mul(sign));
+			definitions.computeIfAbsent(tv, x -> new LinkedHashSet<>())
+					.add(new AffineTerm(tv.getSort(), affine.getConstant().mul(sign), others).toTerm(mScript));
+		}
+	}
+
+	/** @return {@code term} over the variables before the step, with the variables in between replaced by their values */
+	private Set<Term> overState(final Term term, final Map<TermVariable, Set<Term>> definitions) {
+		final Set<Term> result = new LinkedHashSet<>();
+		final Set<Term> seen = new HashSet<>();
+		final Deque<Term> open = new ArrayDeque<>();
+		open.add(term);
+		while (!open.isEmpty() && result.size() < MAX_FORMS && seen.size() < MAX_CANDIDATES) {
+			final Term next = open.poll();
+			if (!seen.add(next)) {
+				continue;
+			}
+			final TermVariable temporary =
+					Arrays.stream(next.getFreeVars()).filter(tv -> !mStateVars.contains(tv)).findFirst().orElse(null);
+			if (temporary == null) {
+				result.add(next);
+				continue;
+			}
+			for (final Term value : definitions.getOrDefault(temporary, Set.of())) {
+				open.add(PureSubstitution.apply(mMgdScript, Map.of(temporary, value), next));
+			}
+		}
+		return result;
 	}
 
 	/** Notes every constant greater than 1 in a sum with a variable of the state. */
@@ -415,8 +580,7 @@ public final class ArrayElementCandidates {
 	private Set<Access> accesses(final Term term) {
 		final Set<Access> result = new LinkedHashSet<>();
 		forEachSubterm(term, subterm -> {
-			if (subterm instanceof final ApplicationTerm select && "select".equals(select.getFunction().getName())
-					&& isSupportedArray(select.getParameters()[0].getSort())
+			if (isRead(subterm) && subterm instanceof final ApplicationTerm select
 					&& select.getParameters()[0] instanceof final TermVariable array && mStateVars.contains(array)
 					&& isOverState(select.getParameters()[1])) {
 				result.add(new Access(array, select.getParameters()[1]));
@@ -428,6 +592,11 @@ public final class ArrayElementCandidates {
 	private static boolean isWrite(final Term term) {
 		return term instanceof final ApplicationTerm store && "store".equals(store.getFunction().getName())
 				&& isSupportedArray(store.getSort());
+	}
+
+	private static boolean isRead(final Term term) {
+		return term instanceof final ApplicationTerm select && "select".equals(select.getFunction().getName())
+				&& isSupportedArray(select.getParameters()[0].getSort());
 	}
 
 	/** One integer index, no array as element. */

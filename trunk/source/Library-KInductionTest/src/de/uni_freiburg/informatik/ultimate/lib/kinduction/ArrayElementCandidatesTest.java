@@ -63,6 +63,7 @@ import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.I
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.IcfgLocation;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.structure.debugidentifiers.StringDebugIdentifier;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.TransFormulaBuilder;
+import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.TransFormulaUtils;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.transitions.UnmodifiableTransFormula;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramNonOldVar;
 import de.uni_freiburg.informatik.ultimate.lib.modelcheckerutils.cfg.variables.IProgramVar;
@@ -116,7 +117,7 @@ public class ArrayElementCandidatesTest {
 		final Sort array = SmtSortUtils.getArraySort(mScript, intSort, intSort);
 		final HashRelation<String, IProgramNonOldVar> modifiable = new HashRelation<>();
 		final Map<String, Sort> sorts = new LinkedHashMap<>();
-		for (final String name : List.of("i", "k", "n", "v")) {
+		for (final String name : List.of("h", "i", "k", "n", "v", "w")) {
 			sorts.put(name, intSort);
 		}
 		for (final String name : List.of("a", "b", "c")) {
@@ -188,6 +189,66 @@ public class ArrayElementCandidatesTest {
 		assume("head", "error", "(and (not (< k n)) (not (= (select a i) 7)))");
 		assertProposed(candidatesAtHead(), "(or (<= k i) (= (select a i) 7))", "(or (<= (+ k 1) i) (= (select a i) 7))",
 				"(= (mod (- i k) 2) 0)");
+	}
+
+	/** The index of the write is only known through two variables. */
+	@Test
+	public void indexInTemporaryVariables() throws AutomataLibraryException {
+		assume("init", "pre", "(and (<= 0 i) (< i n))");
+		assign("pre", "head", "k", "0");
+		assume("head", "body", "(< k n)");
+		assign("body", "index", "v", "(+ k 5)");
+		assign("index", "write", "w", "v");
+		assign("write", "inc", "a", "(store a w 7)");
+		assign("inc", "head", "k", "(+ k 1)");
+		assume("head", "error", "(and (not (< k n)) (not (= (select a (+ i 5)) 7)))");
+		assertProposed(candidatesAtHead(), "(or (<= k i) (= (select a (+ i 5)) 7))", "(< i n)");
+	}
+
+	/** {@code for (k = n; k > 0; k--) a[k - 1] = 7}, where the index is only known as {@code k = v + 1}. */
+	@Test
+	public void indexToBeSolvedFor() throws AutomataLibraryException {
+		assume("init", "pre", "(and (<= 0 i) (< i n))");
+		assign("pre", "head", "k", "n");
+		assume("head", "body", "(> k 0)");
+		assume("body", "havoced", "true");
+		havoc("havoced", "index", "v");
+		assume("index", "write", "(= k (+ v 1))");
+		assign("write", "inc", "a", "(store a v 7)");
+		assign("inc", "head", "k", "v");
+		assume("head", "error", "(and (not (> k 0)) (not (= (select a i) 7)))");
+		assertProposed(candidatesAtHead(), "(or (>= (- k 1) i) (= (select a i) 7))", "(>= i 0)");
+	}
+
+	/**
+	 * An array at a place in storage, as in Solidity: the sum of place and index may wrap around. The error has
+	 * one property for each of the two cases.
+	 */
+	@Test
+	public void indexThatMayWrapAround() throws AutomataLibraryException {
+		assume("init", "pre", "(and (<= 0 i) (< i n) (<= 0 h) (< h 1000) (< (+ h n) 1001))");
+		assign("pre", "head", "k", "0");
+		assume("head", "body", "(< k n)");
+		assign("body", "write", "v", "(ite (< (+ h k) 1000) (+ h k) (- (+ h k) 1000))");
+		assign("write", "inc", "a", "(store a v 7)");
+		assign("inc", "head", "k", "(+ k 1)");
+		assume("head", "error", "(and (not (< k n)) "
+				+ "(not (= (select a (ite (< (+ h i) 1000) (+ h i) (- (+ h i) 1000))) 7)))");
+		assertProposed(candidatesAtHead(),
+				"(or (<= k i) (= (select a (+ h i)) 7))", "(or (<= k i) (= (select a (- (+ h i) 1000)) 7))", "(< i n)");
+	}
+
+	/** Memory of Solidity: each element has 32 bytes. */
+	@Test
+	public void indexWithAFactor() throws AutomataLibraryException {
+		assume("init", "pre", "(and (<= 0 i) (< i n))");
+		assign("pre", "head", "k", "0");
+		assume("head", "body", "(< k n)");
+		assign("body", "write", "v", "(+ h (* 32 k))");
+		assign("write", "inc", "a", "(store a v 7)");
+		assign("inc", "head", "k", "(+ k 1)");
+		assume("head", "error", "(and (not (< k n)) (not (= (select a (+ h (* 32 i))) 7)))");
+		assertProposed(candidatesAtHead(), "(or (<= k i) (= (select a (+ h (* 32 i))) 7))", "(< i n)");
 	}
 
 	@Test
@@ -327,6 +388,10 @@ public class ArrayElementCandidatesTest {
 	private void assign(final String source, final String target, final String variable, final String value) {
 		add(source, target, TransFormulaBuilder.constructAssignment(List.of(mVars.get(variable)),
 				List.of(parse(value)), mSymbolTable, mMgdScript));
+	}
+
+	private void havoc(final String source, final String target, final String variable) {
+		add(source, target, TransFormulaUtils.constructHavoc(Set.of(mVars.get(variable)), mMgdScript));
 	}
 
 	private void add(final String source, final String target, final UnmodifiableTransFormula formula) {
